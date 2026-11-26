@@ -31,6 +31,10 @@ use function OCP\Log\logger;
  * @method \string getTimezone()
  * @method \bool getNotify()
  * @method \void setNotify(bool $notify)
+ * @method \string|null getRequesterUserId()
+ * @method \void setRequesterUserId(?string $requesterUserId)
+ * @method \int|null getTalkThreadId()
+ * @method \void setTalkThreadId(?int $talkThreadId)
  */
 class Assignment extends Entity implements \JsonSerializable {
 	private const MAX_COUNT = 10000;
@@ -55,6 +59,22 @@ class Assignment extends Entity implements \JsonSerializable {
 	/** @var bool */
 	protected $notify = false;
 
+	/**
+	 * When the assignment was ordered by a human through an agent in Talk:
+	 * the NC user id of that human. The assignment is still owned (and run)
+	 * by the agent user; the run results are delivered in the human's Talk
+	 * thread.
+	 * @var ?string
+	 */
+	protected $requesterUserId;
+
+	/**
+	 * The Talk thread of the agent's 1-1 conversation in which the run
+	 * results of the assignment are delivered
+	 * @var ?int
+	 */
+	protected $talkThreadId;
+
 	public static $columns = [
 		'id',
 		'user_id',
@@ -66,6 +86,8 @@ class Assignment extends Entity implements \JsonSerializable {
 		'last_run_at',
 		'timezone',
 		'notify',
+		'requester_user_id',
+		'talk_thread_id'
 	];
 	public static $fields = [
 		'id',
@@ -78,6 +100,8 @@ class Assignment extends Entity implements \JsonSerializable {
 		'lastRunAt',
 		'timezone',
 		'notify',
+		'requesterUserId',
+		'talkThreadId'
 	];
 
 	public function __construct() {
@@ -90,6 +114,8 @@ class Assignment extends Entity implements \JsonSerializable {
 		$this->addType('lastRunAt', Types::BIGINT);
 		$this->addType('timezone', Types::STRING);
 		$this->addType('notify', Types::BOOLEAN);
+		$this->addType('requesterUserId', Types::STRING);
+		$this->addType('talkThreadId', Types::BIGINT);
 	}
 
 	#[\ReturnTypeWillChange]
