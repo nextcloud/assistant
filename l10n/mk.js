@@ -54,6 +54,7 @@ OC.L10N.register(
     "Value" : "Вредност",
     "Save" : "Зачувај",
     "Folder name" : "Име на папка",
+    "No memories yet" : "Сè уште нема спомени",
     "Succeeded" : "Успешно",
     "Cancelled" : "Откажано",
     "Failed" : "Неуспешно",
