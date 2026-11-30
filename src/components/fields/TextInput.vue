@@ -203,8 +203,15 @@ export default {
 			// The parent passes the emitted text back as it is or trimmed: neither is a new value
 			const emitted = this.emittedValue
 			if (emitted === null || (newValue !== emitted && newValue !== emitted.trim())) {
-				this.editorValue = newValue ?? ''
+				// Text was typed since the editor was given its value: given that value again, its model would
+				// not change, so its content is set here as the editor does it for a changed model
+				const next = newValue ?? ''
+				const givenAgain = emitted !== null && next === this.editorValue
+				this.editorValue = next
 				this.emittedValue = null
+				if (givenAgain) {
+					this.$refs.input?.updateContent(next)
+				}
 			}
 			if (!this.streaming()) {
 				return
