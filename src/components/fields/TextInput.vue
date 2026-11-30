@@ -23,7 +23,7 @@
 			v-else
 			:id="id"
 			ref="input"
-			:model-value="value ?? ''"
+			:model-value="editorValue"
 			:link-autocomplete="false"
 			:multiline="isMobile"
 			:maxlength="maxLength"
@@ -32,7 +32,7 @@
 			:placeholder="placeholder"
 			:title="title"
 			@submit="hasValue && $emit('submit', $event)"
-			@update:model-value="$emit('update:value', $event)"
+			@update:model-value="onEditorUpdate"
 			@blur="onEditableBlur" />
 		<div v-if="isOutput && hasValue"
 			class="output-buttons">
@@ -172,6 +172,11 @@ export default {
 			copied: false,
 			isEditing: false,
 			maxLength: MAX_TEXT_INPUT_LENGTH,
+			// The text NcRichContenteditable is given. Only a value the parent sets changes it: given
+			// its own text back, the editor renders its content again and loses the caret
+			editorValue: this.value ?? '',
+			// Last text emitted to the parent, to tell it apart from a new value when passed back
+			emittedValue: null,
 		}
 	},
 
@@ -195,6 +200,12 @@ export default {
 
 	watch: {
 		value(newValue) {
+			// The parent passes the emitted text back as it is or trimmed: neither is a new value
+			const emitted = this.emittedValue
+			if (emitted === null || (newValue !== emitted && newValue !== emitted.trim())) {
+				this.editorValue = newValue ?? ''
+				this.emittedValue = null
+			}
 			if (!this.streaming()) {
 				return
 			}
@@ -215,6 +226,12 @@ export default {
 	},
 
 	methods: {
+		onEditorUpdate() {
+			// NcRichContenteditable reports its content as HTML-ish text (a typed "<" is reported
+			// as "&lt;"): the text as typed is the editable element's own text
+			this.emittedValue = this.$refs.input.$el.querySelector('[contenteditable]').innerText
+			this.$emit('update:value', this.emittedValue)
+		},
 		async onChooseFile() {
 			await picker(this.parseChosenFile).pick()
 		},
@@ -258,6 +275,9 @@ export default {
 			if (!this.isOutput) {
 				return
 			}
+			// The editor is created from the value as it is now: text typed in it that the parent
+			// passed back is in the value, not in editorValue
+			this.editorValue = this.value ?? ''
 			this.isEditing = true
 			this.$nextTick(() => {
 				const ref = this.$refs.input
