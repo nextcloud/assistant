@@ -112,7 +112,7 @@
 							:max-length="100"
 							@submit-text="onEditSessionTitle" />
 					</div>
-					<div v-if="isAssignment && assignmentDetails?.id && active?.assignment_id === assignmentDetails?.id" class="session-area__top-bar__details">
+					<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__details">
 						<div class="session-area__top-bar__detail">
 							{{ t('assistant', 'Prompt: {prompt}', { prompt: assignmentDetails.prompt }) }}
 						</div>
@@ -126,6 +126,15 @@
 						{{ t('assistant', 'Remember this') }}
 					</NcCheckboxRadioSwitch>
 				</div>
+				<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__remember">
+					<NcCheckboxRadioSwitch :model-value="assignmentDetails.notify"
+						type="switch"
+						:loading="loading.assignmentNotify"
+						:disabled="loading.assignmentNotify"
+						@update:modelValue="onAssignmentNotifyChange">
+						{{ t('assistant', 'Notify on success') }}
+					</NcCheckboxRadioSwitch>
+				</div>
 				<div v-if="active != null" class="session-area__top-bar__actions">
 					<NcActions v-model:open="titleActionsOpen">
 						<NcActionButton v-if="!isAssignment"
@@ -136,6 +145,16 @@
 								<MemoryIcon :size="20" />
 							</template>
 							{{ t('assistant', 'Remember this') }}
+						</NcActionButton>
+						<NcActionButton v-if="isAssignmentDetailsLoaded"
+							:model-value="assignmentDetails.notify"
+							type="checkbox"
+							:disabled="loading.assignmentNotify"
+							@update:modelValue="onAssignmentNotifyChange">
+							<template #icon>
+								<BellOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Notify on success') }}
 						</NcActionButton>
 						<NcActionButton :disabled="loading.titleGeneration || editingTitle" @click="onEditSessionTitleClick">
 							<template #icon>
@@ -294,6 +313,7 @@
 <script>
 import { markRaw } from 'vue'
 import AutoFixIcon from 'vue-material-design-icons/AutoFix.vue'
+import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
 import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
@@ -358,6 +378,7 @@ export default {
 	name: 'ChattyLLMInputForm',
 
 	components: {
+		BellOutlineIcon,
 		AgencyConfirmation,
 		AutoFixIcon,
 		TrashCanOutlineIcon,
@@ -452,6 +473,7 @@ export default {
 				newSession: false,
 				messageDelete: false,
 				sessionsDelete: false,
+				assignmentNotify: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
@@ -556,6 +578,10 @@ export default {
 				&& this.sessions.length > 0
 				&& this.selectedSessionIds.length === this.sessions.length
 		},
+		isAssignmentDetailsLoaded() {
+			return this.isAssignment && !!this.assignmentDetails?.id && this.active?.assignment_id === this.assignmentDetails.id
+		},
+
 		rrule() {
 			const raw = this.assignmentDetails?.recurrence ?? ''
 			if (raw === '') {
@@ -1803,6 +1829,20 @@ export default {
 				return lastHumanMessage.attachments.find(a => a.type === SHAPE_TYPE_NAMES.Audio)
 			}
 			return false
+		},
+
+		async onAssignmentNotifyChange(notify) {
+			const assignment = this.assignmentDetails
+			this.loading.assignmentNotify = true
+			try {
+				const response = await axios.patch(generateOcsUrl(`/apps/assistant/assignments/${assignment.id}`), { notify })
+				assignment.notify = response.data.ocs.data.assignment.notify
+			} catch (error) {
+				console.error('Error updating the assignment notification setting:', error)
+				showError(t('assistant', 'Error updating the notification setting'))
+			} finally {
+				this.loading.assignmentNotify = false
+			}
 		},
 
 		async updateSession() {

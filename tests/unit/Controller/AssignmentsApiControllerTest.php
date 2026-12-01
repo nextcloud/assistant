@@ -97,7 +97,7 @@ class AssignmentsApiControllerTest extends TestCase {
 
 	public function testCreateReturnsSessionId(): void {
 		$this->assignmentsService->method('createAssignment')
-			->with('alice', 'Daily news', 'say hi', self::STARTS_AT, 'FREQ=DAILY', null)
+			->with('alice', 'Daily news', 'say hi', self::STARTS_AT, 'FREQ=DAILY', null, false)
 			->willReturn(['assignment' => self::assignment(1), 'sessionId' => 10]);
 		$this->sessionMapper->expects(self::never())->method('getSessionIdsForAssignments');
 
@@ -150,5 +150,46 @@ class AssignmentsApiControllerTest extends TestCase {
 		$response = $this->controller->updateUserAssignment(1, 'new prompt', null, null, null);
 
 		self::assertSame(Http::STATUS_INTERNAL_SERVER_ERROR, $response->getStatus());
+	}
+
+	public function testCreatePassesNotify(): void {
+		$assignment = self::assignment(1);
+		$assignment->setNotify(true);
+		$this->assignmentsService->expects(self::once())->method('createAssignment')
+			->with('alice', 'Daily news', 'say hi', self::STARTS_AT, 'FREQ=DAILY', null, true)
+			->willReturn(['assignment' => $assignment, 'sessionId' => 10]);
+
+		$response = $this->controller->createUserAssignment('Daily news', 'say hi', self::STARTS_AT, 'FREQ=DAILY', null, true);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertTrue($response->getData()['assignment']['notify']);
+	}
+
+	public function testUpdateSetsNotify(): void {
+		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn(self::assignment(1));
+		$this->assignmentMapper->expects(self::once())->method('update')
+			->with(self::callback(static fn (Assignment $assignment): bool => $assignment->getNotify() === true))
+			->willReturnArgument(0);
+		$this->sessionMapper->method('getSessionIdsForAssignments')->willReturn([1 => 10]);
+
+		$response = $this->controller->updateUserAssignment(1, null, null, null, null, true);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertTrue($response->getData()['assignment']['notify']);
+	}
+
+	public function testUpdateKeepsNotifyWhenOmitted(): void {
+		$assignment = self::assignment(1);
+		$assignment->setNotify(true);
+		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn($assignment);
+		$this->assignmentMapper->expects(self::once())->method('update')
+			->with(self::callback(static fn (Assignment $assignment): bool => $assignment->getNotify() === true))
+			->willReturnArgument(0);
+		$this->sessionMapper->method('getSessionIdsForAssignments')->willReturn([1 => 10]);
+
+		$response = $this->controller->updateUserAssignment(1, 'new prompt', null, null, null);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertTrue($response->getData()['assignment']['notify']);
 	}
 }

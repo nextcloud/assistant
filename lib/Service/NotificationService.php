@@ -9,7 +9,11 @@ namespace OCA\Assistant\Service;
 
 use DateTime;
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\DB\Exception;
 use OCP\IURLGenerator;
 use OCP\Notification\IManager as INotificationManager;
 use OCP\TaskProcessing\Task;
@@ -19,6 +23,7 @@ class NotificationService {
 	public function __construct(
 		private INotificationManager $notificationManager,
 		private IURLGenerator $url,
+		private AssignmentMapper $assignmentMapper,
 	) {
 	}
 
@@ -173,9 +178,6 @@ class NotificationService {
 		if ($userId === null) {
 			return;
 		}
-		$manager = $this->notificationManager;
-		$notification = $manager->createNotification();
-
 		$taskSuccessful = $task->getStatus() === Task::STATUS_SUCCESSFUL;
 		$pendingActions = $session->getAgencyPendingActions();
 
@@ -190,6 +192,14 @@ class NotificationService {
 			  : 'assignment_approval_pending')
 			: 'assignment_failure';
 
+		// successful runs only notify if the assignment asks for it,
+		// failed runs and runs waiting for an approval need the user and always notify
+		if ($subject === 'assignment_successful' && !$this->shouldNotifyOnSuccess($userId, $session)) {
+			return;
+		}
+
+		$manager = $this->notificationManager;
+		$notification = $manager->createNotification();
 		$notification->setApp(Application::APP_ID)
 			->setUser($userId)
 			->setDateTime(new DateTime())
@@ -197,5 +207,18 @@ class NotificationService {
 			->setObject('session', (string)$session->getId());
 
 		$manager->notify($notification);
+	}
+
+	private function shouldNotifyOnSuccess(string $userId, Session $session): bool {
+		$assignmentId = $session->getAssignmentId();
+		if ($assignmentId === null) {
+			return false;
+		}
+		try {
+			return (bool)$this->assignmentMapper->find($userId, $assignmentId)->getNotify();
+		} catch (DoesNotExistException|MultipleObjectsReturnedException|Exception) {
+			// the assignment was deleted while it ran
+			return false;
+		}
 	}
 }

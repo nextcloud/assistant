@@ -29,6 +29,8 @@ use function OCP\Log\logger;
  * @method \void setLastRunAt(int $lastRunAt)
  * @method \int getLastRunAt()
  * @method \string getTimezone()
+ * @method \bool getNotify()
+ * @method \void setNotify(bool $notify)
  */
 class Assignment extends Entity implements \JsonSerializable {
 	private const MAX_COUNT = 10000;
@@ -50,6 +52,8 @@ class Assignment extends Entity implements \JsonSerializable {
 
 	/** @var string */
 	protected $timezone;
+	/** @var bool */
+	protected $notify = false;
 
 	public static $columns = [
 		'id',
@@ -60,7 +64,8 @@ class Assignment extends Entity implements \JsonSerializable {
 		'created_at',
 		'updated_at',
 		'last_run_at',
-		'timezone'
+		'timezone',
+		'notify',
 	];
 	public static $fields = [
 		'id',
@@ -71,7 +76,8 @@ class Assignment extends Entity implements \JsonSerializable {
 		'createdAt',
 		'updatedAt',
 		'lastRunAt',
-		'timezone'
+		'timezone',
+		'notify',
 	];
 
 	public function __construct() {
@@ -83,6 +89,7 @@ class Assignment extends Entity implements \JsonSerializable {
 		$this->addType('updatedAt', Types::BIGINT);
 		$this->addType('lastRunAt', Types::BIGINT);
 		$this->addType('timezone', Types::STRING);
+		$this->addType('notify', Types::BOOLEAN);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -97,6 +104,7 @@ class Assignment extends Entity implements \JsonSerializable {
 			'updated_at' => $this->getUpdatedAt(),
 			'last_run_at' => $this->getLastRunAt(),
 			'timezone' => $this->getTimezone(),
+			'notify' => (bool)$this->getNotify(),
 		];
 	}
 

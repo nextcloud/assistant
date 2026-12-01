@@ -10,7 +10,11 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\Assignment;
+use OCA\Assistant\Db\AssignmentMapper;
+use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Service\NotificationService;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IURLGenerator;
 use OCP\Notification\IManager;
 use OCP\Notification\INotification;
@@ -26,9 +30,10 @@ class NotificationServiceTest extends TestCase {
 	 * records everything the service sets on it into the given array
 	 *
 	 * @param array<string, mixed> $captured filled by reference with the notification fields
+	 * @param bool $expectNotify whether exactly one notification is expected to be sent, or none
 	 * @return NotificationService
 	 */
-	private function getService(array &$captured): NotificationService {
+	private function getService(array &$captured, ?AssignmentMapper $assignmentMapper = null, bool $expectNotify = true): NotificationService {
 		$notification = $this->createMock(INotification::class);
 		$notification->method('setApp')->willReturnCallback(static function (string $app) use ($notification, &$captured): INotification {
 			$captured['app'] = $app;
@@ -52,7 +57,7 @@ class NotificationServiceTest extends TestCase {
 
 		$manager = $this->createMock(IManager::class);
 		$manager->method('createNotification')->willReturn($notification);
-		$manager->expects($this->once())
+		$manager->expects($expectNotify ? $this->once() : $this->never())
 			->method('notify')
 			->with($this->identicalTo($notification));
 
@@ -61,7 +66,7 @@ class NotificationServiceTest extends TestCase {
 			return '/absolute/' . $route . '?' . http_build_query($args);
 		});
 
-		return new NotificationService($manager, $url);
+		return new NotificationService($manager, $url, $assignmentMapper ?? $this->createMock(AssignmentMapper::class));
 	}
 
 	private function getTask(string $appId, ?string $customId, int $status): Task {
@@ -153,5 +158,70 @@ class NotificationServiceTest extends TestCase {
 		$this->assertSame('success', $captured['subject']);
 		$this->assertArrayNotHasKey('sessionId', $captured['subjectParameters']);
 		$this->assertNull($captured['subjectParameters']['target']);
+	}
+
+	private function getAssignmentMapper(bool $notify): AssignmentMapper {
+		$assignment = new Assignment();
+		$assignment->setNotify($notify);
+		$mapper = $this->createMock(AssignmentMapper::class);
+		$mapper->method('find')->with(self::TASK_USER, 7)->willReturn($assignment);
+		return $mapper;
+	}
+
+	private function getAssignmentSession(?string $pendingActions = null): Session {
+		$session = new Session();
+		$session->setId(42);
+		$session->setTitle('Daily news');
+		$session->setAssignmentId(7);
+		$session->setAgencyPendingActions($pendingActions);
+		return $session;
+	}
+
+	public function testAssignmentSuccessNotifiesWhenNotifyIsSet(): void {
+		$captured = [];
+		$service = $this->getService($captured, $this->getAssignmentMapper(true));
+
+		$service->sendAssignmentNotification(self::TASK_USER, $this->getTask(Application::APP_ID . ':chatty-llm', 'chatty-llm:42', Task::STATUS_SUCCESSFUL), $this->getAssignmentSession());
+
+		$this->assertSame('assignment_successful', $captured['subject']);
+		$this->assertSame('42', $captured['subjectParameters']['sessionId']);
+	}
+
+	public function testAssignmentSuccessDoesNotNotifyWhenNotifyIsNotSet(): void {
+		$captured = [];
+		$service = $this->getService($captured, $this->getAssignmentMapper(false), expectNotify: false);
+
+		$service->sendAssignmentNotification(self::TASK_USER, $this->getTask(Application::APP_ID . ':chatty-llm', 'chatty-llm:42', Task::STATUS_SUCCESSFUL), $this->getAssignmentSession());
+
+		$this->assertSame([], $captured);
+	}
+
+	public function testAssignmentSuccessDoesNotNotifyForADeletedAssignment(): void {
+		$captured = [];
+		$mapper = $this->createMock(AssignmentMapper::class);
+		$mapper->method('find')->willThrowException(new DoesNotExistException(''));
+		$service = $this->getService($captured, $mapper, expectNotify: false);
+
+		$service->sendAssignmentNotification(self::TASK_USER, $this->getTask(Application::APP_ID . ':chatty-llm', 'chatty-llm:42', Task::STATUS_SUCCESSFUL), $this->getAssignmentSession());
+
+		$this->assertSame([], $captured);
+	}
+
+	public function testAssignmentFailureAlwaysNotifies(): void {
+		$captured = [];
+		$service = $this->getService($captured, $this->getAssignmentMapper(false));
+
+		$service->sendAssignmentNotification(self::TASK_USER, $this->getTask(Application::APP_ID . ':chatty-llm', 'chatty-llm:42', Task::STATUS_FAILED), $this->getAssignmentSession());
+
+		$this->assertSame('assignment_failure', $captured['subject']);
+	}
+
+	public function testAssignmentApprovalPendingAlwaysNotifies(): void {
+		$captured = [];
+		$service = $this->getService($captured, $this->getAssignmentMapper(false));
+
+		$service->sendAssignmentNotification(self::TASK_USER, $this->getTask(Application::APP_ID . ':chatty-llm', 'chatty-llm:42', Task::STATUS_SUCCESSFUL), $this->getAssignmentSession('[{"name":"send_email"}]'));
+
+		$this->assertSame('assignment_approval_pending', $captured['subject']);
 	}
 }
