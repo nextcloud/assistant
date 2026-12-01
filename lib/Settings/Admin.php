@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Settings;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Service\A2a\AgentCardService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
@@ -28,6 +29,7 @@ class Admin implements ISettings {
 		private ITaskProcessingManager $taskProcessingManager,
 		private AgentSkillsService $agentSkillsService,
 		private McpServersService $mcpServersService,
+		private AgentCardService $agentCardService,
 	) {
 	}
 
@@ -94,6 +96,8 @@ class Admin implements ISettings {
 			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
 			'mcp_only_presets' => $this->mcpServersService->onlyPresets(),
 			'mcp_server_presets' => $this->mcpServersService->listPresets(),
+			'a2a_enabled' => $this->agentCardService->isEnabled(),
+			'a2a_agent_card_url' => $this->agentCardService->getAgentCardUrl(),
 		];
 		$this->initialStateService->provideInitialState('admin-config', $adminConfig);
 

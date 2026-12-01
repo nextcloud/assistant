@@ -311,6 +311,20 @@
 				</NcNoteCard>
 				<McpPresetsAdmin v-show="state.mcp_user_servers_enabled" :initial-presets="state.mcp_server_presets" />
 			</div>
+			<div class="a2a">
+				<h4>
+					{{ t('assistant', 'Agent2Agent protocol') }}
+				</h4>
+				<NcFormBox>
+					<NcFormBoxSwitch :model-value="state.a2a_enabled"
+						@update:model-value="onCheckboxChanged($event, 'a2a_enabled')">
+						{{ t('assistant', 'Expose the assistant to other AI agents and clients through the Agent2Agent (A2A) protocol') }}
+					</NcFormBoxSwitch>
+				</NcFormBox>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'Other agents find the assistant through its agent card at {url} and chat with it on behalf of a user, authenticated with an app password of that user. They have the same access as the user, including confirming the actions of the Context Agent. The conversations appear in the chat history of the user.', { url: state.a2a_agent_card_url }) }}
+				</NcNoteCard>
+			</div>
 		</div>
 	</div>
 </template>

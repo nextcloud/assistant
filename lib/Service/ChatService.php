@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\A2aTaskMapper;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
@@ -61,15 +62,17 @@ class ChatService {
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
 		private readonly IDateTimeZone $dateTimeZone,
+		private readonly A2aTaskMapper $a2aTaskMapper,
 	) {
 	}
 
 	/**
 	 * @param string $context Instructions about this conversation, added after the admin's instructions
+	 * @param string|null $origin Who starts the session, null for the user, {@see Session::ORIGIN_A2A} for a remote agent
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = ''): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = '', ?string $origin = null): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -92,6 +95,7 @@ class ChatService {
 		$session->setTimestamp($timestamp);
 		$session->setAgencyConversationToken(null);
 		$session->setAgencyPendingActions(null);
+		$session->setOrigin($origin);
 		try {
 			$this->sessionMapper->insert($session);
 		} catch (Exception $e) {
@@ -222,6 +226,7 @@ class ChatService {
 			$this->deleteAssignmentsOfSessions($userId, $ownedSessions);
 			$this->sessionMapper->deleteSessionsByUser($userId, $ownedSessionIds);
 			$this->messageMapper->deleteMessagesBySessions($ownedSessionIds);
+			$this->a2aTaskMapper->deleteForSessions($userId, $ownedSessionIds);
 			$this->db->commit();
 		} catch (Exception|\RuntimeException $e) {
 			if ($this->db->inTransaction()) {
@@ -252,6 +257,7 @@ class ChatService {
 				$this->messageMapper->deleteMessagesBySession($session->getId());
 			}
 			$this->sessionMapper->deleteAllSessionsForUser($userId);
+			$this->a2aTaskMapper->deleteAllForUser($userId);
 		} catch (Exception|\RuntimeException $e) {
 			throw new InternalException(previous: $e);
 		}

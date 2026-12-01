@@ -20,6 +20,11 @@ return [
 		['name' => 'assistant#getAssistantStandalonePage', 'url' => '/', 'verb' => 'GET'],
 
 		['name' => 'preview#getFileImage', 'url' => '/preview', 'verb' => 'GET'],
+
+		// Agent2Agent protocol, the agent card is also served at /.well-known/agent-card.json
+		['name' => 'a2a#getAgentCard', 'url' => '/a2a/agent-card.json', 'verb' => 'GET'],
+		['name' => 'a2a#rpc', 'url' => '/a2a', 'verb' => 'POST'],
+		['name' => 'a2a#getFile', 'url' => '/a2a/files/{fileId}', 'verb' => 'GET'],
 	],
 	'ocs' => [
 		['name' => 'assistantApi#getAvailableTaskTypes', 'url' => '/api/{apiVersion}/task-types', 'verb' => 'GET', 'requirements' => $requirements],
