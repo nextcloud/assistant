@@ -54,7 +54,7 @@ class AssignmentsService {
 	 * @throws UnauthorizedException
 	 * @throws BadRequestException
 	 */
-	public function createAssignment(?string $userId, string $title, string $prompt, int $startsAt, string $recurrence, ?string $timezone): array {
+	public function createAssignment(?string $userId, string $title, string $prompt, int $startsAt, string $recurrence, ?string $timezone, bool $notify = false): array {
 		if ($userId === null) {
 			throw new UnauthorizedException();
 		}
@@ -71,6 +71,7 @@ class AssignmentsService {
 		$assignment->setPrompt($prompt);
 		$assignment->setStartsAt($startsAt);
 		$assignment->setLastRunAt(0);
+		$assignment->setNotify($notify);
 		$assignment->setCreatedAt($now);
 		$assignment->setUpdatedAt($now);
 		if ($timezone === null) {

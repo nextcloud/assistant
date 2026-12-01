@@ -97,6 +97,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *      starts_at: int,
  *      last_run_at: int,
  *      timezone: string,
+ *      notify: bool,
  *      session_id: ?int,
  *  }
  *

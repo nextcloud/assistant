@@ -32,6 +32,7 @@
                     "starts_at",
                     "last_run_at",
                     "timezone",
+                    "notify",
                     "session_id"
                 ],
                 "properties": {
@@ -66,6 +67,9 @@
                     },
                     "timezone": {
                         "type": "string"
+                    },
+                    "notify": {
+                        "type": "boolean"
                     },
                     "session_id": {
                         "type": "integer",
@@ -7878,6 +7882,11 @@
                                         "type": "string",
                                         "nullable": true,
                                         "description": "The timezone for this assignment (either the timezone name or a timezone offset, e.g. \"Europe/Berlin\" or \"+0100\" for UTC+1). Defaults to the user's current timezone"
+                                    },
+                                    "notify": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "Whether to notify the user when a run finishes successfully. Failed runs and runs waiting for an approval always notify"
                                     }
                                 }
                             }
@@ -8460,6 +8469,12 @@
                                         "type": "string",
                                         "nullable": true,
                                         "description": "The timezone for this assignment, omit to leave the current value in place. the value should be either the timezone name or a timezone offset, e.g. \"Europe/Berlin\" or \"+0100\" for UTC+1"
+                                    },
+                                    "notify": {
+                                        "type": "boolean",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "Whether to notify the user when a run finishes successfully, omit to leave the current value in place. Failed runs and runs waiting for an approval always notify"
                                     }
                                 }
                             }
