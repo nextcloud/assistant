@@ -110,33 +110,43 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * Find the messages of a user's sessions whose content contains the query (case-insensitive), most recent first
+	 * Count the messages of each of a user's sessions whose content contains the query (case-insensitive).
+	 * Only the messages displayed in the UI are searched: no system messages, and only the assistant messages of assignments.
 	 *
 	 * @param string $userId
 	 * @param string $query
 	 * @param bool $isAssignment Whether to search in the sessions for assignments (true) or not (false)
-	 * @param int $limit
-	 * @return list<Message>
+	 * @return array<int, int> Session ID => number of matching messages, only sessions with matches
 	 * @throws \OCP\DB\Exception
 	 */
-	public function searchUserMessages(string $userId, string $query, bool $isAssignment, int $limit): array {
+	public function countUserMessageMatches(string $userId, string $query, bool $isAssignment): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select(array_map(static fn (string $column) => 'm.' . $column, Message::$columns))
+		$qb->select('m.session_id')
+			->selectAlias($qb->func()->count('m.id'), 'match_count')
 			->from($this->getTableName(), 'm')
 			->innerJoin('m', 'assistant_chat_sns', 's', $qb->expr()->eq('m.session_id', 's.id'))
 			->where($qb->expr()->eq('s.user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
 			->andWhere($qb->expr()->iLike('m.content', $qb->createPositionalParameter('%' . $this->db->escapeLikeParameter($query) . '%', IQueryBuilder::PARAM_STR)))
-			->orderBy('m.timestamp', 'DESC')
-			->addOrderBy('m.id', 'DESC')
-			->setMaxResults($limit);
+			->groupBy('m.session_id');
 
 		if ($isAssignment) {
-			$qb->andWhere($qb->expr()->isNotNull('s.assignment_id'));
+			$qb->andWhere($qb->expr()->isNotNull('s.assignment_id'))
+				->andWhere($qb->expr()->eq('m.role', $qb->createPositionalParameter(Message::ROLE_ASSISTANT, IQueryBuilder::PARAM_STR)));
 		} else {
-			$qb->andWhere($qb->expr()->isNull('s.assignment_id'));
+			$qb->andWhere($qb->expr()->isNull('s.assignment_id'))
+				->andWhere($qb->expr()->neq('m.role', $qb->createPositionalParameter(Message::ROLE_SYSTEM, IQueryBuilder::PARAM_STR)));
 		}
 
-		return $this->findEntities($qb);
+		$counts = [];
+		$result = $qb->executeQuery();
+		try {
+			while ($row = $result->fetch()) {
+				$counts[(int)$row['session_id']] = (int)$row['match_count'];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		return $counts;
 	}
 
 	/**

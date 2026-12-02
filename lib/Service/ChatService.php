@@ -35,7 +35,6 @@ class ChatService {
 	public const EMPTY_CONVERSATION_TOKEN = '{}';
 	/** Maximum length of a session title, without the ellipsis, the title column is limited to 256 characters */
 	public const MAX_TITLE_LENGTH = 140;
-	public const SEARCH_MESSAGE_LIMIT = 200;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -250,9 +249,9 @@ class ChatService {
 	}
 
 	/**
-	 * Find the user's messages matching the query, the SEARCH_MESSAGE_LIMIT most recent ones first
+	 * Count the user's messages matching the query in each session
 	 *
-	 * @return list<Message>
+	 * @return array<int, int> Session ID => number of matching messages, only sessions with matches
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 * @throws UnauthorizedException
@@ -266,7 +265,7 @@ class ChatService {
 			throw new BadRequestException($this->l10n->t('The search query is empty'));
 		}
 		try {
-			return $this->messageMapper->searchUserMessages($userId, $query, $isAssignment, self::SEARCH_MESSAGE_LIMIT);
+			return $this->messageMapper->countUserMessageMatches($userId, $query, $isAssignment);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
 		}

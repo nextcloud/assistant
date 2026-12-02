@@ -75,9 +75,10 @@ class ChatServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function createSession(string $userId): Session {
+	private function createSession(string $userId, ?int $assignmentId = null): Session {
 		$session = new Session();
 		$session->setUserId($userId);
+		$session->setAssignmentId($assignmentId);
 		$session->setTimestamp(time());
 		$session = $this->sessionMapper->insert($session);
 		$this->createdSessionIds[$userId][] = $session->getId();
@@ -232,34 +233,62 @@ class ChatServiceTest extends TestCase {
 	}
 
 	/**
-	 * @return list<int>
+	 * @return array<int, int> Session ID => number of matching messages, sorted by session ID
 	 */
-	private function searchMessageIds(string $userId, string $query): array {
-		return array_map(static function (Message $message) {
-			return $message->getId();
-		}, $this->service->searchMessages($userId, $query, false));
+	private function searchCounts(string $userId, string $query, bool $isAssignment = false): array {
+		$counts = $this->service->searchMessages($userId, $query, $isAssignment);
+		ksort($counts);
+		return $counts;
 	}
 
 	public function testSearchMessages(): void {
 		$session = $this->createSession(self::TEST_USER);
-		$humanMessage = $this->createMessage($session->getId(), 'Where did I put my Banana?');
+		$this->createMessage($session->getId(), 'Where did I put my Banana?');
 		$this->createMessage($session->getId(), 'apples only');
 		$otherSession = $this->createSession(self::TEST_USER);
-		$assistantMessage = $this->createMessage($otherSession->getId(), 'You put the banana in the fridge', Message::ROLE_ASSISTANT);
+		$this->createMessage($otherSession->getId(), 'You put the banana in the fridge', Message::ROLE_ASSISTANT);
+		$this->createMessage($otherSession->getId(), 'BANANA split?');
 		$otherUserSession = $this->createSession(self::OTHER_USER);
 		$this->createMessage($otherUserSession->getId(), 'banana');
 
-		// case-insensitive, both roles, only the user's own sessions, most recent first
-		$this->assertSame([$assistantMessage->getId(), $humanMessage->getId()], $this->searchMessageIds(self::TEST_USER, 'BANANA'));
+		// case-insensitive, both roles, only the user's own sessions
+		$this->assertSame([$session->getId() => 1, $otherSession->getId() => 2], $this->searchCounts(self::TEST_USER, 'banana'));
+	}
+
+	public function testSearchMessagesCountsAreNotCapped(): void {
+		$session = $this->createSession(self::TEST_USER);
+		for ($i = 0; $i < 250; $i++) {
+			$this->createMessage($session->getId(), 'banana ' . $i);
+		}
+		$olderSession = $this->createSession(self::TEST_USER);
+		$this->createMessage($olderSession->getId(), 'one more banana');
+
+		$this->assertSame([$session->getId() => 250, $olderSession->getId() => 1], $this->searchCounts(self::TEST_USER, 'banana'));
 	}
 
 	public function testSearchMessagesEscapesWildcards(): void {
 		$session = $this->createSession(self::TEST_USER);
-		$literalMessage = $this->createMessage($session->getId(), 'progress is 100% done');
+		$this->createMessage($session->getId(), 'progress is 100% done');
 		$this->createMessage($session->getId(), 'progress is 1000 done');
 
-		$this->assertSame([$literalMessage->getId()], $this->searchMessageIds(self::TEST_USER, '100%'));
-		$this->assertSame([], $this->searchMessageIds(self::TEST_USER, '1_0%'));
+		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, '100%'));
+		$this->assertSame([], $this->searchCounts(self::TEST_USER, '1_0%'));
+	}
+
+	public function testSearchMessagesIgnoresSystemMessages(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'Always answer about bananas', Message::ROLE_SYSTEM);
+
+		$this->assertSame([], $this->searchCounts(self::TEST_USER, 'banana'));
+	}
+
+	public function testSearchMessagesInAssignmentsOnlyMatchesAssistantMessages(): void {
+		$session = $this->createSession(self::TEST_USER, 1);
+		$this->createMessage($session->getId(), 'Summarize the banana news');
+		$this->createMessage($session->getId(), 'Banana prices went up', Message::ROLE_ASSISTANT);
+
+		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, 'banana', true));
+		$this->assertSame([], $this->searchCounts(self::TEST_USER, 'banana'));
 	}
 
 	public function testSearchMessagesWithEmptyQuery(): void {

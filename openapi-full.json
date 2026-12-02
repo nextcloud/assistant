@@ -163,6 +163,23 @@
                     }
                 }
             },
+            "ChatSearchMatch": {
+                "type": "object",
+                "required": [
+                    "session_id",
+                    "count"
+                ],
+                "properties": {
+                    "session_id": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "count": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
             "ChatSession": {
                 "type": "object",
                 "required": [
@@ -6036,7 +6053,7 @@
             "get": {
                 "operationId": "chattyllm-search-messages",
                 "summary": "Search chat messages",
-                "description": "Get the messages of the current user's chat sessions matching the search query, most recent first",
+                "description": "Count the messages of each of the current user's chat sessions matching the search query",
                 "tags": [
                     "chat_api"
                 ],
@@ -6081,13 +6098,13 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "The matching messages have been obtained successfully",
+                        "description": "The sessions with matching messages and their number of matches have been obtained successfully",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "type": "array",
                                     "items": {
-                                        "$ref": "#/components/schemas/ChatMessage"
+                                        "$ref": "#/components/schemas/ChatSearchMatch"
                                     }
                                 }
                             }

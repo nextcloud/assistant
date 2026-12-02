@@ -461,7 +461,7 @@ export default {
 			chatContent: '',
 			sessions: null,
 			searchQuery: '',
-			// messages matching searchedQuery, null while the search is loading
+			// [{ session_id: number, count: number }] for the sessions with messages matching searchedQuery, null while the search is loading
 			searchResults: null,
 			// the query of the last search request, the input can change while it is loading
 			searchedQuery: '',
@@ -602,8 +602,8 @@ export default {
 		// session id => number of matching messages
 		searchMatchCounts() {
 			const counts = {}
-			for (const message of this.searchResults ?? []) {
-				counts[message.session_id] = (counts[message.session_id] ?? 0) + 1
+			for (const match of this.searchResults ?? []) {
+				counts[match.session_id] = match.count
 			}
 			return counts
 		},
@@ -1274,6 +1274,8 @@ export default {
 			clearTimeout(this.searchDebounceTimeout)
 			this.searchAxiosController?.abort()
 			this.searchResults = null
+			// sessions hidden by the new search must not stay selected for deletion
+			this.selectedSessionIds = []
 			if (!this.isSearching) {
 				this.searchedQuery = ''
 				return
