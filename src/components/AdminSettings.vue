@@ -309,7 +309,7 @@
 				<NcNoteCard type="warning">
 					{{ t('assistant', 'The tools of these servers act with the user\'s access to Nextcloud and can see what the user shares with the agent. Every call to them needs the user\'s confirmation, whatever the tools claim about themselves. Only servers on the internet that use https are allowed, and the Context Agent connects to them directly, without the proxy configured for it. This requires Context Agent 2.12.0 or later.') }}
 				</NcNoteCard>
-				<McpPresetsAdmin v-if="state.mcp_user_servers_enabled" :initial-presets="state.mcp_server_presets" />
+				<McpPresetsAdmin v-show="state.mcp_user_servers_enabled" :initial-presets="state.mcp_server_presets" />
 			</div>
 		</div>
 	</div>

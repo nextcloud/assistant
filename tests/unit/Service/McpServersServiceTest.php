@@ -304,6 +304,24 @@ class McpServersServiceTest extends TestCase {
 		$this->service->updateServer('alice', $server['id'], null, null, null, null, 'key');
 	}
 
+	public function testPresetWithoutHeaderTakesNoKey(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], null, ['Authorization' => 'Basic abc'], true);
+		try {
+			$this->service->updateServer('alice', $server['id'], null, null, null, null, 'key');
+			$this->fail('A key was accepted for a preset without a header');
+		} catch (BadRequestException) {
+		}
+
+		$this->assertSame(['Authorization' => 'Basic abc'], $this->service->getConnections('alice')[0]['headers']);
+	}
+
+	public function testPresetWithoutHeaderCannotBeAddedWithAKey(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], 'key', [], true);
+	}
+
 	public function testDeletedPresetBlocksTheUsersEntryUntilRemoved(): void {
 		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
 		$server = $this->service->createServerFromPreset('alice', $preset['id'], null, [], true);

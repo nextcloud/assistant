@@ -428,6 +428,9 @@ class McpServersService {
 	 */
 	private function presetHeaders(array $preset, ?string $key, array $headers): array {
 		if ($preset['header'] === null) {
+			if ($key !== null) {
+				throw new BadRequestException($this->l10n->t('This server takes headers, not a key'));
+			}
 			return $this->validateHeaders($headers, []);
 		}
 		if ($key === null || trim($key) === '') {
