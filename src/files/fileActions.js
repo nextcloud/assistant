@@ -10,12 +10,21 @@ import CreationSvgIcon from '@mdi/svg/svg/creation.svg?raw'
 import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?raw'
 import TTSSymbol from '@material-symbols/svg-700/outlined/text_to_speech.svg?raw'
 import STTSymbol from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
-import { VALID_AUDIO_MIME_TYPES, VALID_TEXT_MIME_TYPES, VALID_VIDEO_MIME_TYPES } from '../constants.js'
+import { VALID_AUDIO_AND_VIDEO_MIME_TYPES, VALID_TEXT_MIME_TYPES } from '../constants.js'
 
 const actionIgnoreLists = [
 	'trashbin',
 	'files.public',
 ]
+
+/**
+ * @param {string} mime The MIME type to check
+ * @param {string[]} acceptedTypes Accepted MIME types, which may use a wildcard subtype like 'video/*'
+ */
+function isMimeTypeAccepted(mime, acceptedTypes) {
+	return acceptedTypes.some((accepted) => accepted === mime
+		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1))))
+}
 
 function registerGroupAction(mimeTypes) {
 	const groupAction = {
@@ -28,7 +37,7 @@ function registerGroupAction(mimeTypes) {
 				&& nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
-				&& nodes.every(({ mime }) => mimeTypes.includes(mime))
+				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, mimeTypes))
 		},
 		iconSvgInline: () => CreationSvgIcon,
 		order: 0,
@@ -129,7 +138,7 @@ function registerSttAction() {
 				&& nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
-				&& nodes.every(({ mime }) => VALID_AUDIO_MIME_TYPES.includes(mime))
+				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, VALID_AUDIO_AND_VIDEO_MIME_TYPES))
 		},
 		iconSvgInline: () => STTSymbol,
 		order: 0,
@@ -168,7 +177,7 @@ function registerSttSubtitlesAction() {
 				&& nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
-				&& nodes.every(({ mime }) => VALID_AUDIO_MIME_TYPES.includes(mime) || VALID_VIDEO_MIME_TYPES.includes(mime))
+				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, VALID_AUDIO_AND_VIDEO_MIME_TYPES))
 		},
 		iconSvgInline: () => STTSymbol,
 		order: 0,
@@ -198,21 +207,24 @@ function registerSttSubtitlesAction() {
 const assistantEnabled = loadState('assistant', 'assistant-enabled', false)
 const summarizeAvailable = loadState('assistant', 'summarize-available', false)
 const sttAvailable = loadState('assistant', 'stt-available', false)
+const sttSubtitlesAvailable = loadState('assistant', 'stt-subtitles-available', false)
 const ttsAvailable = loadState('assistant', 'tts-available', false)
 
 if (assistantEnabled) {
-	if (summarizeAvailable || sttAvailable || ttsAvailable) {
+	if (summarizeAvailable || sttAvailable || sttSubtitlesAvailable || ttsAvailable) {
 		const groupMimeTypes = []
 		if (summarizeAvailable || ttsAvailable) {
 			groupMimeTypes.push(...VALID_TEXT_MIME_TYPES)
 		}
-		if (sttAvailable) {
-			groupMimeTypes.push(...VALID_AUDIO_MIME_TYPES)
+		if (sttAvailable || sttSubtitlesAvailable) {
+			groupMimeTypes.push(...VALID_AUDIO_AND_VIDEO_MIME_TYPES)
 		}
 		registerGroupAction(groupMimeTypes)
 	}
 	if (sttAvailable) {
 		registerSttAction()
+	}
+	if (sttSubtitlesAvailable) {
 		registerSttSubtitlesAction()
 	}
 	if (summarizeAvailable) {

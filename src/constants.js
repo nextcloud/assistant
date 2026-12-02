@@ -91,6 +91,17 @@ export const VALID_VIDEO_MIME_TYPES = [
 	'video/*',
 ]
 
+export const VALID_AUDIO_AND_VIDEO_MIME_TYPES = [
+	...VALID_AUDIO_MIME_TYPES,
+	...VALID_VIDEO_MIME_TYPES,
+]
+
+// Accepted input file types of task types for which the default of the input shape type does not fit
+export const TASK_TYPE_INPUT_MIME_TYPES = {
+	'core:audio2text': VALID_AUDIO_AND_VIDEO_MIME_TYPES,
+	'core:audio2text:subtitles': VALID_AUDIO_AND_VIDEO_MIME_TYPES,
+}
+
 export const VALID_TEXT_MIME_TYPES = [
 	'text/rtf',
 	'text/plain',
