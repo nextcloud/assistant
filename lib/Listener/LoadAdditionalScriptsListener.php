@@ -41,9 +41,12 @@ class LoadAdditionalScriptsListener implements IEventListener {
 		// file actions
 		$summarizeAvailable = array_key_exists(TextToTextSummary::ID, $availableTaskTypes);
 		$sttAvailable = array_key_exists(AudioToText::ID, $availableTaskTypes);
+		$sttSubtitlesAvailable = class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')
+			&& array_key_exists(\OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID, $availableTaskTypes);
 		$ttsAvailable = class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToSpeech')
 			&& array_key_exists(\OCP\TaskProcessing\TaskTypes\TextToSpeech::ID, $availableTaskTypes);
 		$this->initialStateService->provideInitialState('stt-available', $sttAvailable);
+		$this->initialStateService->provideInitialState('stt-subtitles-available', $sttSubtitlesAvailable);
 		$this->initialStateService->provideInitialState('tts-available', $ttsAvailable);
 		$this->initialStateService->provideInitialState('summarize-available', $summarizeAvailable);
 		Util::addInitScript(Application::APP_ID, Application::APP_ID . '-fileActions');

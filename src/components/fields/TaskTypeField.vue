@@ -10,6 +10,7 @@
 		:field="field"
 		:options="options ?? undefined"
 		:is-output="isOutput"
+		:task-type-id="isMedia ? taskTypeId : undefined"
 		:can-improve-output="isTextField ? canImproveOutput : false"
 		@submit="$emit('submit', $event)"
 		@update:value="$emit('update:value', $event)"
@@ -61,6 +62,10 @@ export default {
 		canImproveOutput: {
 			type: Boolean,
 			default: false,
+		},
+		taskTypeId: {
+			type: [String, null],
+			default: null,
 		},
 	},
 
