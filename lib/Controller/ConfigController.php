@@ -82,6 +82,10 @@ class ConfigController extends Controller {
 	 * @return DataResponse
 	 */
 	public function setAdminConfig(array $values): DataResponse {
+		// managed by McpServersService, which validates them
+		if (array_key_exists(McpServersService::PRESETS_KEY, $values)) {
+			return new DataResponse('MCP server presets cannot be set here', Http::STATUS_BAD_REQUEST);
+		}
 		$changes = [];
 		foreach ($values as $key => $value) {
 			// do not lazy store assistant_enabled as it is needed for capabilities

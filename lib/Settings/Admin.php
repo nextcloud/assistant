@@ -92,6 +92,8 @@ class Admin implements ISettings {
 			'global_skills_admin_uid' => $globalSkillsConfig['admin_uid'],
 			'global_skills_path' => $globalSkillsConfig['path'],
 			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
+			'mcp_only_presets' => $this->mcpServersService->onlyPresets(),
+			'mcp_server_presets' => $this->mcpServersService->listPresets(),
 		];
 		$this->initialStateService->provideInitialState('admin-config', $adminConfig);
 
