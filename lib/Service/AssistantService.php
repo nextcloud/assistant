@@ -24,6 +24,7 @@ use OCP\Files\GenericFileException;
 use OCP\Files\InvalidPathException;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotPermittedException;
+use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
@@ -64,17 +65,19 @@ class AssistantService {
 
 	private const TASK_TYPE_PRIORITIES = [
 		'chatty-llm' => 1,
+		'assignments' => 1,
 		TextToText::ID => 2,
 		'context_chat:context_chat' => 3,
 		'legacy:TextProcessing:OCA\ContextChat\TextProcessing\ContextChatTaskType' => 3,
 		'context_chat:context_chat_search' => 4,
-		AudioToText::ID => 5,
-		TextToTextTranslate::ID => 6,
-		ContextWrite::ID => 7,
-		TextToImage::ID => 8,
-		TextToTextSummary::ID => 9,
-		TextToTextHeadline::ID => 10,
-		TextToTextTopics::ID => 11,
+		AudioToText::ID => 10,
+		'core:audio2text:subtitles' => 11,
+		TextToTextTranslate::ID => 20,
+		ContextWrite::ID => 21,
+		TextToImage::ID => 22,
+		TextToTextSummary::ID => 23,
+		TextToTextHeadline::ID => 24,
+		TextToTextTopics::ID => 25,
 	];
 
 	public array $informationSources;
@@ -89,40 +92,157 @@ class AssistantService {
 		private IL10N $l10n,
 		private ITempManager $tempManager,
 		private IConfig $config,
+		private IAppConfig $appConfig,
 		private IShareManager $shareManager,
 		private SystemTagService $systemTagService,
 	) {
 		$this->informationSources = [
-			'ask_context_chat' => $this->l10n->t('Context Chat'),
-			'transcribe_file' => $this->l10n->t('Assistant audio transcription'),
-			'generate_document' => $this->l10n->t('Assistant document generation'),
-			'list_calendars' => $this->l10n->t('Nextcloud Calendar'),
-			'schedule_event' => $this->l10n->t('Nextcloud Calendar'),
-			'find_free_time_slot_in_calendar' => $this->l10n->t('Nextcloud Calendar'),
-			'add_task' => $this->l10n->t('Nextcloud Tasks'),
-			'find_person_in_contacts' => $this->l10n->t('Nextcloud Contacts'),
-			'find_details_of_current_user' => $this->l10n->t('Nextcloud user profile'),
-			'list_decks' => $this->l10n->t('Nextcloud Deck'),
 			'add_card' => $this->l10n->t('Nextcloud Deck'),
-			'get_coordinates_for_address' => $this->l10n->t('OpenStreetMap'),
-			'get_current_weather_for_coordinates' => $this->l10n->t('Norwegian Meteorological Institute weather forecast'),
-			'get_public_transport_route_for_coordinates,' => $this->l10n->t('HERE Public transport API'),
-			'get_osm_route,' => $this->l10n->t('OpenStreetMap'),
-			'get_osm_link,' => $this->l10n->t('OpenStreetMap'),
-			'get_file_content' => $this->l10n->t('Nextcloud Files'),
-			'get_folder_tree' => $this->l10n->t('Nextcloud Files'),
-			'create_public_sharing_link' => $this->l10n->t('Nextcloud Files'),
-			'generate_image' => $this->l10n->t('Assistant image generation'),
-			'send_email' => $this->l10n->t('Nextcloud Mail'),
-			'get_mail_account_list' => $this->l10n->t('Nextcloud Mail'),
-			'list_projects,' => $this->l10n->t('OpenProject'),
-			'list_assignees,' => $this->l10n->t('OpenProject'),
-			'create_work_package' => $this->l10n->t('OpenProject'),
-			'list_talk_conversations' => $this->l10n->t('Nextcloud Talk'),
+			'add_card_comment' => $this->l10n->t('Nextcloud Deck'),
+			'add_card_label' => $this->l10n->t('Nextcloud Deck'),
+			'add_member_to_circle' => $this->l10n->t('Nextcloud Teams'),
+			'add_question_to_form' => $this->l10n->t('Nextcloud Forms'),
+			'add_reaction' => $this->l10n->t('Nextcloud Talk'),
+			'add_task' => $this->l10n->t('Nextcloud Tasks'),
+			'ask_context_chat' => $this->l10n->t('Context Chat'),
+			'assign_card_to_user' => $this->l10n->t('Nextcloud Deck'),
+			'close_poll' => $this->l10n->t('Nextcloud Talk'),
+			'complete_task' => $this->l10n->t('Complete calendar task'),
+			'convert_file' => $this->l10n->t('Nextcloud Files'),
+			'copy_file' => $this->l10n->t('Copy file'),
+			'create_bookmark' => $this->l10n->t('Create bookmark'),
+			'create_bookmark_folder' => $this->l10n->t('Create bookmark folder'),
+			'create_circle' => $this->l10n->t('Nextcloud Teams'),
+			'create_column' => $this->l10n->t('Nextcloud Tables'),
+			'create_folder' => $this->l10n->t('Create folder'),
+			'create_form' => $this->l10n->t('Create form'),
+			'create_page' => $this->l10n->t('Nextcloud Collectives'),
+			'create_poll' => $this->l10n->t('Nextcloud Talk'),
 			'create_public_conversation' => $this->l10n->t('Nextcloud Talk'),
-			'send_message_to_conversation' => $this->l10n->t('Nextcloud Talk'),
-			'list_messages_in_conversation' => $this->l10n->t('Nextcloud Talk'),
+			'create_public_sharing_link' => $this->l10n->t('Nextcloud Files'),
+			'create_recipe' => $this->l10n->t('Nextcloud Cookbook'),
+			'create_row' => $this->l10n->t('Nextcloud Tables'),
+			'create_scheduled_task' => $this->l10n->t('Assistant scheduled tasks'),
+			'create_table' => $this->l10n->t('Nextcloud Tables'),
+			'create_work_package' => $this->l10n->t('OpenProject'),
+			'delete_bookmark' => $this->l10n->t('Delete bookmark'),
+			'delete_card' => $this->l10n->t('Nextcloud Deck'),
+			'delete_card_comment' => $this->l10n->t('Nextcloud Deck'),
+			'delete_circle' => $this->l10n->t('Nextcloud Teams'),
+			'delete_column' => $this->l10n->t('Nextcloud Tables'),
+			'delete_file' => $this->l10n->t('Delete file'),
+			'delete_form' => $this->l10n->t('Delete form'),
+			'delete_memory' => $this->l10n->t('Assistant memories'),
+			'delete_memory_folder' => $this->l10n->t('Assistant memories'),
+			'delete_page_permanently' => $this->l10n->t('Nextcloud Collectives'),
+			'delete_recipe' => $this->l10n->t('Nextcloud Cookbook'),
+			'delete_row' => $this->l10n->t('Nextcloud Tables'),
+			'delete_scheduled_task' => $this->l10n->t('Assistant scheduled tasks'),
+			'delete_share' => $this->l10n->t('Delete share'),
+			'delete_table' => $this->l10n->t('Nextcloud Tables'),
+			'delete_task' => $this->l10n->t('Delete calendar task'),
 			'duckduckgo_results_json' => $this->l10n->t('DuckDuckGo web search'),
+			'find_details_of_current_user' => $this->l10n->t('Nextcloud user profile'),
+			'find_free_time_slot_in_calendar' => $this->l10n->t('Nextcloud Calendar'),
+			'find_person_in_contacts' => $this->l10n->t('Nextcloud Contacts'),
+			'find_person_in_users' => $this->l10n->t('Nextcloud User Search'),
+			'generate_document' => $this->l10n->t('Assistant document generation'),
+			'generate_image' => $this->l10n->t('Assistant image generation'),
+			'get_circle_details' => $this->l10n->t('Nextcloud Teams'),
+			'get_coordinates_for_address' => $this->l10n->t('OpenStreetMap'),
+			'get_current_datetime' => $this->l10n->t('Date and time'),
+			'get_current_weather_for_coordinates' => $this->l10n->t('Norwegian Meteorological Institute weather forecast'),
+			'get_file_content' => $this->l10n->t('Nextcloud Files'),
+			'get_file_content_by_file_link' => $this->l10n->t('Get file content by link'),
+			'get_file_id_by_path' => $this->l10n->t('Nextcloud Files'),
+			'get_file_path_by_id' => $this->l10n->t('Nextcloud Files'),
+			'get_file_tree' => $this->l10n->t('Nextcloud Files'),
+			'get_folder_tree' => $this->l10n->t('Nextcloud Files'),
+			'get_form_details' => $this->l10n->t('Get form details'),
+			'get_form_responses' => $this->l10n->t('Get form responses'),
+			'get_mail_account_list' => $this->l10n->t('Nextcloud Mail'),
+			'get_mail_folder_list' => $this->l10n->t('Nextcloud Mail'),
+			'get_osm_link' => $this->l10n->t('OpenStreetMap'),
+			'get_osm_route' => $this->l10n->t('OpenStreetMap'),
+			'get_page' => $this->l10n->t('Nextcloud Collectives'),
+			'get_page_content' => $this->l10n->t('Nextcloud Collectives'),
+			'get_poll' => $this->l10n->t('Nextcloud Talk'),
+			'get_public_transport_route_for_coordinates' => $this->l10n->t('HERE Public transport API'),
+			'get_recipe_details' => $this->l10n->t('Nextcloud Cookbook'),
+			'get_share_info' => $this->l10n->t('Get share info'),
+			'list_assignees' => $this->l10n->t('OpenProject'),
+			'list_board_cards' => $this->l10n->t('Nextcloud Deck'),
+			'list_boards' => $this->l10n->t('Nextcloud Deck'),
+			'list_bookmark_folders' => $this->l10n->t('List bookmark folders'),
+			'list_bookmark_tags' => $this->l10n->t('List bookmark tags'),
+			'list_bookmarks' => $this->l10n->t('List bookmarks'),
+			'list_calendars' => $this->l10n->t('Nextcloud Calendar'),
+			'list_card_comments' => $this->l10n->t('Nextcloud Deck'),
+			'list_circle_members' => $this->l10n->t('Nextcloud Teams'),
+			'list_circles' => $this->l10n->t('Nextcloud Teams'),
+			'list_collective_pages' => $this->l10n->t('Nextcloud Collectives'),
+			'list_collectives' => $this->l10n->t('Nextcloud Collectives'),
+			'list_columns' => $this->l10n->t('Nextcloud Tables'),
+			'list_context_chat_providers' => $this->l10n->t('Context Chat'),
+			'list_decks' => $this->l10n->t('Nextcloud Deck'),
+			'list_forms' => $this->l10n->t('List forms'),
+			'list_mails' => $this->l10n->t('Nextcloud Mail'),
+			'list_memory_tree' => $this->l10n->t('Assistant memories'),
+			'list_messages_in_conversation' => $this->l10n->t('Nextcloud Talk'),
+			'list_page_trash' => $this->l10n->t('Nextcloud Collectives'),
+			'list_projects' => $this->l10n->t('OpenProject'),
+			'list_reactions' => $this->l10n->t('Nextcloud Talk'),
+			'list_recipe_categories' => $this->l10n->t('Nextcloud Cookbook'),
+			'list_recipes' => $this->l10n->t('Nextcloud Cookbook'),
+			'list_rows' => $this->l10n->t('Nextcloud Tables'),
+			'list_scheduled_tasks' => $this->l10n->t('Assistant scheduled tasks'),
+			'list_shared_items' => $this->l10n->t('Nextcloud Talk'),
+			'list_shared_items_overview' => $this->l10n->t('Nextcloud Talk'),
+			'list_shares' => $this->l10n->t('List shares'),
+			'list_tables' => $this->l10n->t('Nextcloud Tables'),
+			'list_talk_conversations' => $this->l10n->t('Nextcloud Talk'),
+			'list_tasks' => $this->l10n->t('List calendar tasks'),
+			'list_user_groups' => $this->l10n->t('List user groups'),
+			'load_memory' => $this->l10n->t('Assistant memories'),
+			'load_skill' => $this->l10n->t('Assistant skills'),
+			'move_file' => $this->l10n->t('Move file'),
+			'move_page' => $this->l10n->t('Nextcloud Collectives'),
+			'parse_nextcloud_url' => $this->l10n->t('Nextcloud links'),
+			'remove_member_from_circle' => $this->l10n->t('Nextcloud Teams'),
+			'remove_reaction' => $this->l10n->t('Nextcloud Talk'),
+			'rename_page' => $this->l10n->t('Nextcloud Collectives'),
+			'reply_to_message' => $this->l10n->t('Nextcloud Talk'),
+			'restore_page' => $this->l10n->t('Nextcloud Collectives'),
+			'schedule_event' => $this->l10n->t('Nextcloud Calendar'),
+			'search_bookmarks' => $this->l10n->t('Search bookmarks'),
+			'search_calendar_events' => $this->l10n->t('Nextcloud Calendar'),
+			'search_memories' => $this->l10n->t('Assistant memories'),
+			'search_recipes' => $this->l10n->t('Nextcloud Cookbook'),
+			'send_email' => $this->l10n->t('Nextcloud Mail'),
+			'send_message_to_conversation' => $this->l10n->t('Nextcloud Talk'),
+			'set_page_emoji' => $this->l10n->t('Nextcloud Collectives'),
+			'share_file_to_conversation' => $this->l10n->t('Nextcloud Talk'),
+			'share_with_circle' => $this->l10n->t('Nextcloud Teams'),
+			'share_with_group' => $this->l10n->t('Share with group'),
+			'share_with_user' => $this->l10n->t('Share with user'),
+			'store_memory' => $this->l10n->t('Assistant memories'),
+			'store_skill' => $this->l10n->t('Assistant skills'),
+			'transcribe_file' => $this->l10n->t('Assistant audio transcription'),
+			'trash_page' => $this->l10n->t('Nextcloud Collectives'),
+			'update_bookmark' => $this->l10n->t('Update bookmark'),
+			'update_card_comment' => $this->l10n->t('Nextcloud Deck'),
+			'update_circle' => $this->l10n->t('Nextcloud Teams'),
+			'update_column' => $this->l10n->t('Nextcloud Tables'),
+			'update_form_settings' => $this->l10n->t('Update form settings'),
+			'update_page_content' => $this->l10n->t('Nextcloud Collectives'),
+			'update_row' => $this->l10n->t('Nextcloud Tables'),
+			'update_scheduled_task' => $this->l10n->t('Assistant scheduled tasks'),
+			'update_share_permissions' => $this->l10n->t('Update share permissions'),
+			'update_table' => $this->l10n->t('Nextcloud Tables'),
+			'update_task' => $this->l10n->t('Update calendar task'),
+			'upload_file' => $this->l10n->t('Upload file'),
+			'vote_on_poll' => $this->l10n->t('Nextcloud Talk'),
+			'web_fetch' => $this->l10n->t('Web access'),
 			'youtube_search' => $this->l10n->t('YouTube video search'),
 		];
 	}
@@ -245,6 +365,9 @@ class AssistantService {
 		if (str_starts_with($typeId, 'chatty')) {
 			$categoryId = 'chat';
 			$categoryName = $this->l10n->t('Chat with AI');
+		} elseif (str_starts_with($typeId, 'assignments')) {
+			$categoryId = 'assignments';
+			$categoryName = $this->l10n->t('Scheduled tasks');
 		} elseif (str_starts_with($typeId, 'context_chat')) {
 			$categoryId = 'context';
 			$categoryName = $this->l10n->t('Context Chat');
@@ -336,6 +459,14 @@ class AssistantService {
 		}
 		/** @var string $typeId */
 		foreach ($availableTaskTypes as $typeId => $taskTypeArray) {
+			$preferredProviderName = null;
+			try {
+				$preferredProviderName = $this->taskProcessingManager->getPreferredProvider($typeId)->getName();
+			} catch (TaskProcessingException $e) {
+				$this->logger->debug('Could not get preferred provider for task type ' . $typeId . ': ' . $e->getMessage());
+			} catch (\Throwable $e) {
+				$this->logger->debug('Unexpected error while getting preferred provider for task type ' . $typeId . ': ' . $e->getMessage());
+			}
 			// skip chat, chat with tools and ContextAgent task types (not directly useful to the end user)
 			if (!self::DEBUG) {
 				// this appeared in 33, this is true if the task type class extends the IInternalTaskType
@@ -383,6 +514,24 @@ class AssistantService {
 					'optionalInputShapeDefaults' => [],
 					'optionalOutputShape' => [],
 					'priority' => self::TASK_TYPE_PRIORITIES['chatty-llm'] ?? 1000,
+					'preferredProviderName' => $preferredProviderName,
+				];
+				// add the chattyUI assignments virtual task type
+				$types[] = [
+					'id' => 'assignments',
+					'name' => $this->l10n->t('Scheduled tasks'),
+					'description' => $this->l10n->t('Scheduled tasks'),
+					'category' => $this->getCategory('assignments'),
+					'inputShape' => [],
+					'inputShapeEnumValues' => [],
+					'inputShapeDefaults' => [],
+					'outputShape' => [],
+					'optionalInputShape' => [],
+					'optionalInputShapeEnumValues' => [],
+					'optionalInputShapeDefaults' => [],
+					'optionalOutputShape' => [],
+					'priority' => self::TASK_TYPE_PRIORITIES['assignments'] ?? 1000,
+					'preferredProviderName' => $preferredProviderName,
 				];
 				// do not add the raw TextToTextChat type
 				if (!self::DEBUG) {
@@ -392,6 +541,7 @@ class AssistantService {
 			$taskTypeArray['id'] = $typeId;
 			$taskTypeArray['priority'] = self::TASK_TYPE_PRIORITIES[$typeId] ?? 1000;
 			$taskTypeArray['category'] = $this->getCategory($typeId);
+			$taskTypeArray['preferredProviderName'] = $preferredProviderName;
 
 			if ($typeId === TextToText::ID) {
 				$taskTypeArray['name'] = $this->l10n->t('Generate text');
@@ -438,6 +588,34 @@ class AssistantService {
 	}
 
 	/**
+	 * Get a folder inside the user's assistant data folder, creating it (and its parents) if needed
+	 *
+	 * @param string $userId
+	 * @param string $relativePath Path relative to the assistant data folder, e.g. "Context Agent/Skills"
+	 * @return Folder
+	 * @throws NotPermittedException if a folder cannot be created
+	 * @throws \OCP\Files\NotFoundException
+	 * @throws PreConditionNotMetException
+	 * @throws NoUserException
+	 * @throws RuntimeException if a node on the path exists but is not a folder
+	 */
+	public function getAssistantDataSubfolder(string $userId, string $relativePath): Folder {
+		$folder = $this->getAssistantDataFolder($userId);
+		foreach (explode('/', trim($relativePath, '/')) as $segment) {
+			if ($folder->nodeExists($segment)) {
+				$node = $folder->get($segment);
+				if (!$node instanceof Folder) {
+					throw new RuntimeException('Path exists but is not a folder: ' . $node->getPath());
+				}
+				$folder = $node;
+			} else {
+				$folder = $folder->newFolder($segment);
+			}
+		}
+		return $folder;
+	}
+
+	/**
 	 * @param string $userId
 	 * @return Folder
 	 * @throws NotPermittedException
@@ -448,7 +626,19 @@ class AssistantService {
 	public function getAssistantDataFolder(string $userId): Folder {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 
-		$dataFolderName = $this->config->getUserValue($userId, Application::APP_ID, 'data_folder', Application::ASSISTANT_DATA_FOLDER_NAME) ?: Application::ASSISTANT_DATA_FOLDER_NAME;
+		$defaultFolderName = $this->appConfig->getValueString(Application::APP_ID, 'default_data_folder', Application::ASSISTANT_DATA_FOLDER_NAME, lazy: true);
+		if ($defaultFolderName === '') {
+			$defaultFolderName = Application::ASSISTANT_DATA_FOLDER_NAME;
+		}
+		$dataFolderName = $this->config->getUserValue($userId, Application::APP_ID, 'data_folder', '');
+		if ($dataFolderName === '') {
+			// No folder stored for this user. If they already have one under the built-in
+			// name, from before an administrator set a default, keep using it: applying the
+			// default here would start a second folder and leave their existing output behind.
+			$dataFolderName = $userFolder->nodeExists(Application::ASSISTANT_DATA_FOLDER_NAME)
+				? Application::ASSISTANT_DATA_FOLDER_NAME
+				: $defaultFolderName;
+		}
 		if ($userFolder->nodeExists($dataFolderName)) {
 			$dataFolderNode = $userFolder->get($dataFolderName);
 			if ($dataFolderNode instanceof Folder && $dataFolderNode->isCreatable()) {
@@ -456,7 +646,7 @@ class AssistantService {
 			}
 		}
 		// it does not exist or is not a folder or does not have write permissions: we create one
-		$dataFolder = $this->createAssistantDataFolder($userId);
+		$dataFolder = $this->createAssistantDataFolder($userId, $dataFolderName);
 		$dataFolderName = $dataFolder->getName();
 		$this->config->setUserValue($userId, Application::APP_ID, 'data_folder', $dataFolderName);
 		return $dataFolder;
@@ -464,17 +654,18 @@ class AssistantService {
 
 	/**
 	 * @param string $userId
+	 * @param string $baseName
 	 * @param int $try
 	 * @return Folder
 	 * @throws NoUserException
 	 * @throws NotPermittedException
 	 */
-	private function createAssistantDataFolder(string $userId, int $try = 0): Folder {
+	private function createAssistantDataFolder(string $userId, string $baseName, int $try = 0): Folder {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		if ($try === 0) {
-			$folderPath = Application::ASSISTANT_DATA_FOLDER_NAME;
+			$folderPath = $baseName;
 		} else {
-			$folderPath = Application::ASSISTANT_DATA_FOLDER_NAME . ' ' . $try;
+			$folderPath = $baseName . ' ' . $try;
 		}
 
 		if ($userFolder->nodeExists($folderPath)) {
@@ -482,7 +673,7 @@ class AssistantService {
 				// give up
 				throw new RuntimeException('Could not create the assistant data folder');
 			}
-			return $this->createAssistantDataFolder($userId, $try + 1);
+			return $this->createAssistantDataFolder($userId, $baseName, $try + 1);
 		}
 
 		return $userFolder->newFolder($folderPath);
@@ -564,6 +755,23 @@ class AssistantService {
 			throw new \OCP\TaskProcessing\Exception\NotFoundException('Node is not a file');
 		}
 		return $node;
+	}
+
+	/**
+	 * @param string $userId
+	 * @param int $ocpTaskId
+	 * @param int $fileId
+	 * @return array|null
+	 * @throws Exception
+	 * @throws NotFoundException
+	 * @throws TaskProcessingException
+	 */
+	public function getTaskOutputFileInfo(string $userId, int $ocpTaskId, int $fileId): ?array {
+		$file = $this->getTaskOutputFile($userId, $ocpTaskId, $fileId);
+		return [
+			'name' => $file->getName(),
+			'size' => $file->getSize(),
+		];
 	}
 
 	/**
@@ -660,6 +868,7 @@ class AssistantService {
 		return [
 			'fileId' => $fileCopy->getId(),
 			'path' => preg_replace('/^files\//', '/', $fileCopy->getInternalPath()),
+			'mime' => $fileCopy->getMimeType(),
 		];
 	}
 
@@ -670,16 +879,54 @@ class AssistantService {
 	 * @throws NotPermittedException
 	 */
 	private function getTargetFileName(File $file): string {
-		$mimeType = mime_content_type($file->fopen('rb'));
+		$head = fread($file->fopen('rb'), 4096);
+		$mimeType = (new \finfo(FILEINFO_MIME_TYPE))->buffer($head);
 		$fileName = $file->getName();
 
-		$mimes = new \Mimey\MimeTypes;
-
-		$extension = $mimes->getExtension($mimeType);
-		if (is_string($extension) && $extension !== '' && !str_ends_with($fileName, $extension)) {
+		$extension = $this->getExtensionForMimeType($mimeType);
+		if ($extension !== null && !str_ends_with($fileName, $extension)) {
 			return $fileName . '.' . $extension;
 		}
 		return $fileName;
+	}
+
+	/**
+	 * Get the download name for a task output file, based on the task and file IDs,
+	 * keeping the extension of the original file name when there is one
+	 * and otherwise deriving one from the detected MIME type.
+	 * The generic application/octet-stream MIME type, used when content
+	 * detection fails, is treated like an unknown MIME type
+	 *
+	 * @param File $taskOutputFile
+	 * @param int $ocpTaskId The task ID
+	 * @param int $fileId The task output file ID
+	 * @param string $mimeType The MIME type detected for the file content
+	 * @return string
+	 */
+	public function getTaskOutputFileDownloadName(File $taskOutputFile, int $ocpTaskId, int $fileId, string $mimeType): string {
+		$fileName = $ocpTaskId . '-' . $fileId;
+		$extension = pathinfo($taskOutputFile->getName(), PATHINFO_EXTENSION);
+		if ($extension === '') {
+			if ($mimeType !== 'application/octet-stream') {
+				$extension = $this->getExtensionForMimeType($mimeType);
+				if ($extension !== null) {
+					$fileName .= '.' . $extension;
+				}
+			}
+		} else {
+			$fileName .= '.' . $extension;
+		}
+		return $fileName;
+	}
+
+	/**
+	 * @param string $mimeType
+	 * @return string|null The extension for the MIME type or null when unknown
+	 */
+	private function getExtensionForMimeType(string $mimeType): ?string {
+		$mimes = new \Mimey\MimeTypes;
+		$extension = $mimes->getExtension($mimeType);
+		return is_string($extension) && $extension !== '' ? $extension : null;
 	}
 
 	/**
@@ -699,7 +946,7 @@ class AssistantService {
 				/** @var int|list<int> $inputSlot */
 				$inputSlot = $task->getInput()[$key];
 				if (is_array($inputSlot)) {
-					$ids += $inputSlot;
+					$ids = array_merge($ids, $inputSlot);
 				} else {
 					$ids[] = $inputSlot;
 				}
@@ -711,14 +958,14 @@ class AssistantService {
 					/** @var int|list<int> $outputSlot */
 					$outputSlot = $task->getOutput()[$key];
 					if (is_array($outputSlot)) {
-						$ids += $outputSlot;
+						$ids = array_merge($ids, $outputSlot);
 					} else {
 						$ids[] = $outputSlot;
 					}
 				}
 			}
 		}
-		return array_values($ids);
+		return $ids;
 	}
 
 	/**
@@ -734,7 +981,8 @@ class AssistantService {
 	 */
 	public function getOutputFilePreviewFile(string $userId, int $taskId, int $fileId, ?int $x = 100, ?int $y = 100): ?array {
 		$taskOutputFile = $this->getTaskOutputFile($userId, $taskId, $fileId);
-		$realMime = mime_content_type($taskOutputFile->fopen('rb'));
+		$head = fread($taskOutputFile->fopen('rb'), 4096);
+		$realMime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($head);
 		return $this->previewService->getFilePreviewFile($taskOutputFile, $x, $y, $realMime ?: null);
 	}
 
@@ -813,6 +1061,11 @@ class AssistantService {
 					$parser = new Parser();
 					$pdf = $parser->parseContent($fileContent);
 					$text = $pdf->getText();
+					// @author Marcel Klehr 2026-06-02
+					$text = mb_convert_encoding($text, 'UTF-8', 'UTF-8');
+					if (!is_string($text)) {
+						throw new \Exception('PDF content cannot be extracted');
+					}
 					break;
 				}
 		}
@@ -856,7 +1109,6 @@ class AssistantService {
 					throw new \Exception('Unsupported file mimetype');
 				}
 		}
-
 
 		$phpWord = IOFactory::createReader($readerType);
 		$phpWord = $phpWord->load($filePath);

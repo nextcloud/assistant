@@ -177,8 +177,8 @@ export default {
 			const inputs = clear
 				? {}
 				: {
-					...this.inputs,
-				}
+						...this.inputs,
+					}
 			// set default values
 			if (this.translateTaskType.inputShapeDefaults) {
 				Object.keys(this.translateTaskType.inputShapeDefaults).forEach(key => {
@@ -206,10 +206,12 @@ export default {
 
 	.wrapper {
 		display: flex;
+		flex-wrap: wrap;
 		gap: 16px;
 
 		.col {
-			width: 50%;
+			min-width: 300px;
+			flex-grow: 1;
 		}
 	}
 

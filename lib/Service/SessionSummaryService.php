@@ -12,6 +12,7 @@ namespace OCA\Assistant\Service;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\BackgroundJob\GenerateNewChatSummaries;
 use OCA\Assistant\BackgroundJob\RegenerateOutdatedChatSummariesJob;
+use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
@@ -41,11 +42,20 @@ class SessionSummaryService {
 	) {
 	}
 
+	public function deleteSummaryJobsForUser(string $userId): void {
+		if ($this->jobList->has(GenerateNewChatSummaries::class, ['userId' => $userId])) {
+			$this->jobList->remove(GenerateNewChatSummaries::class, ['userId' => $userId]);
+		}
+		if ($this->jobList->has(RegenerateOutdatedChatSummariesJob::class, ['userId' => $userId])) {
+			$this->jobList->remove(RegenerateOutdatedChatSummariesJob::class, ['userId' => $userId]);
+		}
+	}
+
 	private function generateSummaries(array $sessions): void {
 		foreach ($sessions as $session) {
 			try {
 				$messages = $this->messageMapper->getMessages($session->getId(), 0, self::SUMMARY_MESSAGE_LIMIT);
-				if ($messages[0]->getRole() === 'system') {
+				if ($messages[0]->getRole() === Message::ROLE_SYSTEM) {
 					array_shift($messages);
 				}
 
@@ -120,13 +130,13 @@ class SessionSummaryService {
 				if ($session->getSummary() !== null) {
 					$memory = $session->getSummary() ?? '';
 					if (!$session->getIsSummaryUpToDate()) {
-						$lastNMessages = intval($this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10'));
+						$lastNMessages = intval($this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10', lazy: true));
 						$chatHistory = $this->messageMapper->getMessages($session->getId(), 0, $lastNMessages);
 						$memory .= 'The summary is outdated. These are the last messages in the raw chat history: ' . json_encode($chatHistory);
 					}
 
 				} else {
-					$lastNMessages = intval($this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10'));
+					$lastNMessages = intval($this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10', lazy: true));
 					$chatHistory = $this->messageMapper->getMessages($session->getId(), 0, $lastNMessages);
 					$memory = 'This is the raw chat history of a chat between the user and Assistant: ' . json_encode($chatHistory);
 				}
@@ -138,7 +148,5 @@ class SessionSummaryService {
 			return [];
 		}
 	}
-
-
 
 }

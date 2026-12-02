@@ -66,15 +66,75 @@ class SessionMapper extends QBMapper {
 
 	/**
 	 * @param string $userId
-	 * @return array
+	 * @param int $assignmentId
+	 * @return Session
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function getUserSessionForAssignment(string $userId, int $assignmentId): Session {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('assignment_id', $qb->createPositionalParameter($assignmentId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * @param list<int> $assignmentIds
+	 * @return array<int, int> session ids by assignment id
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getUserSessions(string $userId): array {
+	public function getSessionIdsForAssignments(string $userId, array $assignmentIds): array {
+		$sessionIds = [];
+		foreach (array_chunk($assignmentIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id', 'assignment_id')
+				->from($this->getTableName())
+				->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+				->andWhere($qb->expr()->in('assignment_id', $qb->createPositionalParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
+			$result = $qb->executeQuery();
+			while ($row = $result->fetch()) {
+				$sessionIds[(int)$row['assignment_id']] = (int)$row['id'];
+			}
+			$result->closeCursor();
+		}
+		return $sessionIds;
+	}
+
+	/**
+	 * @return \Generator<array-key, Session>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getAllUserSessions(string $userId): \Generator {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+
+		yield from $this->yieldEntities($qb);
+	}
+
+	/**
+	 * @param string $userId
+	 * @param bool $isAssignment
+	 * @return list<Session>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getUserSessions(string $userId, bool $isAssignment): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
 			->orderBy('timestamp', 'DESC');
+
+		if ($isAssignment) {
+			$qb->andWhere($qb->expr()->isNotNull('assignment_id'));
+		} else {
+			$qb->andWhere($qb->expr()->isNull('assignment_id'));
+		}
 
 		return $this->findEntities($qb);
 	}
@@ -167,15 +227,48 @@ class SessionMapper extends QBMapper {
 
 	/**
 	 * @param string $userId
-	 * @param integer $sessionId
+	 * @param list<int> $sessionIds
+	 * @return list<Session>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getUserSessionsByIds(string $userId, array $sessionIds): array {
+		$sessions = [];
+		foreach (array_chunk($sessionIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select(Session::$columns)
+				->from($this->getTableName())
+				->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+				->andWhere($qb->expr()->in('id', $qb->createPositionalParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
+			$sessions = array_merge($sessions, $this->findEntities($qb));
+		}
+		return $sessions;
+	}
+
+	/**
+	 * @param string $userId
+	 * @param list<int> $sessionIds
 	 * @throws \OCP\DB\Exception
 	 * @throws \RuntimeException
 	 */
-	public function deleteSession(string $userId, int $sessionId) {
+	public function deleteSessionsByUser(string $userId, array $sessionIds): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())
-			->where($qb->expr()->eq('id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->in('id', $qb->createParameter('ids')));
+
+		foreach (array_chunk($sessionIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$qb->executeStatement();
+		}
+	}
+
+	/**
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteAllSessionsForUser(string $userId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
 
 		$qb->executeStatement();
 	}

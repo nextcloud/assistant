@@ -1,40 +1,75 @@
 <!--
-  - SPDX-FileCopyrightText: 2024 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
   - SPDX-License-Identifier: AGPL-3.0-or-later
--->
+  -->
 <template>
-	<div class="container">
+	<div class="container" @keydown="onKeydownCancelGeneration">
 		<NcAppNavigation>
 			<NcAppNavigationList>
-				<NcAppNavigationNew :text="t('assistant', 'New conversation')"
+				<NcAppNavigationNew v-if="!isAssignment && !deletionMode"
+					:text="t('assistant', 'New conversation')"
 					variant="secondary"
 					@click="newSession">
 					<template #icon>
 						<PlusIcon :size="20" />
 					</template>
 				</NcAppNavigationNew>
+				<NcButton v-if="!isAssignment && !deletionMode && (sessions?.length ?? 0) > 0"
+					class="deletion-mode-button"
+					variant="secondary"
+					@click="enterDeletionMode()">
+					<template #icon>
+						<DeleteSweepOutlineIcon :size="20" />
+					</template>
+					{{ t('assistant', 'Delete multiple conversations') }}
+				</NcButton>
+				<div v-if="deletionMode" class="deletion-mode-bar">
+					<div class="deletion-mode-bar__first-line">
+						<NcButton :disabled="loading.sessionsDelete"
+							variant="secondary"
+							@click="toggleSelectAll">
+							{{ selectAllLabel }}
+						</NcButton>
+						<NcButton :disabled="loading.sessionsDelete"
+							variant="secondary"
+							@click="exitDeletionMode">
+							{{ t('assistant', 'Cancel') }}
+						</NcButton>
+					</div>
+					<NcButton v-if="selectedSessionIds.length > 0"
+						:disabled="loading.sessionsDelete"
+						variant="error"
+						class="deletion-mode-bar__delete"
+						@click="openDeletionDialog([...selectedSessionIds])">
+						<template #icon>
+							<TrashCanOutlineIcon v-if="!loading.sessionsDelete" :size="20" />
+							<NcLoadingIcon v-else :size="20" />
+						</template>
+						{{ deleteSelectedLabel }}
+					</NcButton>
+				</div>
 				<div v-if="sessions == null" class="unloaded-sessions">
 					<NcLoadingIcon :size="30" />
-					{{ t('assistant', 'Loading conversations…') }}
+					{{ isAssignment ? t('assistant', 'Loading scheduled tasks…') : t('assistant', 'Loading conversations…') }}
 				</div>
 				<div v-else-if="sessions != null && sessions.length === 0" class="unloaded-sessions">
-					{{ t('assistant', 'No conversations yet') }}
+					{{ isAssignment ? t('assistant', 'No scheduled tasks yet') : t('assistant', 'No conversations yet') }}
 				</div>
 				<NcAppNavigationItem
 					v-for="session in sessions"
 					v-else
 					:key="'conversation' + session.id"
-					:active="session.id === active?.id"
+					:active="deletionMode ? selectedSessionIds.includes(session.id) : session.id === active?.id"
 					:name="getSessionTitle(session)"
 					:title="getSessionTitle(session)"
 					:aria-description="getSessionTitle(session)"
 					:editable="false"
 					:inline-actions="1"
-					@click="onSessionSelect(session)">
+					@click="deletionMode ? toggleSessionSelection(session.id) : onSessionSelect(session)">
 					<template #actions>
-						<NcActionButton @click="sessionIdToDelete = session.id">
+						<NcActionButton @click="openDeletionDialog([session.id])">
 							<template #icon>
-								<TrashCanOutlineIcon v-if="!loading.sessionDelete" :size="20" />
+								<TrashCanOutlineIcon v-if="!loading.sessionsDelete" :size="20" />
 								<NcLoadingIcon v-else :size="20" />
 							</template>
 							{{ t('assistant', 'Delete') }}
@@ -42,26 +77,68 @@
 					</template>
 				</NcAppNavigationItem>
 			</NcAppNavigationList>
+			<template v-if="agencyAvailable && !isAssignment" #footer>
+				<div class="agent-folders">
+					<NcButton variant="tertiary"
+						alignment="start"
+						wide
+						@click="openAgentFolder('skills')">
+						<template #icon>
+							<LightbulbOutlineIcon :size="20" />
+						</template>
+						{{ t('assistant', 'Skills') }}
+					</NcButton>
+					<NcButton variant="tertiary"
+						alignment="start"
+						wide
+						@click="openAgentFolder('memories')">
+						<template #icon>
+							<MemoryIcon :size="20" />
+						</template>
+						{{ t('assistant', 'Memories') }}
+					</NcButton>
+				</div>
+			</template>
 		</NcAppNavigation>
 		<NcAppContent class="session-area">
 			<div class="session-area__top-bar">
-				<div class="session-area__top-bar__title">
-					<EditableTextField v-if="active != null"
-						v-model:editing="editingTitle"
-						:initial-text="getSessionTitle(active)"
-						:placeholder="t('assistant', 'Conversation title')"
-						:loading="loading.updateTitle"
-						:max-length="100"
-						@submit-text="onEditSessionTitle" />
+				<div class="session-area__top-bar__main">
+					<div class="session-area__top-bar__title">
+						<EditableTextField v-if="active != null"
+							v-model:editing="editingTitle"
+							:initial-text="getSessionTitle(active)"
+							:placeholder="t('assistant', 'Conversation title')"
+							:loading="loading.updateTitle"
+							:max-length="100"
+							@submit-text="onEditSessionTitle" />
+					</div>
+					<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__details">
+						<div class="session-area__top-bar__detail">
+							{{ t('assistant', 'Prompt: {prompt}', { prompt: assignmentDetails.prompt }) }}
+						</div>
+						<div class="session-area__top-bar__detail">
+							{{ t('assistant', 'Recurrence: {recurrence}', { recurrence: rrule }) }}
+						</div>
+					</div>
 				</div>
-				<div v-if="active != null" class="session-area__top-bar__remember">
+				<div v-if="active != null && !isAssignment" class="session-area__top-bar__remember">
 					<NcCheckboxRadioSwitch v-model="active.is_remembered" type="switch" @update:modelValue="updateSession">
 						{{ t('assistant', 'Remember this') }}
 					</NcCheckboxRadioSwitch>
 				</div>
+				<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__remember">
+					<NcCheckboxRadioSwitch :model-value="assignmentDetails.notify"
+						type="switch"
+						:loading="loading.assignmentNotify"
+						:disabled="loading.assignmentNotify"
+						@update:modelValue="onAssignmentNotifyChange">
+						{{ t('assistant', 'Notify on success') }}
+					</NcCheckboxRadioSwitch>
+				</div>
 				<div v-if="active != null" class="session-area__top-bar__actions">
 					<NcActions v-model:open="titleActionsOpen">
-						<NcActionButton v-model="active.is_remembered"
+						<NcActionButton v-if="!isAssignment"
+							v-model="active.is_remembered"
 							type="checkbox"
 							@update:modelValue="updateSession">
 							<template #icon>
@@ -69,23 +146,37 @@
 							</template>
 							{{ t('assistant', 'Remember this') }}
 						</NcActionButton>
+						<NcActionButton v-if="isAssignmentDetailsLoaded"
+							:model-value="assignmentDetails.notify"
+							type="checkbox"
+							:disabled="loading.assignmentNotify"
+							@update:modelValue="onAssignmentNotifyChange">
+							<template #icon>
+								<BellOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Notify on success') }}
+						</NcActionButton>
 						<NcActionButton :disabled="loading.titleGeneration || editingTitle" @click="onEditSessionTitleClick">
 							<template #icon>
 								<PencilOutlineIcon :size="20" />
 							</template>
 							{{ t('assistant', 'Edit title') }}
 						</NcActionButton>
-						<NcActionButton :disabled="loading.titleGeneration || editingTitle" @click="onGenerateSessionTitle">
+						<NcActionButton :disabled="loading.titleGeneration || editingTitle" @click="onRegenerateSessionTitle">
 							<template #icon>
 								<AutoFixIcon v-if="!loading.titleGeneration" :size="20" />
 								<NcLoadingIcon v-else :size="20" />
 							</template>
-							{{ t('assistant', 'Generate title') }}
+							{{ t('assistant', 'Regenerate title') }}
 						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
-			<div class="session-area__chat-area">
+			<div ref="chatArea"
+				class="session-area__chat-area"
+				@wheel="onUserScroll"
+				@keydown="onUserScroll"
+				@touchstart="onUserScroll">
 				<NoSession v-if="loading.newSession"
 					:name="t('assistant', 'Creating a new conversation')"
 					description="">
@@ -93,7 +184,38 @@
 						<NcLoadingIcon />
 					</template>
 				</NoSession>
-				<NoSession v-else-if="active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0)"
+				<NoSession v-else-if="isAssignment && active != null && (!loading.initialMessages && (messages?.length ?? 0) === 0)"
+					:name="t('assistant', 'No results yet')"
+					:description="t('assistant', 'This task has not run yet. Results will appear here after the next scheduled run.')">
+					<template #icon>
+						<TimerOutlineIcon />
+					</template>
+				</NoSession>
+				<NoSession v-else-if="isAssignment && active === null && (sessions?.length ?? 0) > 0"
+					:name="t('assistant', 'Select a scheduled task')"
+					:description="t('assistant', 'Pick a scheduled task from the list to see its results, or ask chat to create a new one for you.')">
+					<template #icon>
+						<TimerOutlineIcon />
+					</template>
+					<template #action>
+						<NcButton @click="openChatToCreateAssignment">
+							{{ t('assistant', 'Create in chat') }}
+						</NcButton>
+					</template>
+				</NoSession>
+				<NoSession v-else-if="isAssignment && active == null"
+					:name="t('assistant', 'No scheduled tasks yet')"
+					:description="t('assistant', 'Scheduled tasks run automatically on a recurring schedule. Ask chat to create one for you.')">
+					<template #icon>
+						<TimerOutlineIcon />
+					</template>
+					<template #action>
+						<NcButton variant="primary" @click="openChatToCreateAssignment">
+							{{ t('assistant', 'Create in chat') }}
+						</NcButton>
+					</template>
+				</NoSession>
+				<NoSession v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
 					:name="t('assistant', 'Hello there! What can I help you with today?')"
 					:description="t('assistant', 'Try sending a message to spark a conversation.')">
 					<template #icon>
@@ -118,6 +240,7 @@
 						</NcButton>
 					</div>
 					<ConversationBox :messages="messages"
+						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
 						@regenerate="runRegenerationTask"
@@ -141,7 +264,7 @@
 			<p class="session-area__disclaimer">
 				{{ t('assistant', 'Output shown here is generated by AI. Make sure to always double-check.') }}
 			</p>
-			<div v-if="agencyAvailable && (messages == null || messages.length === 0)" class="session-area__agency-suggestions">
+			<div v-if="agencyAvailable && (messages == null || messages.length === 0) && !isAssignment" class="session-area__agency-suggestions">
 				<NcButton v-for="suggestion in agencySuggestions"
 					:key="suggestion.message"
 					class="session-area__agency-suggestion"
@@ -154,29 +277,32 @@
 				class="session-area__disclaimer">
 				{{ t('assistant', 'Messages should not be longer than {maxLength} characters (currently {length}).', { maxLength: 64_000, length: chatContent.length }) }}
 			</p>
-			<InputArea ref="inputComponent"
+			<InputArea v-if="!isAssignment"
+				ref="inputComponent"
 				v-model:chat-content="chatContent"
 				class="session-area__input-area"
 				:loading="loading"
+				:is-notify-enabled="isNotifyEnabled"
 				@submit="handleSubmit"
-				@submit-audio="handleSubmitAudio" />
+				@submit-audio="handleSubmitAudio"
+				@background-notify="onBackgroundNotify"
+				@cancel-generation="cancelGeneration" />
 		</NcAppContent>
-		<NcDialog :open="sessionIdToDelete !== null"
+		<NcDialog :key="deletionDialogKey"
+			v-model:open="deletionDialogOpen"
 			:name="t('assistant', 'Conversation deletion')"
 			:message="deletionConfirmationMessage"
 			:container="null"
-			@closing="sessionIdToDelete = null">
+			@closing="sessionIdsToDelete = null">
 			<template #actions>
 				<NcButton
-					@click="sessionIdToDelete = null">
+					variant="secondary"
+					@click="sessionIdsToDelete = null">
 					{{ t('assistant', 'Cancel') }}
 				</NcButton>
 				<NcButton
-					variant="warning"
-					@click="deleteSession(sessionIdToDelete)">
-					<template #icon>
-						<TrashCanOutlineIcon />
-					</template>
+					variant="error"
+					@click="deleteSessions(sessionIdsToDelete)">
 					{{ t('assistant', 'Delete') }}
 				</NcButton>
 			</template>
@@ -185,11 +311,16 @@
 </template>
 
 <script>
+import { markRaw } from 'vue'
 import AutoFixIcon from 'vue-material-design-icons/AutoFix.vue'
+import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
 import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
+import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
+import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
+import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 
 import AssistantIcon from '../icons/AssistantIcon.vue'
 
@@ -215,12 +346,29 @@ import axios, { isCancel } from '@nextcloud/axios'
 import { showError } from '@nextcloud/dialogs'
 import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
+import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
-import { SHAPE_TYPE_NAMES } from '../../constants.js'
+import { SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
+import ICAL from 'ical.js'
+import formatRecurrenceRule from './recurrenceRule.js'
+import { getLanguage } from '@nextcloud/l10n'
+import {
+	cancelTask,
+	cancelTaskPositionPolling,
+	getNotifyReady,
+	pollTaskPosition,
+	setNotifyReady,
+	TaskPollCancelledError,
+} from '../../assistant.js'
+
+import navAutoCollapse from '../../mixins/navAutoCollapse.js'
+import { requestBrowserNotificationPermission } from '../../utils.js'
 
 // future: type (text, image, file, etc), attachments, etc support
 
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
+// user config keys storing the last opened session, per mode
+const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const Roles = {
 	HUMAN: 'human',
 	ASSISTANT: 'assistant',
@@ -230,12 +378,16 @@ export default {
 	name: 'ChattyLLMInputForm',
 
 	components: {
+		BellOutlineIcon,
 		AgencyConfirmation,
 		AutoFixIcon,
 		TrashCanOutlineIcon,
+		DeleteSweepOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
+		LightbulbOutlineIcon,
+		TimerOutlineIcon,
 
 		AssistantIcon,
 
@@ -257,75 +409,232 @@ export default {
 		NoSession,
 	},
 
+	mixins: [navAutoCollapse],
+
+	props: {
+		isAssignment: {
+			type: Boolean,
+			required: true,
+		},
+	},
+
+	emits: [
+		'open-chat',
+	],
+
 	data: () => {
 		return {
 			// { id: number, title: string, user_id: string, timestamp: number }
 			active: null,
-			sessionIdToDelete: null,
+			// ID of the last opened session as stored in the user config
+			lastSessionId: null,
+			// config key -> latest session ID to store, while a write for that key is running
+			lastSessionIdWrites: new Map(),
+			// bumped on each sessions fetch, to discard responses of superseded fetches
+			fetchSessionsRequestId: 0,
+			sessionIdsToDelete: null,
+			deletionDialogKey: 0,
+			deletionMode: false,
+			selectedSessionIds: [],
 			chatContent: '',
 			sessions: null,
+			assignmentDetails: null,
+			pollCheckSessionTimeout: null,
+			pollPositionTaskId: null,
+			pollPositionSessionId: null,
+			generationTaskId: null,
+			pendingCancelGeneration: false,
+			pendingCancelSeq: null,
+			generationRequestSeq: 0,
+			// notify-when-ready toggle state of the tracked generation task
+			isNotifyEnabled: false,
+			// one toggle request at a time: overlapping requests could complete out
+			// of order server side and desync the toggle state
+			notifyTogglePending: false,
+			// bumped when the notify state is synced or toggled, to discard stale sync responses
+			notifyStateSyncId: 0,
 			// [{ id: number, session_id: number, role: string, content: string, timestamp: number, sources:string }]
 			messages: [], // null when failed to fetch
+			streamingMessage: null,
+			// only used while streaming to prevent auto scrolling after some user scrolling happened
+			userScrolled: false,
+			isUnmounted: false,
+			isListeningTo: {},
 			messagesAxiosController: null, // for request cancellation
 			allMessagesLoaded: false,
 			loading: {
 				initialMessages: false,
 				olderMessages: false,
 				llmGeneration: false,
+				llmRunning: false,
 				titleGeneration: false,
 				updateTitle: false,
 				newHumanMessage: false,
 				newSession: false,
 				messageDelete: false,
-				sessionDelete: false,
+				sessionsDelete: false,
+				assignmentNotify: false,
+				taskPosition: null,
 			},
 			msgCursor: 0,
 			msgLimit: 20,
 			titleActionsOpen: false,
 			editingTitle: false,
 			pollMessageGenerationTimerId: null,
-			pollTitleGenerationTimerId: null,
+			pollMessageGenerationCancel: null,
+			// title generation polls by task ID, shared between their trackers
+			titlePolls: markRaw(new Map()),
+			// number of title generations in flight by session ID
+			titleGenerationCounts: markRaw(new Map()),
+			// sessions whose title generation waits for the response generation to be scheduled
+			// kept when the scheduling fails, so that retrying the response generation also generates the title
+			pendingTitleSessionIds: markRaw(new Set()),
 			autoplayAudioChat: loadState('assistant', 'autoplay_audio_chat', true),
+			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
 			agencySuggestions: [
 				{
-					aria: t('assisant', 'Ask assistant, what\'s the weather today'),
-					message: t('assisant', 'What\'s the weather today?'),
+					aria: t('assistant', 'Ask assistant, what\'s the weather today'),
+					message: t('assistant', 'What\'s the weather today?'),
 				},
 				{
-					aria: t('assisant', 'Ask assistant, to create a share link for a file'),
-					message: t('assisant', 'Can you create a share link for me?'),
+					aria: t('assistant', 'Ask assistant, to create a share link for a file'),
+					message: t('assistant', 'Can you create a share link for me?'),
 				},
 				{
-					aria: t('assisant', 'Ask assistant, which actions it can do for you'),
-					message: t('assisant', 'Which actions can you do for me?'),
+					aria: t('assistant', 'Ask assistant, to create a scheduled task to send me the weather every morning'),
+					message: t('assistant', 'Create a scheduled task to send me the weather every morning '),
 				},
-			],
+				{
+					aria: t('assistant', 'Ask assistant, which actions it can do for you'),
+					message: t('assistant', 'Which actions can you do for me?'),
+				},
+				{
+					aria: t('assistant', 'Ask assistant for route from Munich to Berlin using public transport'),
+					message: t('assistant', 'Can you give me a route from Munich to Berlin using public transport?'),
+				},
+				{
+					aria: t('assistant', 'Ask assistant to transcribe a media file for you'),
+					message: t('assistant', 'Transcribe a media file for me'),
+				},
+				{
+					aria: t('assistant', 'Ask assistant to schedule an event for a Design meeting whenever you\'re free tomorrow'),
+					message: t('assistant', 'Schedule an event for a Design meeting whenever I\'m free tomorrow'),
+				},
+				{
+					aria: t('assistant', 'Ask assistant to create a deck card in my Project board in the todo stack for creating the presentation'),
+					message: t('assistant', 'Create a deck card in my Project board in the todo stack for creating the presentation'),
+				},
+				{
+					aria: t('assistant', 'Ask assistant to generate a slide deck about the features of Nextcloud'),
+					message: t('assistant', 'Generate a slide deck about the features of Nextcloud'),
+				},
+				{
+					aria: t('assistant', 'Ask assistant to generate an image of a puppy with a Nextcloud hat'),
+					message: t('assistant', 'Generate an image of a puppy with a Nextcloud hat'),
+				},
+			].sort(() => Math.round(Math.random() - 1)).slice(0, 2).concat(
+				{
+					aria: t('assistant', 'Ask assistant, which actions it can do for you'),
+					message: t('assistant', 'Which actions can you do for me?'),
+				},
+			),
 		}
 	},
 
 	computed: {
+		deletionDialogOpen: {
+			get() {
+				return this.sessionIdsToDelete !== null
+			},
+			set(value) {
+				if (!value) {
+					this.sessionIdsToDelete = null
+				}
+			},
+		},
 		deletionConfirmationMessage() {
-			if (this.sessions === null || this.sessionIdToDelete === null) {
+			if (this.sessions === null || this.sessionIdsToDelete === null || this.sessionIdsToDelete.length === 0) {
 				return ''
 			}
-			const session = this.sessions.find(s => s.id === this.sessionIdToDelete)
-			const sessionTitle = this.getSessionTitle(session)?.trim()
-			return t('assistant', 'Are you sure you want to delete "{sessionTitle}"?', { sessionTitle })
+			if (this.sessionIdsToDelete.length === 1) {
+				const session = this.sessions.find(s => s.id === this.sessionIdsToDelete[0])
+				if (session) {
+					const sessionTitle = this.getSessionTitle(session)?.trim()
+					return t('assistant', 'Are you sure you want to delete "{sessionTitle}"?', { sessionTitle })
+				}
+			}
+			return n('assistant', 'Are you sure you want to delete %n conversation?', 'Are you sure you want to delete %n conversations?', this.sessionIdsToDelete.length)
+		},
+		deleteSelectedLabel() {
+			return n('assistant', 'Delete %n conversation', 'Delete %n conversations', this.selectedSessionIds.length)
+		},
+		selectAllLabel() {
+			return this.allSessionsSelected ? t('assistant', 'Deselect all') : t('assistant', 'Select all')
+		},
+		allSessionsSelected() {
+			return this.sessions !== null
+				&& this.sessions.length > 0
+				&& this.selectedSessionIds.length === this.sessions.length
+		},
+		isAssignmentDetailsLoaded() {
+			return this.isAssignment && !!this.assignmentDetails?.id && this.active?.assignment_id === this.assignmentDetails.id
+		},
+
+		rrule() {
+			const raw = this.assignmentDetails?.recurrence ?? ''
+			if (raw === '') {
+				return ''
+			}
+			try {
+				const iCalRecur = ICAL.Recur.fromString(raw)
+				const obj = {
+					frequency: iCalRecur.freq,
+					interval: iCalRecur.interval || 1,
+					count: iCalRecur.count ?? null,
+					until: iCalRecur.until ? new Date(iCalRecur.until) : null,
+					byDay: iCalRecur.parts.BYDAY ?? [],
+					byMonth: iCalRecur.parts.BYMONTH ?? [],
+					byMonthDay: iCalRecur.parts.BYMONTHDAY ?? [],
+					bySetPosition: iCalRecur.parts.BYSETPOS?.[0] ?? null,
+				}
+				console.debug('rrule:', obj)
+				const locale = getLanguage()
+				return formatRecurrenceRule(obj, locale)
+			} catch (error) {
+				return raw
+			}
 		},
 	},
 
 	watch: {
 		async active() {
+			this.pollMessageGenerationCancel?.()
+			cancelTaskPositionPolling()
+			this.pollPositionTaskId = null
+			this.pollPositionSessionId = null
+			this.generationTaskId = null
+			this.pendingCancelGeneration = false
+			this.pendingCancelSeq = null
+			this.isNotifyEnabled = false
 			this.allMessagesLoaded = false
 			this.loading.llmGeneration = false
-			this.loading.titleGeneration = false
+			this.loading.llmRunning = false
+			this.loading.taskPosition = null
+			this.syncTitleGenerationLoading()
+			this.streamingMessage = null
 			this.chatContent = ''
 			this.msgCursor = 0
 			this.messages = []
 			this.editingTitle = false
-			this.$refs.inputComponent.focus()
+			if (this.$refs.inputComponent) {
+				this.$refs.inputComponent.focus()
+			}
+
+			if (this.active !== null) {
+				this.saveLastSessionId(this.active.id)
+			}
 
 			if (this.active === null || this.loading.newSession) {
 				this.allMessagesLoaded = true
@@ -334,11 +643,77 @@ export default {
 			}
 
 			await this.fetchMessages()
-			this.scrollToBottom()
+			this.scrollToLastMessage()
 
 			// start polling in case a message is currently being generated
+			this.checkSession(this.active.id, this.isAssignment)
+		},
+		async isAssignment() {
+			this.active = null
+			clearTimeout(this.pollCheckSessionTimeout)
+			await this.fetchSessionsAndRestoreLast()
+		},
+		deletionMode(enabled) {
+			if (enabled) {
+				window.addEventListener('keydown', this.onKeydownEscape, true)
+			} else {
+				window.removeEventListener('keydown', this.onKeydownEscape, true)
+			}
+		},
+	},
+
+	beforeUnmount() {
+		// @nextcloud/notify_push provides no way to unregister a listener: the
+		// push handlers below become no-ops instead of touching a dead component
+		this.isUnmounted = true
+		this.streamingMessage = null
+		this.pollMessageGenerationCancel?.()
+		cancelTaskPositionPolling()
+		window.removeEventListener('keydown', this.onKeydownEscape, true)
+		if (this.pollMessageGenerationTimerId) {
+			clearInterval(this.pollMessageGenerationTimerId)
+		}
+		this.cancelTitlePolls()
+		if (this.pollCheckSessionTimeout) {
+			clearTimeout(this.pollCheckSessionTimeout)
+		}
+	},
+
+	async mounted() {
+		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
+		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
+	},
+
+	methods: {
+		async openAgentFolder(folder) {
+			// open the window synchronously so popup blockers don't interfere
+			const win = window.open('', '_blank')
 			try {
-				const sessionId = this.active.id
+				const response = await axios.get(getChatURL('/agent_folders'))
+				const url = generateUrl('/f/{fileId}', { fileId: response.data[folder] })
+				if (win) {
+					win.location.href = url
+				} else {
+					window.location.href = url
+				}
+			} catch (error) {
+				win?.close()
+				console.error('openAgentFolder error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error opening the folder'))
+			}
+		},
+		onUserScroll() {
+			this.userScrolled = true
+		},
+		async checkSession(sessionId, isAssignment) {
+			let checkTaskId = null
+			try {
+				if (this.active?.id === null || this.active?.id !== sessionId) {
+					return
+				}
+				if (this.pollCheckSessionTimeout) {
+					clearTimeout(this.pollCheckSessionTimeout)
+				}
 				const checkSessionResponse = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
 				const checkSessionResponseData = checkSessionResponse.data
 				if (checkSessionResponseData?.sessionTitle && checkSessionResponseData?.sessionTitle !== this.active.title) {
@@ -353,76 +728,138 @@ export default {
 				if (checkSessionResponseData.messageTaskId !== null) {
 					try {
 						this.loading.llmGeneration = true
+						this.loading.llmRunning = false
+						checkTaskId = checkSessionResponseData.messageTaskId
+						if (!this.trackGenerationTask(checkTaskId, sessionId, this.generationRequestSeq)) {
+							// the session changed since the check started: the
+							// active session's generation owns the polling state
+							return
+						}
+						this.startTaskPositionPolling(checkSessionResponseData.messageTaskId, sessionId)
+						// resume case: sync the toggle with a notification that was enabled before reloading, don't block the polling
+						const notifyStateSyncId = ++this.notifyStateSyncId
+						getNotifyReady(checkSessionResponseData.messageTaskId).then(response => {
+							if (this.generationTaskId === checkSessionResponseData.messageTaskId
+								&& this.notifyStateSyncId === notifyStateSyncId) {
+								this.isNotifyEnabled = !!response.data?.ocs?.data?.id
+							}
+						}).catch(error => {
+							console.error('Failed to get the notification state of the generation task', error)
+						})
+						this.userScrolled = false
 						const message = await this.pollGenerationTask(checkSessionResponseData.messageTaskId, sessionId)
 						console.debug('checkTaskPolling result:', message)
 						this.messages.push(message)
-						this.scrollToBottom()
+						if (this.streamingMessage === null) {
+							this.scrollToLastMessage()
+						} else {
+							this.focusOnInputField()
+						}
 					} catch (error) {
+						if (error instanceof TaskPollCancelledError) {
+							return
+						}
 						console.error('checkGenerationTask error:', error)
-						showError(t('assistant', 'Error generating a response'))
+						showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error generating a response'))
 					}
+					this.streamingMessage = null
+					this.userScrolled = false
 				}
 				if (checkSessionResponseData.titleTaskId !== null) {
-					try {
-						this.loading.titleGeneration = true
-						const titleResponse = await this.pollTitleGenerationTask(checkSessionResponseData.titleTaskId, sessionId)
-						const titleResponseData = titleResponse.data
-						console.debug('checkTaskPolling result:', titleResponse)
-						if (titleResponseData?.result == null) {
-							throw new Error('No title generated, response:', titleResponse)
-						}
-
-						const session = this.sessions.find(s => s.id === sessionId)
-						if (session) {
-							session.title = titleResponseData?.result
-						}
-					} catch (error) {
-						console.error('onCheckSessionTitle error:', error)
-						showError(error?.response?.data?.error ?? t('assistant', 'Error getting the generated title for the conversation'))
-					}
+					// not awaited: the title task must not delay the next session check
+					// silent: the title generation is automatic, its failure is not fatal
+					this.trackTitleTask(checkSessionResponseData.titleTaskId, sessionId, { silent: true })
 				}
 			} catch (error) {
 				console.error('check session error:', error)
 				showError(t('assistant', 'Error checking if the session is thinking'))
 			} finally {
-				this.loading.llmGeneration = false
-				this.loading.titleGeneration = false
+				if (this.pollPositionSessionId === sessionId) {
+					cancelTaskPositionPolling()
+					this.pollPositionTaskId = null
+					this.pollPositionSessionId = null
+				}
+				// reset only what this run owns: a generation scheduled while the
+				// check was running keeps its tracking and its loading flags
+				const ownsGeneration = this.generationTaskId === checkTaskId
+				if (ownsGeneration || this.generationTaskId === null) {
+					if (ownsGeneration) {
+						this.generationTaskId = null
+					}
+					this.isNotifyEnabled = false
+					this.loading.llmGeneration = false
+					this.loading.llmRunning = false
+					this.loading.taskPosition = null
+					this.streamingMessage = null
+					this.userScrolled = false
+				}
+				// a stale check must not replace the timer of the active session
+				if (isAssignment && this.active?.id === sessionId) {
+					this.pollCheckSessionTimeout = setTimeout(() => { this.checkSession(sessionId, isAssignment) }, 5000)
+				}
 			}
 		},
-	},
-
-	beforeUnmount() {
-		if (this.pollMessageGenerationTimerId) {
-			clearInterval(this.pollMessageGenerationTimerId)
-		}
-		if (this.pollTitleGenerationTimerId) {
-			clearInterval(this.pollTitleGenerationTimerId)
-		}
-	},
-
-	mounted() {
-		this.fetchSessions()
-	},
-
-	methods: {
-		scrollToBottom() {
+		focusOnInputField() {
+			this.$nextTick(() => {
+				this.$refs.inputComponent.focus()
+				if (!this.isAssignment) {
+					this.$refs.inputComponent.focus()
+				}
+			})
+		},
+		scrollToLastMessage() {
 			console.debug('scrollToBottom: active:', this.active)
-			if (this.active == null) {
+			if (this.active === null) {
 				return
 			}
-			if (this.messages == null) {
+			if (this.messages === null) {
 				return
 			}
 
 			this.$nextTick(() => {
 				const lastIdx = this.messages.length - 1
 				document.querySelector('#message' + lastIdx)?.scrollIntoView()
-				this.$refs.inputComponent.focus()
+				document.querySelector('#message-streaming')?.scrollIntoView()
+				document.querySelector('#message-placeholder')?.scrollIntoView()
+			})
+			this.focusOnInputField()
+		},
+		scrollToBottomWhileStreaming() {
+			if (this.active === null) {
+				return
+			}
+			if (this.messages === null) {
+				return
+			}
+			if (this.userScrolled) {
+				return
+			}
+
+			this.$nextTick(() => {
+				const chatAreaElem = this.$refs.chatArea
+				if (chatAreaElem) {
+					chatAreaElem.scrollTop = chatAreaElem.scrollHeight
+				}
 			})
 		},
 
 		onSessionSelect(session) {
+			this.assignmentDetails = null
 			this.active = session
+			if (this.isAssignment) {
+				this.fetchAssignmentDetails(session.assignment_id)
+			}
+		},
+
+		fetchAssignmentDetails(sessionId) {
+			const url = generateOcsUrl(`/apps/assistant/assignments/${sessionId}`)
+			axios.get(url).then(response => {
+				const assignmentDetails = response.data
+				console.debug('Assignment details:', assignmentDetails)
+				this.assignmentDetails = assignmentDetails.ocs.data.assignment
+			}).catch(error => {
+				console.error('Error fetching assignment details:', error)
+			})
 		},
 
 		onEditSessionTitleClick() {
@@ -432,13 +869,17 @@ export default {
 
 		async onEditSessionTitle(newTitle) {
 			this.loading.updateTitle = true
-			const session = this.sessions.find((session) => session.id === this.active.id)
+			const sessionId = this.active.id
+			const session = this.sessions.find((session) => session.id === sessionId)
 
 			try {
 				await axios.patch(getChatURL('/update_session'), {
-					sessionId: this.active.id,
+					sessionId,
 					title: newTitle,
 				})
+				// the backend cancelled the title generation tasks of the session, a late result must not replace the new title
+				this.cancelTitlePolls(sessionId)
+				this.pendingTitleSessionIds.delete(sessionId)
 				this.editingTitle = false
 				session.title = newTitle
 			} catch (error) {
@@ -453,7 +894,7 @@ export default {
 		 * @param {{ id: number, title: string, user_id: string, timestamp: number }} session Chat session
 		 */
 		getSessionTitle(session) {
-			if (session == null) {
+			if (session === null || session === undefined) {
 				return ''
 			}
 
@@ -464,16 +905,20 @@ export default {
 			return session.timestamp ? (' ' + moment(session.timestamp * 1000).format('LLL')) : t('assistant', 'Untitled conversation')
 		},
 
-		async handleSubmit(event) {
+		async handleSubmit(attachedFileIds) {
 			if (this.chatContent.trim() === '') {
 				console.debug('empty message')
 				return
 			}
+			const attachments = attachedFileIds.map(fileId => ({ type: SHAPE_TYPE_NAMES.File, file_id: fileId }))
 
 			const role = Roles.HUMAN
 			const content = this.chatContent.trim()
 			const timestamp = +new Date() / 1000 | 0
 			console.debug('[Assistant] submit text', content)
+			if (attachedFileIds.length > 0) {
+				console.debug('[Assistant] submit attachments', attachments)
+			}
 
 			if (this.active === null) {
 				await this.newSession()
@@ -485,10 +930,10 @@ export default {
 				this.active.agencyAnswered = true
 			}
 
-			this.messages.push({ role, content, timestamp, session_id: this.active.id })
+			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
 			this.chatContent = ''
-			this.scrollToBottom()
-			await this.newMessage(role, content, timestamp, this.active.id)
+			this.scrollToLastMessage()
+			await this.newMessage(role, content, timestamp, this.active.id, attachments)
 		},
 
 		async handleSubmitAudio(fileId) {
@@ -510,7 +955,7 @@ export default {
 
 			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
 			this.chatContent = ''
-			this.scrollToBottom()
+			this.scrollToLastMessage()
 			await this.newMessage(role, content, timestamp, this.active.id, attachments)
 		},
 
@@ -522,58 +967,342 @@ export default {
 			this.fetchMessages(true)
 		},
 
-		async onGenerateSessionTitle() {
-			try {
-				this.loading.titleGeneration = true
-				const sessionId = this.active.id
-				const titleGenerationResponse = await axios.get(getChatURL('/generate_title'), { params: { sessionId } })
-				const titlePollResponse = await this.pollTitleGenerationTask(titleGenerationResponse.data.taskId, sessionId)
-				const titlePollResponseData = titlePollResponse.data
-				console.debug('checkTaskPolling result:', titlePollResponseData)
-				if (titlePollResponseData?.result == null) {
-					throw new Error('No title generated, response:', titlePollResponse)
-				}
+		onRegenerateSessionTitle() {
+			this.generateSessionTitle(this.active.id, { silent: false })
+		},
 
+		/**
+		 * Generate a title for the session in the background.
+		 * The backend task listener persists the title, this only updates the frontend data.
+		 *
+		 * @param {number} sessionId The session ID
+		 * @param {object} options Options
+		 * @param {boolean} options.silent Do not show an error to the user if the generation fails
+		 */
+		async generateSessionTitle(sessionId, { silent = true } = {}) {
+			// count the request too, so the title cannot be edited before the task is scheduled
+			this.updateTitleGenerationCount(sessionId, 1)
+			try {
+				const titleGenerationResponse = await axios.get(getChatURL('/generate_title'), { params: { sessionId } })
+				// automatic generation is not fatal: the session keeps the title derived from the first message
+				await this.trackTitleTask(titleGenerationResponse.data.taskId, sessionId, { silent })
+			} catch (error) {
+				console.error('generateSessionTitle error:', error)
+				if (!silent) {
+					showError(error?.response?.data?.error ?? t('assistant', 'Error generating a title for the conversation'))
+				}
+			} finally {
+				this.updateTitleGenerationCount(sessionId, -1)
+			}
+		},
+
+		/**
+		 * Follow a title generation task and update the session title in the frontend data
+		 * when it finishes, even if the session is not active anymore.
+		 * The backend task listener persists the title.
+		 *
+		 * @param {number} taskId The title generation task ID
+		 * @param {number} sessionId The session ID
+		 * @param {object} options Options
+		 * @param {boolean} options.silent Do not show an error to the user if the generation fails
+		 */
+		async trackTitleTask(taskId, sessionId, { silent = false } = {}) {
+			this.updateTitleGenerationCount(sessionId, 1)
+			try {
+				const title = await this.pollTitleGenerationTask(taskId, sessionId)
 				const session = this.sessions.find(s => s.id === sessionId)
 				if (session) {
-					session.title = titlePollResponseData?.result
+					session.title = title
 				}
 			} catch (error) {
-				console.error('onGenerateSessionTitle error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error generating a title for the conversation'))
+				if (error instanceof TaskPollCancelledError) {
+					return
+				}
+				console.error('Title generation error:', error)
+				if (!silent) {
+					showError(error?.response?.data?.error ?? t('assistant', 'Error getting the generated title for the conversation'))
+				}
 			} finally {
-				this.loading.titleGeneration = false
+				this.updateTitleGenerationCount(sessionId, -1)
 			}
 		},
 
-		async deleteSession(sessionId) {
-			try {
-				this.loading.sessionDelete = true
-				await axios.delete(getChatURL('/delete_session'), {
-					params: { sessionId },
+		updateTitleGenerationCount(sessionId, delta) {
+			const count = (this.titleGenerationCounts.get(sessionId) ?? 0) + delta
+			if (count > 0) {
+				this.titleGenerationCounts.set(sessionId, count)
+			} else {
+				this.titleGenerationCounts.delete(sessionId)
+			}
+			this.syncTitleGenerationLoading()
+		},
+
+		syncTitleGenerationLoading() {
+			this.loading.titleGeneration = this.active !== null && this.titleGenerationCounts.has(this.active.id)
+		},
+
+		enterDeletionMode() {
+			this.selectedSessionIds = []
+			this.deletionMode = true
+		},
+
+		exitDeletionMode() {
+			this.deletionMode = false
+			this.selectedSessionIds = []
+		},
+
+		openDeletionDialog(sessionIds) {
+			this.deletionDialogKey++
+			this.sessionIdsToDelete = sessionIds
+		},
+
+		onKeydownEscape(event) {
+			if (event.key !== 'Escape' || this.sessionIdsToDelete !== null) {
+				return
+			}
+			this.exitDeletionMode()
+		},
+
+		onKeydownCancelGeneration(event) {
+			// listener on the component root: only key presses from inside the
+			// form reach it, focus elsewhere belongs to the host page.
+			// assignment view has no stop control: keep its scheduled tasks away
+			// from the chat Escape cancel and let the key reach the host page
+			if (event.key !== 'Escape' || this.isAssignment || this.deletionMode || this.sessionIdsToDelete !== null) {
+				return
+			}
+			// idle form: the key belongs to the host page, nothing to consume
+			if (!this.loading.llmGeneration) {
+				return
+			}
+			// consumed here: swallow the key so it does not leak into the host
+			// page's own Escape handlers (e.g. Talk deselecting the conversation)
+			event.stopPropagation()
+			this.cancelGeneration()
+		},
+
+		/**
+		 * Track the running generation task of a session. A stop request made
+		 * before the task id was known is executed once the id is available.
+		 * A fresh generation also resets the notify-when-ready toggle.
+		 *
+		 * @param {number} taskId Id of the scheduled generation task
+		 * @param {number} sessionId Id of the session the task belongs to
+		 * @param {number} requestSeq Sequence of the scheduling request
+		 */
+		trackGenerationTask(taskId, sessionId, requestSeq) {
+			// the request may resolve after a session switch: never track a task
+			// of a session that is not the active one, the stop control would
+			// cancel the wrong task
+			if (this.active?.id !== sessionId) {
+				return false
+			}
+			this.generationTaskId = taskId
+			this.isNotifyEnabled = false
+			if (this.pendingCancelGeneration && this.pendingCancelSeq === requestSeq) {
+				this.pendingCancelGeneration = false
+				this.pendingCancelSeq = null
+				// stop requested while this task was being scheduled: cancel it
+				// now and finalize as soon as the request succeeds, the poll
+				// handle is installed right after this by the scheduling request
+				cancelTask(taskId).then(() => {
+					// the task is cancelled server side: finalize now instead of
+					// waiting for the next check_generation poll tick
+					if (this.generationTaskId === taskId) {
+						this.pollMessageGenerationCancel?.()
+					}
+				}).catch(error => {
+					console.error('cancelGeneration error:', error)
+					if (this.loading.llmGeneration && this.generationTaskId === taskId) {
+						showError(t('assistant', 'Failed to cancel the generation. It might have already finished.'))
+					}
 				})
-				this.sessions = this.sessions.filter((session) => session.id !== sessionId)
-				if (this.active?.id === sessionId) {
+			}
+			return true
+		},
+
+		async cancelGeneration() {
+			if (!this.loading.llmGeneration) {
+				return
+			}
+			const taskId = this.generationTaskId
+			if (taskId === null) {
+				// stop requested before the task id is known: run it once known,
+				// owned by the scheduling request currently in flight
+				this.pendingCancelGeneration = true
+				this.pendingCancelSeq = this.generationRequestSeq
+				return
+			}
+			// capture the handle now: a session switch during the cancel request
+			// replaces it with the next generation's poll
+			const pollCancel = this.pollMessageGenerationCancel
+			try {
+				await cancelTask(taskId)
+				// the task is cancelled server side: finalize now instead of
+				// waiting for the next check_generation poll tick, but only
+				// this task's own poll: a session switch during the request
+				// may have installed another generation's
+				if (this.generationTaskId === taskId) {
+					pollCancel?.()
+				}
+			} catch (error) {
+				console.error('cancelGeneration error:', error)
+				if (this.loading.llmGeneration) {
+					showError(t('assistant', 'Failed to cancel the generation. It might have already finished.'))
+				}
+			}
+		},
+
+		toggleSessionSelection(sessionId) {
+			if (this.selectedSessionIds.includes(sessionId)) {
+				this.selectedSessionIds = this.selectedSessionIds.filter(id => id !== sessionId)
+			} else {
+				this.selectedSessionIds.push(sessionId)
+			}
+		},
+
+		toggleSelectAll() {
+			if (this.allSessionsSelected) {
+				this.selectedSessionIds = []
+			} else {
+				this.selectedSessionIds = this.sessions.map(session => session.id)
+			}
+		},
+
+		async deleteSessions(sessionIds) {
+			if (!Array.isArray(sessionIds) || sessionIds.length === 0) {
+				this.sessionIdsToDelete = null
+				return
+			}
+			try {
+				this.loading.sessionsDelete = true
+				await axios.delete(getChatURL('/delete_sessions'), {
+					params: { sessionIds },
+				})
+				this.sessions = this.sessions.filter((session) => !sessionIds.includes(session.id))
+				sessionIds.forEach(sessionId => {
+					this.cancelTitlePolls(sessionId)
+					this.pendingTitleSessionIds.delete(sessionId)
+				})
+				if (this.active !== null && sessionIds.includes(this.active.id)) {
 					this.active = null
 				}
+				if (sessionIds.includes(this.lastSessionId)) {
+					this.saveLastSessionId(null)
+				}
+				if (this.deletionMode) {
+					this.exitDeletionMode()
+				}
 			} catch (error) {
-				console.error('deleteSession error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error deleting conversation'))
+				console.error('deleteSessions error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error deleting conversations'))
 			} finally {
-				this.loading.sessionDelete = false
-				this.sessionIdToDelete = null
+				this.loading.sessionsDelete = false
+				this.sessionIdsToDelete = null
 			}
 		},
 
-		async fetchSessions() {
+		/**
+		 * Fetch the sessions and open the given one, or the last opened one of the current mode
+		 *
+		 * @param {number|null} preferredSessionId Session to open instead of the last opened one
+		 */
+		async fetchSessionsAndRestoreLast(preferredSessionId = null) {
+			const isAssignment = this.isAssignment
+			const chatContent = this.chatContent
+			const [lastSessionId, sessions] = await Promise.all([
+				this.fetchLastSessionId(isAssignment),
+				this.fetchSessions(),
+			])
+			// the fetch failed or got superseded
+			if (sessions === null) {
+				return
+			}
+			// a session got opened or created in the meantime, it is the last session now
+			if (this.active !== null || this.loading.newSession) {
+				return
+			}
+			this.lastSessionId = lastSessionId
+			// forget the last session if it does not exist anymore
+			if (lastSessionId !== null && !sessions.some(s => s.id === lastSessionId)) {
+				this.saveLastSessionId(null)
+			}
+			// the user started typing in the meantime, opening a session would clear the draft
+			if (this.chatContent !== chatContent) {
+				return
+			}
+			// only fall back to the last session if no specific session was requested
+			const session = preferredSessionId !== null
+				? sessions.find(s => s.id === preferredSessionId)
+				: sessions.find(s => s.id === lastSessionId)
+			if (session) {
+				this.onSessionSelect(session)
+			}
+		},
+
+		async fetchLastSessionId(isAssignment) {
 			try {
-				const response = await axios.get(getChatURL('/sessions'))
-				console.debug('fetchSessions response:', response)
-				this.sessions = response.data
+				const response = await axios.get(generateUrl('/apps/assistant/config'), {
+					params: { key: lastSessionConfigKey(isAssignment) },
+				})
+				const sessionId = parseInt(response.data, 10)
+				return Number.isFinite(sessionId) ? sessionId : null
 			} catch (error) {
+				console.error('fetchLastSessionId error:', error)
+				return null
+			}
+		},
+
+		async saveLastSessionId(sessionId) {
+			if (this.lastSessionId === sessionId) {
+				return
+			}
+			this.lastSessionId = sessionId
+			const key = lastSessionConfigKey(this.isAssignment)
+			const writeRunning = this.lastSessionIdWrites.has(key)
+			this.lastSessionIdWrites.set(key, sessionId)
+			// one write per key at a time so they cannot be applied out of order,
+			// the running one writes the latest value once its request is done
+			if (writeRunning) {
+				return
+			}
+			let writtenSessionId
+			do {
+				writtenSessionId = this.lastSessionIdWrites.get(key)
+				try {
+					await axios.put(generateUrl('/apps/assistant/config'), {
+						values: { [key]: writtenSessionId === null ? '' : String(writtenSessionId) },
+					})
+				} catch (error) {
+					console.error('saveLastSessionId error:', error)
+				}
+			} while (this.lastSessionIdWrites.get(key) !== writtenSessionId)
+			this.lastSessionIdWrites.delete(key)
+		},
+
+		/**
+		 * @return {Promise<Array|null>} The fetched sessions, null if the fetch failed or got superseded
+		 */
+		async fetchSessions() {
+			const requestId = ++this.fetchSessionsRequestId
+			try {
+				this.sessions = null
+				const response = await axios.get(getChatURL('/sessions'), { params: { isAssignment: this.isAssignment } })
+				console.debug('fetchSessions response:', response)
+				if (requestId !== this.fetchSessionsRequestId) {
+					return null
+				}
+				this.sessions = response.data
+				return response.data
+			} catch (error) {
+				if (requestId !== this.fetchSessionsRequestId) {
+					return null
+				}
 				this.sessions = []
 				console.error('fetchSessions error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error fetching conversations'))
+				const fallbackError = this.isAssignment ? t('assistant', 'Error fetching assignments') : t('assistant', 'Error fetching conversations')
+				showError(error?.response?.data?.error ?? fallbackError)
+				return null
 			}
 		},
 
@@ -593,7 +1322,7 @@ export default {
 		},
 
 		async fetchMessages(older = false) {
-			if (this.active == null) {
+			if (this.active === null) {
 				console.debug('no active session')
 				return
 			}
@@ -606,7 +1335,7 @@ export default {
 					this.loading.initialMessages = true
 				}
 
-				if (this.messagesAxiosController != null) {
+				if (this.messagesAxiosController !== null) {
 					this.messagesAxiosController.abort()
 				}
 				this.messagesAxiosController = new AbortController()
@@ -616,12 +1345,13 @@ export default {
 						sessionId: this.active.id,
 						cursor: this.msgCursor,
 						limit: this.msgLimit,
+						filterByRole: this.isAssignment ? 'assistant' : undefined,
 					},
 					signal: this.messagesAxiosController.signal,
 				})
 				const messagesResponseData = messagesResponse.data
 				console.debug('fetchMessages response:', messagesResponseData)
-				if (this.messages == null) {
+				if (this.messages === null) {
 					this.messages = []
 				}
 				this.messages.unshift(...messagesResponseData)
@@ -681,7 +1411,10 @@ export default {
 					session.title = content
 				}
 
-				await this.runGenerationTask(sessionId, agencyConfirm)
+				// only generate a title from a text message, for audio messages the backend
+				// schedules the title generation once it has the transcript
+				const generateTitle = this.autoTitleEnabled && firstHumanMessage && content.trim() !== ''
+				await this.runGenerationTask(sessionId, agencyConfirm, generateTitle)
 			} catch (error) {
 				this.loading.newHumanMessage = false
 				console.error('newMessage error:', error)
@@ -700,7 +1433,7 @@ export default {
 				console.debug('newSession response:', newSessionResponseData)
 
 				const session = newSessionResponseData?.session ?? null
-				if (session == null) {
+				if (session === null) {
 					throw new Error(t('assistant', 'Invalid response received for a new conversation request'))
 				}
 
@@ -714,10 +1447,19 @@ export default {
 			}
 		},
 
-		async runGenerationTask(sessionId, agencyConfirm = null) {
+		async runGenerationTask(sessionId, agencyConfirm = null, generateTitle = false) {
+			const requestSeq = ++this.generationRequestSeq
+			let taskId = null
+			if (generateTitle) {
+				this.pendingTitleSessionIds.add(sessionId)
+			}
 			try {
+				this.scrollToLastMessage()
 				this.slowPickup = false
 				this.loading.llmGeneration = true
+				this.loading.llmRunning = false
+				this.loading.taskPosition = null
+				this.userScrolled = false
 				const params = {
 					sessionId,
 				}
@@ -728,51 +1470,269 @@ export default {
 				const generationResponse = await axios.get(getChatURL('/generate'), { params })
 				const generationResponseData = generationResponse.data
 				console.debug('scheduleGenerationTask response:', generationResponseData)
-				const message = await this.pollGenerationTask(generationResponseData.taskId, sessionId)
+				taskId = generationResponseData.taskId
+				if (this.pendingTitleSessionIds.delete(sessionId)) {
+					// scheduled after the answer so the title task does not delay it, not awaited
+					this.generateSessionTitle(sessionId)
+				}
+				if (!this.trackGenerationTask(taskId, sessionId, requestSeq)) {
+					// the session changed while scheduling: another generation
+					// owns the polling state now, never install ours
+					return
+				}
+				this.startTaskPositionPolling(taskId, sessionId)
+				const message = await this.pollGenerationTask(taskId, sessionId)
 				console.debug('checkTaskPolling result:', message)
 				this.messages.push(message)
-				this.scrollToBottom()
+				if (this.streamingMessage === null) {
+					this.scrollToLastMessage()
+				} else {
+					this.focusOnInputField()
+				}
 			} catch (error) {
+				if (error instanceof TaskPollCancelledError) {
+					return
+				}
 				console.error('scheduleGenerationTask error:', error)
-				showError(t('assistant', 'Error generating a response'))
+				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error generating a response'))
 			} finally {
-				this.loading.llmGeneration = false
+				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
+					cancelTaskPositionPolling()
+					this.pollPositionTaskId = null
+					this.pollPositionSessionId = null
+				}
+				// reset only what this run owns: a generation that replaced
+				// this one (or started after its scheduling failed) keeps its
+				// tracking and its loading flags
+				const ownsGeneration = (taskId !== null && this.generationTaskId === taskId)
+					|| (taskId === null && this.generationTaskId === null)
+				if (ownsGeneration) {
+					if (taskId !== null) {
+						this.generationTaskId = null
+					}
+					this.isNotifyEnabled = false
+					this.loading.llmGeneration = false
+					this.loading.llmRunning = false
+					this.loading.taskPosition = null
+					this.streamingMessage = null
+					this.userScrolled = false
+				}
+				if (this.pendingCancelSeq === requestSeq) {
+					this.pendingCancelGeneration = false
+					this.pendingCancelSeq = null
+				}
 			}
 		},
 
 		async runRegenerationTask(messageId) {
+			const sessionId = this.active.id
+			const requestSeq = ++this.generationRequestSeq
+			let taskId = null
 			try {
-				const sessionId = this.active.id
 				this.loading.llmGeneration = true
+				this.loading.llmRunning = false
+				this.loading.taskPosition = null
+				this.userScrolled = false
 				const regenerationResponse = await axios.get(getChatURL('/regenerate'), { params: { messageId, sessionId } })
 				const regenerationResponseData = regenerationResponse.data
 				console.debug('scheduleRegenerationTask response:', regenerationResponse)
-				const message = await this.pollGenerationTask(regenerationResponseData.taskId, sessionId)
+				taskId = regenerationResponseData.taskId
+				if (!this.trackGenerationTask(taskId, sessionId, requestSeq)) {
+					// the session changed while scheduling: another generation
+					// owns the polling state now, never install ours
+					return
+				}
+				this.startTaskPositionPolling(taskId, sessionId)
+				const message = await this.pollGenerationTask(taskId, sessionId)
 				console.debug('checkTaskPolling result:', message)
 				this.messages[this.messages.length - 1] = message
-				this.scrollToBottom()
+				if (this.streamingMessage === null) {
+					this.scrollToLastMessage()
+				} else {
+					this.focusOnInputField()
+				}
 			} catch (error) {
+				if (error instanceof TaskPollCancelledError) {
+					// cancelled: the scheduling already deleted the old message,
+					// drop it instead of showing a ghost
+					this.messages = this.messages.filter((message) => message.id !== messageId)
+					return
+				}
 				console.error('scheduleRegenerationTask error:', error)
-				showError(t('assistant', 'Error regenerating a response'))
+				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error regenerating a response'))
+				// whatever made the regenerate request fail, the backend
+				// deletes the message before scheduling, drop it instead of
+				// showing a ghost
+				this.messages = this.messages.filter((message) => message.id !== messageId)
 			} finally {
-				this.loading.llmGeneration = false
+				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
+					cancelTaskPositionPolling()
+					this.pollPositionTaskId = null
+					this.pollPositionSessionId = null
+				}
+				// reset only what this run owns: a generation that replaced
+				// this one (or started after its scheduling failed) keeps its
+				// tracking and its loading flags
+				const ownsGeneration = (taskId !== null && this.generationTaskId === taskId)
+					|| (taskId === null && this.generationTaskId === null)
+				if (ownsGeneration) {
+					if (taskId !== null) {
+						this.generationTaskId = null
+					}
+					this.isNotifyEnabled = false
+					this.loading.llmGeneration = false
+					this.loading.llmRunning = false
+					this.loading.taskPosition = null
+					this.streamingMessage = null
+					this.userScrolled = false
+				}
+				if (this.pendingCancelSeq === requestSeq) {
+					this.pendingCancelGeneration = false
+					this.pendingCancelSeq = null
+				}
 			}
 		},
 
+		listenToTaskNotifications(pushTaskId, pushSessionId) {
+			// attempt to listen to push notifications to get the intermediate output
+			if (this.isListeningTo[pushTaskId]) {
+				return true
+			}
+			const pushChannel = 'taskprocessing:task_id_' + pushTaskId
+			const hasPush = listen(pushChannel, (type, body) => {
+				if (this.isUnmounted) {
+					return
+				}
+				const activeSessionId = this.active?.id
+				if (pushSessionId === activeSessionId) {
+					console.debug('[assistant] received push notification', type, body)
+					this.updateStreamingMessage(body ?? {}, pushSessionId)
+				} else {
+					console.debug(
+						'[assistant] ignoring push notification for task',
+						pushTaskId,
+						'in session',
+						pushSessionId,
+						'the selected session is',
+						this.active?.id,
+					)
+				}
+			})
+			if (hasPush) {
+				this.isListeningTo[pushTaskId] = true
+			}
+			return hasPush
+		},
+
+		/**
+		 * Enable or disable the notification for the currently running generation task.
+		 */
+		async onBackgroundNotify() {
+			if (this.generationTaskId === null || !this.loading.llmGeneration || this.notifyTogglePending) {
+				return
+			}
+			// capture before the optional permission prompt: it can stay open long
+			// enough for the generation to end or the session to switch
+			const taskId = this.generationTaskId
+			// one id per toggle request: in-flight sync responses, stale request
+			// responses and the reload timer must not apply after a newer toggle
+			const notifyStateSyncId = ++this.notifyStateSyncId
+			const enable = !this.isNotifyEnabled
+			let reloadForPushSubscription = false
+			// serialize: overlapping requests could complete out of order server
+			// side and desync the toggle state
+			this.notifyTogglePending = true
+			try {
+				if (enable) {
+					// user gesture context: ask for browser notifications so the reply can also
+					// reach the user when the tab is closed
+					reloadForPushSubscription = await requestBrowserNotificationPermission()
+					// the prompt can outlive the generation: if the tracked task ended or
+					// was replaced while it was open, applying the toggle would target
+					// the wrong task and desync the banner state
+					if (this.generationTaskId !== taskId) {
+						return
+					}
+				}
+				await setNotifyReady(taskId, enable)
+				// a slow request can outlive its generation or be superseded by a
+				// newer state sync: applying it then would flip the state of
+				// whatever is tracked now
+				if (this.generationTaskId !== taskId || this.notifyStateSyncId !== notifyStateSyncId) {
+					return
+				}
+				this.isNotifyEnabled = enable
+				// the notifications app registers web push on page load only:
+				// reload once after a fresh grant so browser delivery actually starts.
+				// The generation survives the reload (check_session resumes it).
+				if (reloadForPushSubscription && enable) {
+					setTimeout(() => {
+						// a toggle back to disabled may still be in flight: don't
+						// reload over it
+						if (this.isNotifyEnabled && this.notifyStateSyncId === notifyStateSyncId) {
+							window.location.reload()
+						}
+					}, 1000)
+				}
+			} catch (error) {
+				console.error('Failed to toggle the notification of the generation task', error)
+				if (enable) {
+					showError(t('assistant', 'Failed to enable the notification'))
+				}
+			} finally {
+				this.notifyTogglePending = false
+			}
+		},
+
+		startTaskPositionPolling(taskId, sessionId) {
+			if (this.pollPositionTaskId === taskId && this.pollPositionSessionId === sessionId) {
+				return
+			}
+
+			cancelTaskPositionPolling()
+			this.pollPositionTaskId = taskId
+			this.pollPositionSessionId = sessionId
+			pollTaskPosition(taskId, this, (position) => {
+				if (this.pollPositionTaskId !== taskId
+					|| this.pollPositionSessionId !== sessionId
+					|| this.active?.id !== sessionId) {
+					return
+				}
+				this.loading.taskPosition = Number.isFinite(Number(position)) ? Number(position) : null
+			}).catch(error => {
+				if (!(error instanceof TaskPollCancelledError)) {
+					console.error('Failed to poll task position', error)
+				}
+			})
+		},
+
 		async pollGenerationTask(taskId, sessionId) {
+			const hasPush = this.listenToTaskNotifications(taskId, sessionId)
+			console.debug('[assistant] HAS PUSH', hasPush)
+
 			return new Promise((resolve, reject) => {
-				this.pollMessageGenerationTimerId = setInterval(() => {
+				const timerId = setInterval(() => {
 					if (this.active === null || sessionId !== this.active.id) {
 						console.debug('Stop polling messages for session ' + sessionId + ' because it is not selected anymore')
-						clearInterval(this.pollMessageGenerationTimerId)
+						clearInterval(timerId)
+						if (this.pollMessageGenerationTimerId === timerId) {
+							this.pollMessageGenerationTimerId = null
+							this.pollMessageGenerationCancel = null
+						}
+						reject(new TaskPollCancelledError('generation polling cancelled'))
 						return
 					}
 					axios.get(
 						getChatURL('/check_generation'),
 						{ params: { taskId, sessionId } },
 					).then(response => {
+						if (this.pollMessageGenerationTimerId !== timerId) {
+							return
+						}
 						const responseData = response.data
-						clearInterval(this.pollMessageGenerationTimerId)
+						clearInterval(timerId)
+						this.pollMessageGenerationTimerId = null
+						this.pollMessageGenerationCancel = null
 						if (sessionId === this.active.id) {
 							this.active.sessionAgencyPendingActions = responseData.sessionAgencyPendingActions
 							this.active.agencyAnswered = false
@@ -793,18 +1753,68 @@ export default {
 							// should we reject here?
 						}
 					}).catch(error => {
+						if (this.pollMessageGenerationTimerId !== timerId) {
+							return
+						}
+						// a cancelled task is expected after cancelling the generation, stop polling without an error
+						if (error.response?.status === 400 && error.response?.data?.task_status === TASK_STATUS_INT.cancelled) {
+							clearInterval(timerId)
+							this.pollMessageGenerationTimerId = null
+							this.pollMessageGenerationCancel = null
+							reject(new TaskPollCancelledError('generation task was cancelled'))
+							return
+						}
 						// do not reject if response code is Http::STATUS_EXPECTATION_FAILED (417)
 						if (error.response?.status !== 417) {
 							console.error('checkTaskPolling error', error)
-							clearInterval(this.pollMessageGenerationTimerId)
-							reject(new Error('Message generation task check failed'))
+							clearInterval(timerId)
+							this.pollMessageGenerationTimerId = null
+							this.pollMessageGenerationCancel = null
+							reject(error)
 						} else {
 							console.debug('checkTaskPolling, task is still scheduled or running')
 							this.slowPickup = error.response.data.slow_pickup
+							if (error.response.data.task_status === TASK_STATUS_INT.running) {
+								this.loading.llmRunning = true
+							} else if (error.response.data.task_status === TASK_STATUS_INT.scheduled) {
+								this.startTaskPositionPolling(taskId, sessionId)
+							}
+							if (!hasPush && typeof error.response.data.task_output !== 'undefined' && error.response.data.task_output !== null) {
+								this.updateStreamingMessage(error.response.data.task_output || {}, sessionId)
+							}
 						}
 					})
 				}, 2000)
+				this.pollMessageGenerationTimerId = timerId
+				this.pollMessageGenerationCancel = () => {
+					clearInterval(timerId)
+					if (this.pollMessageGenerationTimerId === timerId) {
+						this.pollMessageGenerationTimerId = null
+					}
+					reject(new TaskPollCancelledError('generation polling cancelled'))
+					this.pollMessageGenerationCancel = null
+				}
 			})
+		},
+
+		updateStreamingMessage({ output, sources, reasoning }, sessionId) {
+			if (this.streamingMessage) {
+				this.streamingMessage.content = output
+				this.streamingMessage.sources = sources
+				this.streamingMessage.reasoning = reasoning
+			} else {
+				this.streamingMessage = {
+					role: Roles.ASSISTANT,
+					content: output,
+					attachments: [],
+					sources,
+					reasoning,
+					session_id: sessionId,
+					id: 0,
+					timestamp: moment().unix(),
+				}
+			}
+			this.scrollToBottomWhileStreaming()
 		},
 
 		getLastHumanMessage() {
@@ -821,12 +1831,26 @@ export default {
 			return false
 		},
 
+		async onAssignmentNotifyChange(notify) {
+			const assignment = this.assignmentDetails
+			this.loading.assignmentNotify = true
+			try {
+				const response = await axios.patch(generateOcsUrl(`/apps/assistant/assignments/${assignment.id}`), { notify })
+				assignment.notify = response.data.ocs.data.assignment.notify
+			} catch (error) {
+				console.error('Error updating the assignment notification setting:', error)
+				showError(t('assistant', 'Error updating the notification setting'))
+			} finally {
+				this.loading.assignmentNotify = false
+			}
+		},
+
 		async updateSession() {
+			// only send is_remembered: sending the title would cancel a pending automatic title generation
+			// and could overwrite a freshly generated title with a stale one
 			await axios.put(getChatURL(`/sessions/${this.active.id}`), {
-				title: this.active.title,
 				is_remembered: this.active.is_remembered,
 			})
-
 		},
 
 		async updateLastHumanMessageContent() {
@@ -838,45 +1862,140 @@ export default {
 				lastHumanMessage.content = updatedMessage.data.content
 				// update session title (just in the frontend data, the db session is updated in the backend listener)
 				const isFirstHumanMessage = this.messages.filter(m => m.role === Roles.HUMAN).length === 1
-				if (isFirstHumanMessage) {
-					const session = this.sessions.find((session) => session.id === lastHumanMessage.session_id)
+				const session = this.sessions.find((session) => session.id === lastHumanMessage.session_id)
+				// the title of an audio-first session stays empty until we have the transcript,
+				// a non-empty title was set by the user in the meantime and the backend kept it
+				if (isFirstHumanMessage && session && !session.title?.trim()) {
 					session.title = updatedMessage.data.content
+					if (this.autoTitleEnabled && updatedMessage.data.content?.trim() && !this.isUnmounted) {
+						this.trackScheduledTitleTask(lastHumanMessage.session_id)
+					}
 				}
 			}
 		},
 
-		async pollTitleGenerationTask(taskId, sessionId) {
-			return new Promise((resolve, reject) => {
-				this.pollTitleGenerationTimerId = setInterval(() => {
-					if (this.active === null || sessionId !== this.active.id) {
-						console.debug('Stop polling title for session ' + sessionId + ' because it is not selected anymore')
-						clearInterval(this.pollTitleGenerationTimerId)
+		/**
+		 * Follow the title generation task the backend scheduled for a session, if any
+		 *
+		 * @param {number} sessionId The session ID
+		 */
+		async trackScheduledTitleTask(sessionId) {
+			try {
+				const checkSessionResponse = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
+				const titleTaskId = checkSessionResponse.data?.titleTaskId ?? null
+				if (titleTaskId !== null) {
+					// not fatal: the session keeps the title derived from the transcript
+					await this.trackTitleTask(titleTaskId, sessionId, { silent: true })
+				} else if (checkSessionResponse.data?.sessionTitle) {
+					// the title task may already have finished, the listener persisted its title
+					const session = this.sessions.find(s => s.id === sessionId)
+					if (session) {
+						session.title = checkSessionResponse.data.sessionTitle
+					}
+				}
+			} catch (error) {
+				console.error('trackScheduledTitleTask error:', error)
+			}
+		},
+
+		/**
+		 * Poll a title generation task until it finishes, independently of the active session.
+		 * Concurrent calls for the same task share one poll.
+		 *
+		 * @param {number} taskId The title generation task ID
+		 * @param {number} sessionId The session ID
+		 * @return {Promise<string>} The generated title, rejects with TaskPollCancelledError when cancelled
+		 */
+		pollTitleGenerationTask(taskId, sessionId) {
+			// a request that was pending during unmount must not start a poll that nothing can cancel anymore
+			if (this.isUnmounted) {
+				return Promise.reject(new TaskPollCancelledError('Title generation poll cancelled'))
+			}
+			const existingPoll = this.titlePolls.get(taskId)
+			if (existingPoll) {
+				return existingPoll.promise
+			}
+			const pollInterval = 2000
+			const maxRetryDelay = 60000
+			const poll = { sessionId, timerId: null, abortController: new AbortController(), promise: null, cancel: null }
+			poll.promise = new Promise((resolve, reject) => {
+				let settled = false
+				let retryDelay = 5000
+				const settle = (fn, value) => {
+					if (settled) {
 						return
 					}
+					settled = true
+					clearTimeout(poll.timerId)
+					if (this.titlePolls.get(taskId) === poll) {
+						this.titlePolls.delete(taskId)
+					}
+					fn(value)
+				}
+				poll.cancel = () => {
+					poll.abortController.abort()
+					settle(reject, new TaskPollCancelledError('Title generation poll cancelled'))
+				}
+				// chain the requests with setTimeout so that they never overlap
+				let scheduleNext = null
+				const pollOnce = () => {
 					axios.get(
 						getChatURL('/check_title_generation'),
-						{ params: { taskId, sessionId } },
+						{ params: { taskId, sessionId }, signal: poll.abortController.signal },
 					).then(response => {
-						if (sessionId === this.active.id) {
-							resolve(response)
+						const title = response.data?.result
+						if (title) {
+							settle(resolve, title)
 						} else {
-							console.debug('Ignoring received title for session ' + sessionId + ' that is not selected anymore')
-							// should we reject here?
+							settle(reject, new Error('No title generated', { cause: response.data }))
 						}
-						clearInterval(this.pollTitleGenerationTimerId)
-					}).catch(error => {
-						// do not reject if response code is Http::STATUS_EXPECTATION_FAILED (417)
-						if (error.response?.status !== 417) {
-							console.error('checkTaskPolling error', error)
-							clearInterval(this.pollTitleGenerationTimerId)
-							reject(new Error('Title generation task check failed'))
-						} else {
-							console.debug('checkTaskPolling, task is still scheduled or running')
+						// second argument of then(): only request failures are retried,
+						// not the rejection of a completed task without a title
+					}, error => {
+						if (isCancel(error)) {
+							settle(reject, new TaskPollCancelledError('Title generation poll cancelled'))
+							return
 						}
+						const status = error.response?.status
+						// Http::STATUS_EXPECTATION_FAILED (417): the task is still scheduled or running
+						if (status === 417) {
+							console.debug('checkTitleGeneration, task is still scheduled or running')
+							retryDelay = 5000
+							scheduleNext(pollInterval)
+							return
+						}
+						// network errors and server errors are retried with a backoff
+						if (status === undefined || status >= 500) {
+							console.warn('[assistant] title generation poll temporary failure, will retry in ' + retryDelay + 'ms', error)
+							scheduleNext(retryDelay)
+							retryDelay = Math.min(retryDelay * 2, maxRetryDelay)
+							return
+						}
+						settle(reject, error)
 					})
-				}, 2000)
+				}
+				scheduleNext = (delay) => {
+					if (!settled) {
+						poll.timerId = setTimeout(pollOnce, delay)
+					}
+				}
+				scheduleNext(pollInterval)
 			})
+			this.titlePolls.set(taskId, poll)
+			return poll.promise
 		},
+
+		/**
+		 * @param {number|null} sessionId Only cancel the polls of this session, all polls if null
+		 */
+		cancelTitlePolls(sessionId = null) {
+			for (const poll of [...this.titlePolls.values()]) {
+				if (sessionId === null || poll.sessionId === sessionId) {
+					poll.cancel()
+				}
+			}
+		},
+
 		async onAgencyAnswer(confirm) {
 			this.active.agencyAnswered = true
 			// send accept/reject message
@@ -890,7 +2009,7 @@ export default {
 
 			// this.messages.push({ role, content, timestamp })
 			this.chatContent = ''
-			this.scrollToBottom()
+			this.scrollToLastMessage()
 			await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
 		},
 
@@ -903,15 +2022,23 @@ export default {
 			const url = generateUrl('/apps/assistant/config')
 			return axios.put(url, req)
 		},
+
+		openChatToCreateAssignment() {
+			this.$emit('open-chat')
+		},
 	},
 }
 </script>
 
 <style lang="scss" scoped>
 .container {
-	overflow: auto;
 	display: flex;
+	align-items: stretch;
+	flex: 1 1 auto;
+	width: 100%;
 	height: 100%;
+	min-height: 0;
+	overflow: hidden;
 
 	:deep(.app-navigation-new) {
 		padding: 0;
@@ -927,11 +2054,47 @@ export default {
 		height: 100%;
 	}
 
+	.deletion-mode-button {
+		width: 100%;
+	}
+
+	.agent-folders {
+		display: flex;
+		flex-direction: column;
+		gap: var(--default-grid-baseline);
+		padding: var(--app-navigation-padding);
+	}
+
+	.deletion-mode-bar {
+		display: flex;
+		flex-direction: column;
+		gap: var(--default-grid-baseline);
+		padding: 0;
+
+		&__first-line {
+			display: flex;
+			align-items: center;
+			gap: var(--default-grid-baseline);
+
+			:deep(button) {
+				flex: 1 1 0;
+			}
+		}
+
+		&__delete {
+			width: 100%;
+		}
+	}
+
 	:deep(.app-navigation) {
 		--app-navigation-max-width: calc(100vw - (var(--app-navigation-padding) + 24px + var(--default-grid-baseline)));
 		background-color: var(--color-primary-element-light);
 		color: var(--color-primary-element-light-text);
 		border-radius: var(--border-radius-large);
+		flex: 0 0 auto;
+		height: 100%;
+		min-height: 0;
+		overflow: visible;
 
 		@media only screen and (max-width: 1024px) {
 			position: relative !important;
@@ -943,13 +2106,13 @@ export default {
 		}
 	}
 
-	:deep(.app-navigation--close) {
+	:deep(.app-navigation--closed) {
 		.app-navigation-toggle-wrapper {
 			margin-right: -33px !important;
 		}
 	}
 
-	:deep(.app-navigation--close ~ .session-area) {
+	:deep(.app-navigation--closed ~ .session-area) {
 		.session-area__chat-area, .session-area__input-area {
 			padding-left: 0 !important;
 		}
@@ -962,6 +2125,9 @@ export default {
 		padding: var(--default-grid-baseline) !important;
 		box-sizing: border-box;
 		height: 100%;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
 
 		.app-navigation-input-confirm > form {
 			align-items: center;
@@ -1016,28 +2182,70 @@ export default {
 		}
 	}
 
+	:deep(.app-content-vue) {
+		flex: 1 1 auto;
+		height: 100%;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
 	.session-area {
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
+		min-width: 0;
+		min-height: 0;
 
 		&__top-bar {
 			display: flex;
 			justify-content: space-between;
-			align-items: center;
+			align-items: flex-start;
 			gap: 4px;
 			position: sticky;
 			top: 0;
-			height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
+			min-height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
 			box-sizing: border-box;
 			border-bottom: 1px solid var(--color-border);
 			padding-left: 52px;
 			padding-right: 0.5em;
+			padding-top: var(--default-grid-baseline);
+			padding-bottom: var(--default-grid-baseline);
 			font-weight: bold;
 			background-color: var(--color-main-background);
 
+			&__main {
+				margin-top: calc(var(--default-grid-baseline) * -1);
+				display: flex;
+				flex: 1;
+				flex-direction: column;
+				gap: 4px;
+				min-width: 0;
+			}
+
 			&__title {
 				width: 100%;
+				overflow-x: auto;
+				white-space: nowrap;
+			}
+
+			&__details {
+				display: flex;
+				flex-wrap: wrap;
+				gap: 6px;
+				font-size: 0.9em;
+				font-weight: normal;
+			}
+
+			&__detail {
+				border: 1px solid var(--color-border);
+				border-radius: 999px;
+				padding: 2px 10px;
+				background-color: var(--color-background-hover);
+				color: var(--color-text-maxcontrast);
+				white-space: nowrap;
+				max-width: 100%;
+				overflow: hidden;
+				text-overflow: ellipsis;
 			}
 
 			&__remember {
@@ -1052,6 +2260,7 @@ export default {
 			flex: 1;
 			display: flex;
 			flex-direction: column;
+			min-height: 0;
 			overflow-y: auto;
 			padding: 1em;
 
@@ -1079,6 +2288,7 @@ export default {
 		&__input-area {
 			position: sticky;
 			bottom: 0;
+			flex-shrink: 0;
 		}
 
 		&__agency-suggestions {

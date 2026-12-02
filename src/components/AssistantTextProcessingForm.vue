@@ -17,7 +17,10 @@
 			:options="sortedTaskTypes"
 			@update:model-value="onTaskTypeUserChange" />
 		<div class="task-input-output-form">
-			<ChattyLLMInputForm v-if="mySelectedTaskTypeId === 'chatty-llm'" class="chatty-inputs" />
+			<ChattyLLMInputForm v-if="['chatty-llm', 'assignments'].includes(mySelectedTaskTypeId)"
+				:is-assignment="mySelectedTaskTypeId === 'assignments'"
+				class="chatty-inputs"
+				@open-chat="onOpenChatFromAssignment" />
 			<div v-else class="container chatty-inputs">
 				<NcAppNavigation>
 					<NcAppNavigationList>
@@ -39,11 +42,14 @@
 					</NcAppNavigationList>
 				</NcAppNavigation>
 				<RunningEmptyContent
-					v-if="showSyncTaskRunning"
+					v-if="showRunningEmptyContent"
 					class="running-area"
 					:description="shortInput"
 					:progress="progress"
+					:task-position="taskPosition"
 					:expected-runtime="expectedRuntime"
+					:started-at="startedAt"
+					:completion-expected-at="completionExpectedAt"
 					:is-notify-enabled="isNotifyEnabled"
 					:task-status="taskStatus"
 					:scheduled-at="scheduledAt"
@@ -53,7 +59,48 @@
 					<div class="session-area__top-bar">
 						<div class="session-area__top-bar__title">
 							<EditableTextField :initial-text="selectedTaskType.name ?? ''" />
+							<NcPopover v-if="selectedTaskType.preferredProviderName">
+								<template #trigger>
+									<NcButton
+										:aria-label="t('assistant', 'Provider name')">
+										<template #icon>
+											<InformationBoxIcon :size="20" />
+										</template>
+									</NcButton>
+								</template>
+								<template #default>
+									<div class="toolinfo_popover_inner">
+										<strong>
+											{{ t('assistant', 'Provider: {name}', { name: selectedTaskType.preferredProviderName }) }}
+										</strong>
+									</div>
+								</template>
+							</NcPopover>
 						</div>
+						<NcNoteCard v-if="streaming"
+							type="info"
+							class="session-area__top-bar__subtitle">
+							<div class="subtitle-content">
+								<label>
+									{{ t('assistant', 'Getting results…') }}
+								</label>
+								<NcButton
+									@click="$emit('background-notify', !isNotifyEnabled)">
+									<template #icon>
+										<BellRingOutlineIcon v-if="isNotifyEnabled" />
+										<BellOutlineIcon v-else />
+									</template>
+									{{ t('assistant', 'Get notified when the task finishes') }}
+								</NcButton>
+								<NcButton
+									@click="$emit('cancel-task')">
+									<template #icon>
+										<CloseIcon />
+									</template>
+									{{ t('assistant', 'Cancel task') }}
+								</NcButton>
+							</div>
+						</NcNoteCard>
 					</div>
 					<div v-if="mySelectedTaskTypeId === 'core:text2text:translate'"
 						class="session-area__chat-area">
@@ -77,7 +124,9 @@
 							v-model:show-advanced="showAdvanced"
 							v-model:outputs="myOutputs"
 							:inputs="myInputs"
-							:selected-task-type="selectedTaskType" />
+							:selected-task-type="selectedTaskType"
+							:can-improve-output="canImproveOutput"
+							@improve="onImprove" />
 					</div>
 					<div class="footer">
 						<div class="footer--action-buttons">
@@ -130,6 +179,10 @@ import CreationIcon from 'vue-material-design-icons/Creation.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import UnfoldLessHorizontalIcon from 'vue-material-design-icons/UnfoldLessHorizontal.vue'
 import UnfoldMoreHorizontalIcon from 'vue-material-design-icons/UnfoldMoreHorizontal.vue'
+import InformationBoxIcon from 'vue-material-design-icons/InformationBox.vue'
+import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
+import BellRingOutlineIcon from 'vue-material-design-icons/BellRingOutline.vue'
+import CloseIcon from 'vue-material-design-icons/Close.vue'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -141,6 +194,8 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcAssistantIcon from '@nextcloud/vue/components/NcAssistantIcon'
+import NcPopover from '@nextcloud/vue/components/NcPopover'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 
 import AssistantFormInputs from './AssistantFormInputs.vue'
 import AssistantFormOutputs from './AssistantFormOutputs.vue'
@@ -152,7 +207,9 @@ import TaskList from './TaskList.vue'
 import TaskTypeSelect from './TaskTypeSelect.vue'
 import TranslateForm from './Translate/TranslateForm.vue'
 
-import { SHAPE_TYPE_NAMES, MAX_TEXT_INPUT_LENGTH } from '../constants.js'
+import navAutoCollapse from '../mixins/navAutoCollapse.js'
+
+import { SHAPE_TYPE_NAMES, MAX_TEXT_INPUT_LENGTH, TASK_STATUS_STRING } from '../constants.js'
 
 import axios from '@nextcloud/axios'
 import { generateOcsUrl, generateUrl } from '@nextcloud/router'
@@ -163,6 +220,7 @@ import { saveLastSelectedTaskType } from '../assistant.js'
 
 const TEXT2TEXT_TASK_TYPE_ID = 'core:text2text'
 const CHAT_TASK_TYPE_ID = 'chatty-llm'
+const TEXT2TEXT_IMPROVE_TASK_TYPE_ID = 'core:text2text:improve'
 
 export default {
 	name: 'AssistantTextProcessingForm',
@@ -182,18 +240,26 @@ export default {
 		NcAppNavigationList,
 		NcAppNavigationNew,
 		NcAssistantIcon,
+		NcPopover,
+		NcNoteCard,
 		CreationIcon,
 		PlusIcon,
 		UnfoldLessHorizontalIcon,
 		UnfoldMoreHorizontalIcon,
+		InformationBoxIcon,
+		BellOutlineIcon,
+		BellRingOutlineIcon,
+		CloseIcon,
 		AssistantFormInputs,
 		AssistantFormOutputs,
 		ChattyLLMInputForm,
 		EditableTextField,
 	},
+	mixins: [navAutoCollapse],
 	provide() {
 		return {
 			providedCurrentTaskId: () => this.selectedTaskId,
+			streaming: () => this.streaming,
 		}
 	},
 	props: {
@@ -220,6 +286,10 @@ export default {
 		showSyncTaskRunning: {
 			type: Boolean,
 			default: false,
+		},
+		taskPosition: {
+			type: [Number, null],
+			default: null,
 		},
 		shortInput: {
 			type: String,
@@ -253,6 +323,14 @@ export default {
 			type: [Number, null],
 			default: null,
 		},
+		startedAt: {
+			type: [Number, null],
+			default: null,
+		},
+		completionExpectedAt: {
+			type: [Number, null],
+			default: null,
+		},
 	},
 	emits: [
 		'sync-submit',
@@ -264,11 +342,19 @@ export default {
 		'background-notify',
 	],
 	data() {
+		const urlParams = new URLSearchParams(window.location.search)
+		const urlIsAssignment = urlParams.get('isAssignment')
+		const urlSessionId = urlParams.get('sessionId')
+		// a session deep-link (chat notification) only makes sense in the chat view;
+		// isAssignment links also carry a sessionId and must keep winning
+		const urlSelectedTaskTypeId = urlIsAssignment !== null && urlIsAssignment !== '0' && urlIsAssignment !== 'false'
+			? 'assignments'
+			: (urlSessionId !== null ? CHAT_TASK_TYPE_ID : null)
 		return {
 			myInputs: this.inputs,
 			myOutputs: this.outputs,
 			taskTypes: [],
-			mySelectedTaskTypeId: this.selectedTaskTypeId || CHAT_TASK_TYPE_ID,
+			mySelectedTaskTypeId: urlSelectedTaskTypeId || this.selectedTaskTypeId || CHAT_TASK_TYPE_ID,
 			loadingTaskTypes: false,
 			historyLoading: false,
 			showAdvanced: false,
@@ -320,43 +406,47 @@ export default {
 			return this.selectedTaskType
 		},
 		canSubmit() {
+			const inputs = this.myInputs
+			if (this.taskStatus === TASK_STATUS_STRING.running) {
+				return false
+			}
 			// otherwise, check that none of the properties of myInputs are empty
-			console.debug('[assistant] canSubmit', this.myInputs)
-			if (Object.keys(this.myInputs).length === 0) {
+			console.debug('[assistant] canSubmit', inputs)
+			if (Object.keys(inputs).length === 0) {
 				return false
 			}
 			const taskType = this.selectedTaskType
 			// check that all fields required by the task type are defined
 			return Object.keys(taskType.inputShape).every(k => {
-				if (this.myInputs[k] === null || this.myInputs[k] === undefined) {
+				if (inputs[k] === null || inputs[k] === undefined) {
 					return false
 				}
 				const fieldType = taskType.inputShape[k].type
-				const value = this.myInputs[k]
+				const value = inputs[k]
 				return ([SHAPE_TYPE_NAMES.Text, SHAPE_TYPE_NAMES.Enum].includes(fieldType)
-						&& typeof value === 'string'
-						&& !!value?.trim()
-						// check that the input text is not too long for text fields
-						&& (fieldType === SHAPE_TYPE_NAMES.Enum || value.trim().length <= MAX_TEXT_INPUT_LENGTH))
-					|| ([
-						SHAPE_TYPE_NAMES.Number,
-						SHAPE_TYPE_NAMES.File,
-						SHAPE_TYPE_NAMES.Image,
-						SHAPE_TYPE_NAMES.Audio,
-						SHAPE_TYPE_NAMES.Video,
-					].includes(fieldType) && typeof value === 'number')
-					|| (fieldType === SHAPE_TYPE_NAMES.ListOfTexts && typeof value === 'object' && !!value && value.every(v => {
-						return typeof v === 'string'
-							&& !!v?.trim()
-							&& v.trim().length <= MAX_TEXT_INPUT_LENGTH
-					}))
-					|| (fieldType === SHAPE_TYPE_NAMES.ListOfNumbers && typeof value === 'object' && !!value && value.every(v => typeof v === 'number'))
-					|| ([
-						SHAPE_TYPE_NAMES.ListOfFiles,
-						SHAPE_TYPE_NAMES.ListOfImages,
-						SHAPE_TYPE_NAMES.ListOfAudios,
-						SHAPE_TYPE_NAMES.ListOfVideos,
-					].includes(fieldType) && typeof value === 'object' && !!value && value.every(v => typeof v === 'number'))
+					&& typeof value === 'string'
+					&& !!value?.trim()
+					// check that the input text is not too long for text fields
+					&& (fieldType === SHAPE_TYPE_NAMES.Enum || value.trim().length <= MAX_TEXT_INPUT_LENGTH))
+				|| ([
+					SHAPE_TYPE_NAMES.Number,
+					SHAPE_TYPE_NAMES.File,
+					SHAPE_TYPE_NAMES.Image,
+					SHAPE_TYPE_NAMES.Audio,
+					SHAPE_TYPE_NAMES.Video,
+				].includes(fieldType) && typeof value === 'number')
+				|| (fieldType === SHAPE_TYPE_NAMES.ListOfTexts && typeof value === 'object' && !!value && value.every(v => {
+					return typeof v === 'string'
+						&& !!v?.trim()
+						&& v.trim().length <= MAX_TEXT_INPUT_LENGTH
+				}))
+				|| (fieldType === SHAPE_TYPE_NAMES.ListOfNumbers && typeof value === 'object' && !!value && value.every(v => typeof v === 'number'))
+				|| ([
+					SHAPE_TYPE_NAMES.ListOfFiles,
+					SHAPE_TYPE_NAMES.ListOfImages,
+					SHAPE_TYPE_NAMES.ListOfAudios,
+					SHAPE_TYPE_NAMES.ListOfVideos,
+				].includes(fieldType) && typeof value === 'object' && !!value && value.every(v => typeof v === 'number'))
 			})
 		},
 		syncSubmitButtonLabel() {
@@ -385,6 +475,26 @@ export default {
 		actionButtonsToShow() {
 			return this.hasOutput ? this.actionButtons : []
 		},
+		improveTaskType() {
+			const taskType = this.taskTypes.find(tt => tt.id === TEXT2TEXT_IMPROVE_TASK_TYPE_ID)
+			if (taskType === undefined) {
+				return null
+			}
+			if (this.taskTypeIdList !== null && !this.taskTypeIdList.includes(TEXT2TEXT_IMPROVE_TASK_TYPE_ID)) {
+				return null
+			}
+			return taskType
+		},
+		canImproveOutput() {
+			return this.hasOutput
+				&& this.improveTaskType !== null
+		},
+		showRunningEmptyContent() {
+			return this.showSyncTaskRunning && this.myOutputs === null
+		},
+		streaming() {
+			return this.showSyncTaskRunning && this.myOutputs !== null
+		},
 	},
 	watch: {
 		outputs(newVal) {
@@ -396,6 +506,9 @@ export default {
 		},
 		mySelectedTaskTypeId(newVal) {
 			this.myOutputs = {}
+			// the navigation lives in a conditionally-rendered branch, so
+			// re-attach the resize observer once that branch is in the DOM
+			this.$nextTick(() => this.setupNavObserver())
 		},
 	},
 	mounted() {
@@ -403,6 +516,22 @@ export default {
 		console.debug('[assistant] form\'s myoutputs', this.myOutputs)
 	},
 	methods: {
+		onImprove(content) {
+			if (!this.canImproveOutput) {
+				return
+			}
+			this.$emit('new-task')
+			this.mySelectedTaskTypeId = TEXT2TEXT_IMPROVE_TASK_TYPE_ID
+			this.$nextTick(() => {
+				this.$refs?.assistantFormInputs?.setDefaultValues(true)
+				this.$nextTick(() => {
+					this.myInputs = {
+						...this.myInputs,
+						input: content,
+					}
+				})
+			})
+		},
 		// Parse the file if a fileId is passed as initial value to a text field
 		parseTextFileInputs(taskType) {
 			if (taskType === undefined || taskType === null) {
@@ -495,6 +624,10 @@ export default {
 					this.loadingTaskTypes = false
 				})
 		},
+		onOpenChatFromAssignment() {
+			this.mySelectedTaskTypeId = CHAT_TASK_TYPE_ID
+			this.onTaskTypeUserChange()
+		},
 		onTaskTypeUserChange() {
 			this.$emit('new-task')
 
@@ -562,8 +695,11 @@ export default {
 	align-items: center;
 	justify-content: start;
 	gap: 12px;
-	overflow-y: auto;
-	overflow-x: hidden;
+	overflow: hidden;
+	width: 100%;
+	flex: 1 1 auto;
+	height: 100%;
+	min-height: 0;
 
 	h2 {
 		margin-top: 0;
@@ -573,9 +709,10 @@ export default {
 		display: flex;
 		flex-direction: column;
 		width: 100%;
-		// to make it max height, it will overflow anyway
-		height: 100000px;
-		overflow: auto;
+		flex: 1 1 auto;
+		height: 100%;
+		min-height: 0;
+		overflow: hidden;
 
 		> * {
 			margin-right: 6px;
@@ -583,7 +720,10 @@ export default {
 
 		.chatty-inputs {
 			margin-top: 8px;
-			height: 8000px;
+			flex: 1 1 auto;
+			height: 100%;
+			min-height: 0;
+			overflow: hidden;
 		}
 	}
 
@@ -632,12 +772,10 @@ export default {
 
 	.history {
 		width: 100%;
-		// to make it max height, it will overflow anyway
-		height: 100000px;
 		display: flex;
 		flex-direction: column;
 		align-items: end;
-		overflow: auto;
+		min-height: 0;
 
 		&--list {
 			width: 100%;
@@ -662,9 +800,13 @@ export default {
 }
 
 .container {
-	overflow: auto;
 	display: flex;
+	align-items: stretch;
+	flex: 1 1 auto;
+	width: 100%;
 	height: 100%;
+	min-height: 0;
+	overflow: hidden;
 
 	:deep(.app-navigation-new) {
 		padding: 0;
@@ -685,6 +827,10 @@ export default {
 		background-color: var(--color-primary-element-light);
 		color: var(--color-primary-element-light-text);
 		border-radius: var(--border-radius-large);
+		flex: 0 0 auto;
+		height: 100%;
+		min-height: 0;
+		overflow: visible;
 
 		@media only screen and (max-width: 1024px) {
 			position: relative !important;
@@ -696,13 +842,13 @@ export default {
 		}
 	}
 
-	:deep(.app-navigation--close) {
+	:deep(.app-navigation--closed) {
 		.app-navigation-toggle-wrapper {
 			margin-right: -33px !important;
 		}
 	}
 
-	:deep(.app-navigation--close ~ .session-area) {
+	:deep(.app-navigation--closed ~ .session-area) {
 		.session-area__chat-area, .session-area__input-area {
 			padding-left: 0 !important;
 		}
@@ -715,6 +861,9 @@ export default {
 		padding: var(--default-grid-baseline) !important;
 		box-sizing: border-box;
 		height: 100%;
+		min-height: 0;
+		overflow-y: auto;
+		overflow-x: hidden;
 
 		.app-navigation-input-confirm > form {
 			align-items: center;
@@ -769,28 +918,65 @@ export default {
 		}
 	}
 
+	:deep(.app-content-vue) {
+		flex: 1 1 auto;
+		height: 100%;
+		min-height: 0;
+		overflow-y: auto;
+	}
+
 	.session-area {
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
+		min-width: 0;
+		min-height: 0;
 
 		&__top-bar {
 			display: flex;
+			flex-direction: column;
 			justify-content: space-between;
 			align-items: center;
-			gap: 4px;
 			position: sticky;
 			top: 0;
-			height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
+			// height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
 			box-sizing: border-box;
 			border-bottom: 1px solid var(--color-border);
-			padding-left: 52px;
 			padding-right: 0.5em;
 			font-weight: bold;
 			background-color: var(--color-main-background);
 
 			&__title {
+				padding-left: 52px;
+				display: flex;
+				align-items: center;
+				gap: 0.5em;
 				width: 100%;
+				min-width: 0;
+				overflow-x: auto;
+				white-space: nowrap;
+			}
+
+			&__subtitle {
+				margin-left: 22px;
+				align-self: start;
+				.subtitle-content {
+					display: flex;
+					gap: 8px;
+					align-items: center;
+					flex-wrap: wrap;
+					width: 100%;
+					padding: 4px 0 4px 0px;
+				}
+			}
+
+			&__provider {
+				font-weight: normal;
+				font-size: 0.9em;
+				color: var(--color-text-maxcontrast);
+				white-space: nowrap;
+				overflow: hidden;
+				text-overflow: ellipsis;
 			}
 		}
 
@@ -798,6 +984,7 @@ export default {
 			flex: 1;
 			display: flex;
 			flex-direction: column;
+			min-height: 0;
 			overflow-y: auto;
 			padding: 1em;
 
@@ -819,12 +1006,20 @@ export default {
 		&__input-area {
 			position: sticky;
 			bottom: 0;
+			flex-shrink: 0;
 		}
 	}
 
 	.running-area {
 		width: 100%;
 		padding: 16px;
+		min-height: 0;
 	}
+}
+</style>
+
+<style lang="scss">
+.toolinfo_popover_inner {
+	margin: 12px;
 }
 </style>

@@ -30,6 +30,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     optionalOutputShape: array<string, AssistantShapeDescriptor>,
  *     priority: integer,
  *     category: array{id: string, name: string},
+ *     preferredProviderName: string|null,
  * }
  *
  * @psalm-type AssistantTaskProcessingTask = array{
@@ -59,6 +60,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     summary: ?string,
  *     is_remembered: bool,
  *     is_summary_up_to_date: bool,
+ *     assignment_id: ?int
  * }
  *
  * @psalm-type AssistantChatMessage = array{
@@ -70,6 +72,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     attachments: list<array{type: string, fileId: int}>,
  *     ocp_task_id: int,
  *     sources: string,
+ *     reasoning: ?string,
  * }
  *
  * @psalm-type AssistantChatAgencyMessage = AssistantChatMessage&array{
@@ -82,6 +85,34 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     sessionTitle: ?string,
  *     sessionAgencyPendingActions: ?array<string, mixed>,
  *     is_remembered: ?bool,
+ * }
+ *
+ * @psalm-type AssistantAssignment = array{
+ *      id: int,
+ *      user_id: string,
+ *      prompt: string,
+ *     	recurrence: string,
+ *      created_at: int,
+ *      updated_at: int,
+ *      starts_at: int,
+ *      last_run_at: int,
+ *      timezone: string,
+ *      notify: bool,
+ *      session_id: ?int,
+ *  }
+ *
+ * @psalm-type AssistantMcpServer = array{
+ *     id: string,
+ *     name: string,
+ *     url: string,
+ *     enabled: bool,
+ *     headers: list<string>,
+ * }
+ *
+ * @psalm-type AssistantMcpConnection = array{
+ *     name: string,
+ *     url: string,
+ *     headers: array<string, string>,
  * }
  */
 class ResponseDefinitions {

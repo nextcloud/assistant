@@ -58,6 +58,124 @@
 					{{ taskNames.join(', ') }}
 				</div>
 			</div>
+			<div v-if="state.assistant_available && state.chat_personal_instructions_enabled" class="chat-instructions">
+				<h3>{{ t('assistant', 'Custom instructions') }}</h3>
+				<p>{{ t('assistant', 'Tell the assistant how to respond to you, for example which tone to use or what to know about you. These instructions are added to the instructions set by your administrator. Changes apply to new conversations and to the next run of your scheduled tasks.') }}</p>
+				<NcTextArea id="common_personal_instructions"
+					v-model="state.common_personal_instructions"
+					class="chat-instructions__field"
+					:label="t('assistant', 'Instructions for chat and scheduled tasks')"
+					:maxlength="state.personal_instructions_max_length"
+					resize="vertical"
+					@update:model-value="delayedValueUpdate(state.common_personal_instructions, 'common_personal_instructions')" />
+				<NcTextArea id="chat_personal_instructions"
+					v-model="state.chat_personal_instructions"
+					class="chat-instructions__field"
+					:label="t('assistant', 'Instructions for chat only')"
+					:maxlength="state.personal_instructions_max_length"
+					resize="vertical"
+					@update:model-value="delayedValueUpdate(state.chat_personal_instructions, 'chat_personal_instructions')" />
+				<NcTextArea id="assignment_personal_instructions"
+					v-model="state.assignment_personal_instructions"
+					class="chat-instructions__field"
+					:label="t('assistant', 'Instructions for scheduled tasks only')"
+					:maxlength="state.personal_instructions_max_length"
+					resize="vertical"
+					@update:model-value="delayedValueUpdate(state.assignment_personal_instructions, 'assignment_personal_instructions')" />
+			</div>
+			<div class="data-folder">
+				<h3>{{ t('assistant', 'Data folder') }}</h3>
+				<p>{{ t('assistant', 'Where the assistant stores content it generates for you. Leave empty to use the name your administrator has set. Changing it does not move files that are already there.') }}</p>
+				<NcTextField id="data_folder"
+					v-model="state.data_folder"
+					class="data-folder__field"
+					:label="t('assistant', 'Folder name')"
+					:placeholder="state.default_data_folder"
+					@update:model-value="delayedValueUpdate(state.data_folder, 'data_folder')" />
+			</div>
+			<template v-if="agentContent">
+				<div class="agent-content">
+					<h3>{{ t('assistant', 'Skills') }}</h3>
+					<p>{{ t('assistant', 'Instructions the assistant can follow in chat for specific tasks. Your skills are stored in your files and managed by the assistant.') }}</p>
+					<NcNoteCard v-if="agentContent.skills === null" type="error">
+						{{ t('assistant', 'Failed to load the skills') }}
+					</NcNoteCard>
+					<template v-else>
+						<!-- only needed to tell the user's skills apart from the administrator's ones below -->
+						<h4 v-if="agentContent.skills.global.length > 0">
+							{{ t('assistant', 'Your skills') }}
+						</h4>
+						<p v-if="agentContent.skills.user.length === 0" class="agent-content__empty">
+							{{ t('assistant', 'No skills yet') }}
+						</p>
+						<NcFormBox v-else>
+							<NcFormBoxButton v-for="(skill, index) in agentContent.skills.user"
+								:key="`user-${skill.name}-${index}`"
+								:label="skill.name"
+								:description="skill.description"
+								:href="skill.fileId !== null ? getFileUrl(skill.fileId) : undefined"
+								:target="skill.fileId !== null ? '_blank' : undefined">
+								<template #icon>
+									<LightbulbOutlineIcon />
+								</template>
+							</NcFormBoxButton>
+						</NcFormBox>
+						<NcButton v-if="agentContent.skillsFolderId !== null"
+							variant="tertiary"
+							:href="getFileUrl(agentContent.skillsFolderId)"
+							target="_blank">
+							<template #icon>
+								<LightbulbOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Skills folder') }}
+						</NcButton>
+						<template v-if="agentContent.skills.global.length > 0">
+							<h4>{{ t('assistant', 'Provided by your administrator') }}</h4>
+							<NcFormBox>
+								<NcFormBoxButton v-for="(skill, index) in agentContent.skills.global"
+									:key="`global-${skill.name}-${index}`"
+									:label="skill.name"
+									:description="skill.description">
+									<template #icon>
+										<LightbulbOutlineIcon />
+									</template>
+								</NcFormBoxButton>
+							</NcFormBox>
+						</template>
+					</template>
+				</div>
+				<div class="agent-content">
+					<h3>{{ t('assistant', 'Memories') }}</h3>
+					<p>{{ t('assistant', 'What the assistant remembers about you across conversations. They are stored in your files and managed by the assistant.') }}</p>
+					<NcNoteCard v-if="agentContent.memories === null" type="error">
+						{{ t('assistant', 'Failed to load the memories') }}
+					</NcNoteCard>
+					<p v-else-if="agentContent.memories.length === 0" class="agent-content__empty">
+						{{ t('assistant', 'No memories yet') }}
+					</p>
+					<NcFormBox v-else>
+						<NcFormBoxButton v-for="memory in agentContent.memories"
+							:key="memory.fileId"
+							:label="memory.path"
+							:href="getFileUrl(memory.fileId)"
+							target="_blank">
+							<template #icon>
+								<MemoryIcon />
+							</template>
+						</NcFormBoxButton>
+					</NcFormBox>
+					<NcButton v-if="agentContent.memoriesFolderId !== null"
+						variant="tertiary"
+						:href="getFileUrl(agentContent.memoriesFolderId)"
+						target="_blank">
+						<template #icon>
+							<MemoryIcon :size="20" />
+						</template>
+						{{ t('assistant', 'Memories folder') }}
+					</NcButton>
+				</div>
+			</template>
+			<McpServersSettings v-if="mcpServers" :initial-state="mcpServers" />
 			<div v-if="rememberedConversations.length > 0">
 				<h3>{{ t('assistant', 'Remembered conversations') }}</h3>
 				<p>{{ t('assistant', 'The following conversations are remembered by the Assistant Chat and will be taken into account for every new conversation:') }}</p>
@@ -78,16 +196,22 @@
 
 <script>
 import AssistantIcon from './icons/AssistantIcon.vue'
+import McpServersSettings from './McpServersSettings.vue'
 
+import NcButton from '@nextcloud/vue/components/NcButton'
 import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
 import NcFormBox from '@nextcloud/vue/components/NcFormBox'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcFormBoxButton from '@nextcloud/vue/components/NcFormBoxButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
 
+import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 
 import { loadState } from '@nextcloud/initial-state'
+import { delay } from '../utils.js'
 import { generateUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 import { showSuccess, showError } from '@nextcloud/dialogs'
@@ -97,11 +221,16 @@ export default {
 
 	components: {
 		AssistantIcon,
+		McpServersSettings,
+		NcButton,
 		NcFormGroup,
 		NcFormBox,
 		NcFormBoxSwitch,
 		NcFormBoxButton,
 		NcNoteCard,
+		NcTextArea,
+		NcTextField,
+		LightbulbOutlineIcon,
 		MemoryIcon,
 	},
 
@@ -112,6 +241,9 @@ export default {
 			state: loadState('assistant', 'config'),
 			providers: loadState('assistant', 'availableProviders'),
 			rememberedConversations: loadState('assistant', 'rememberedSessions'),
+			agentContent: loadState('assistant', 'agentContent', false),
+			mcpServers: loadState('assistant', 'mcpServers', false),
+			optionsToSave: {},
 		}
 	},
 
@@ -130,6 +262,19 @@ export default {
 	},
 
 	methods: {
+		getFileUrl(fileId) {
+			return generateUrl('/f/{fileId}', { fileId })
+		},
+		delayedValueUpdate(newValue, key) {
+			// delay() shares one timer, so a second edit within the delay cancels the
+			// first callback: queue the value now rather than when the timer fires
+			this.optionsToSave[key] = newValue
+			delay(() => {
+				const values = { ...this.optionsToSave }
+				this.optionsToSave = {}
+				this.saveOptions(values)
+			}, 2000)
+		},
 		onCheckboxChanged(newValue, key) {
 			this.state[key] = newValue
 			this.saveOptions({ [key]: this.state[key] ? '1' : '0' })
@@ -177,8 +322,15 @@ export default {
 		}
 	}
 
-	.switch-group {
+	.switch-group,
+	.chat-instructions__field,
+	.agent-content {
 		max-width: 800px;
+		margin-top: 12px;
+	}
+
+	.agent-content__empty {
+		color: var(--color-text-maxcontrast);
 	}
 
 	.checkbox-text {

@@ -10,10 +10,14 @@ namespace OCA\Assistant\Controller;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
-use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\ResponseDefinitions;
-use OCA\Assistant\Service\SessionSummaryService;
+use OCA\Assistant\Service\AgentMemoriesService;
+use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\BadRequestException;
+use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Http;
@@ -26,14 +30,9 @@ use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserManager;
-use OCP\TaskProcessing\Exception\Exception;
 use OCP\TaskProcessing\Exception\NotFoundException;
-use OCP\TaskProcessing\Exception\PreConditionNotMetException;
-use OCP\TaskProcessing\Exception\UnauthorizedException;
-use OCP\TaskProcessing\Exception\ValidationException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\Task;
-use OCP\TaskProcessing\TaskTypes\TextToTextChat;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -56,7 +55,9 @@ class ChattyLLMController extends OCSController {
 		private IAppConfig $appConfig,
 		private IUserManager $userManager,
 		private ?string $userId,
-		private SessionSummaryService $sessionSummaryService,
+		private ChatService $chatService,
+		private AgentSkillsService $agentSkillsService,
+		private AgentMemoriesService $agentMemoriesService,
 	) {
 		parent::__construct($appName, $request);
 		$this->agencyActionData = [
@@ -88,6 +89,98 @@ class ChattyLLMController extends OCSController {
 				'title' => $this->l10n->t('Create a Deck card'),
 				'icon' => 'CardPlus',
 			],
+			'upload_file' => [
+				'title' => $this->l10n->t('Upload file'),
+				'icon' => 'Upload',
+			],
+			'create_folder' => [
+				'title' => $this->l10n->t('Create folder'),
+				'icon' => 'FolderPlus',
+			],
+			'move_file' => [
+				'title' => $this->l10n->t('Move file'),
+				'icon' => 'FileMove',
+			],
+			'copy_file' => [
+				'title' => $this->l10n->t('Copy file'),
+				'icon' => 'FileCopy',
+			],
+			'delete_file' => [
+				'title' => $this->l10n->t('Delete file'),
+				'icon' => 'Delete',
+			],
+			'create_bookmark' => [
+				'title' => $this->l10n->t('Create bookmark'),
+				'icon' => 'BookmarkPlus',
+			],
+			'update_bookmark' => [
+				'title' => $this->l10n->t('Update bookmark'),
+				'icon' => 'BookmarkEdit',
+			],
+			'delete_bookmark' => [
+				'title' => $this->l10n->t('Delete bookmark'),
+				'icon' => 'BookmarkRemove',
+			],
+			'create_bookmark_folder' => [
+				'title' => $this->l10n->t('Create bookmark folder'),
+				'icon' => 'FolderPlus',
+			],
+			'create_circle' => [
+				'title' => $this->l10n->t('Create team'),
+				'icon' => 'AccountGroupPlus',
+			],
+			'add_member_to_circle' => [
+				'title' => $this->l10n->t('Add member to team'),
+				'icon' => 'AccountPlus',
+			],
+			'remove_member_from_circle' => [
+				'title' => $this->l10n->t('Remove member from team'),
+				'icon' => 'AccountRemove',
+			],
+			'update_circle' => [
+				'title' => $this->l10n->t('Update team'),
+				'icon' => 'AccountGroupEdit',
+			],
+			'delete_circle' => [
+				'title' => $this->l10n->t('Delete team'),
+				'icon' => 'AccountGroupRemove',
+			],
+			'share_with_circle' => [
+				'title' => $this->l10n->t('Share with team'),
+				'icon' => 'ShareVariant',
+			],
+			'create_form' => [
+				'title' => $this->l10n->t('Create form'),
+				'icon' => 'FormTextbox',
+			],
+			'add_question_to_form' => [
+				'title' => $this->l10n->t('Add question to form'),
+				'icon' => 'CommentPlus',
+			],
+			'delete_form' => [
+				'title' => $this->l10n->t('Delete form'),
+				'icon' => 'Delete',
+			],
+			'update_form_settings' => [
+				'title' => $this->l10n->t('Update form settings'),
+				'icon' => 'Cog',
+			],
+			'share_with_user' => [
+				'title' => $this->l10n->t('Share with user'),
+				'icon' => 'AccountShare',
+			],
+			'share_with_group' => [
+				'title' => $this->l10n->t('Share with group'),
+				'icon' => 'AccountGroup',
+			],
+			'update_share_permissions' => [
+				'title' => $this->l10n->t('Update share permissions'),
+				'icon' => 'LockOpen',
+			],
+			'delete_share' => [
+				'title' => $this->l10n->t('Delete share'),
+				'icon' => 'Delete',
+			],
 		];
 	}
 
@@ -110,7 +203,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * Create a new chat session, add a system message with user instructions
 	 *
-	 * @param int $timestamp The session creation date
+	 * @param ?int $timestamp The session creation date
 	 * @param ?string $title The session title
 	 * @return JSONResponse<Http::STATUS_OK, array{session: AssistantChatSession}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 * @throws AppConfigTypeConflictException
@@ -120,47 +213,17 @@ class ChattyLLMController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function newSession(int $timestamp, ?string $title = null): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
-		$user = $this->userManager->get($this->userId);
-		if ($user === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not found')], Http::STATUS_UNAUTHORIZED);
-		}
-
-		$userInstructions = $this->appConfig->getValueString(
-			Application::APP_ID,
-			'chat_user_instructions',
-			Application::CHAT_USER_INSTRUCTIONS,
-		) ?: Application::CHAT_USER_INSTRUCTIONS;
-		$userInstructions = str_replace('{user}', $user->getDisplayName(), $userInstructions);
-
+	public function newSession(?int $timestamp = null, ?string $title = null): JSONResponse {
 		try {
-			$session = new Session();
-			$session->setUserId($this->userId);
-			$session->setTitle($title);
-			$session->setTimestamp($timestamp);
-			$session->setAgencyConversationToken(null);
-			$session->setAgencyPendingActions(null);
-			$this->sessionMapper->insert($session);
-
-			$systemMsg = new Message();
-			$systemMsg->setSessionId($session->getId());
-			$systemMsg->setRole('system');
-			$systemMsg->setAttachments('[]');
-			$systemMsg->setContent($userInstructions);
-			$systemMsg->setTimestamp($session->getTimestamp());
-			$systemMsg->setSources('[]');
-			$this->messageMapper->insert($systemMsg);
-
+			$session = $this->chatService->createChatSession($this->userId, $timestamp, $title);
 			return new JSONResponse([
 				'session' => $session->jsonSerialize(),
 			]);
-		} catch (\OCP\DB\Exception|\RuntimeException $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to create a chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to create a chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('Unauthorized')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -171,24 +234,25 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param integer $sessionId The chat session ID
 	 * @param string $title The new chat session title
-	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 *
 	 * 200: The title has been updated successfully
+	 * 404: Session not found
 	 * 401: Not logged in
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function updateSessionTitle(int $sessionId, string $title): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
 		try {
-			$this->sessionMapper->updateSessionTitle($this->userId, $sessionId, $title);
+			$this->chatService->updateSession($this->userId, $sessionId, $title);
 			return new JSONResponse();
-		} catch (\OCP\DB\Exception|\RuntimeException  $e) {
+		} catch (InternalException  $e) {
 			$this->logger->warning('Failed to update the chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to update the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('Unauthorized')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -198,40 +262,25 @@ class ChattyLLMController extends OCSController {
 	 * @param integer $sessionId The chat session ID
 	 * @param string|null $title The new chat session title
 	 * @param bool|null $is_remembered The new is_remembered status: Whether to remember the insights from this chat session across all chat session
-	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 *
 	 * 200: The title has been updated successfully
 	 * 404: The session was not found
+	 * 401: User is not logged in
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('Could not find session')], Http::STATUS_NOT_FOUND);
-		}
-		if ($title === null && $is_remembered === null) {
-			return new JSONResponse();
-		}
-
 		try {
-			$session = $this->sessionMapper->getUserSession($this->userId, $sessionId);
-			if ($title !== null) {
-				$session->setTitle($title);
-			}
-			if ($is_remembered !== null) {
-				$session->setIsRemembered($is_remembered);
-				// schedule summarizer jobs for this chat user
-				if ($is_remembered) {
-					$this->sessionSummaryService->scheduleJobsForUser($this->userId);
-				}
-			}
-			$this->sessionMapper->update($session);
+			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered);
 			return new JSONResponse();
-		} catch (\OCP\DB\Exception|\RuntimeException  $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to update the chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to update the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
-		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
+		} catch (\OCA\Assistant\Service\NotFoundException) {
 			return new JSONResponse(['error' => $this->l10n->t('Could not find session')], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User is not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -249,39 +298,45 @@ class ChattyLLMController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function deleteSession(int $sessionId): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
 		try {
-			$this->deleteSessionTasks($this->userId, $sessionId);
-			$this->sessionMapper->deleteSession($this->userId, $sessionId);
-			$this->messageMapper->deleteMessagesBySession($sessionId);
+			// we don't delete the tasks
+			$this->chatService->deleteSession($this->userId, $sessionId);
 			return new JSONResponse();
-		} catch (\OCP\DB\Exception|\RuntimeException  $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete the chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
-	private function deleteSessionTasks(string $userId, int $sessionId): void {
-		$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-		if (!$sessionExists) {
-			return;
+	/**
+	 * Delete chat sessions
+	 *
+	 * Delete several chat sessions by ID
+	 *
+	 * @param list<int> $sessionIds The session IDs
+	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 *
+	 * 200: The sessions have been deleted successfully
+	 * 400: The list of session IDs is empty or invalid
+	 * 401: Not logged in
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function deleteSessions(array $sessionIds): JSONResponse {
+		if ($sessionIds === []) {
+			return new JSONResponse(['error' => $this->l10n->t('Invalid session IDs')], Http::STATUS_BAD_REQUEST);
 		}
-		$messages = $this->messageMapper->getMessages($sessionId, 0, 0);
-		foreach ($messages as $message) {
-			$ocpTaskId = $message->getOcpTaskId();
-			if ($ocpTaskId !== 0) {
-				try {
-					$task = $this->taskProcessingManager->getTask($ocpTaskId);
-					$this->taskProcessingManager->deleteTask($task);
-				} catch (\OCP\TaskProcessing\Exception\Exception) {
-					// silent failure here because:
-					// if the task is not found: all good nothing to delete
-					// if the task couldn't be deleted, it will be deleted by the task processing cleanup job later anyway
-				}
-			}
+		try {
+			// we don't delete the tasks
+			$this->chatService->deleteSessions($this->userId, $sessionIds);
+			return new JSONResponse();
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to delete the chat sessions', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the chat sessions')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -290,6 +345,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * Get all chat sessions for the current user
 	 *
+	 * @param bool|null $isAssignment Whether to get only the sessions for assignments (true) or not (false) defaults to false
 	 * @return JSONResponse<Http::STATUS_OK, list<AssistantChatSession>, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 *
 	 * 200: The session list has been obtained successfully
@@ -297,17 +353,19 @@ class ChattyLLMController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function getSessions(): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
+	public function getSessions(?bool $isAssignment = false): JSONResponse {
 		try {
-			$sessions = $this->sessionMapper->getUserSessions($this->userId);
-			return new JSONResponse($sessions);
-		} catch (\OCP\DB\Exception $e) {
+			$sessions = $this->chatService->getSessionsForUser($this->userId, $isAssignment);
+			/** @var list<AssistantChatSession> $serializedSessions */
+			$serializedSessions = array_map(static function ($session) {
+				return $session->jsonSerialize();
+			}, $sessions);
+			return new JSONResponse($serializedSessions);
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to get chat sessions', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to get chat sessions')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -319,7 +377,7 @@ class ChattyLLMController extends OCSController {
 	 * @param int $sessionId The chat session ID
 	 * @param string $role Role of the message (human, assistant etc...)
 	 * @param string $content Content of the message
-	 * @param int $timestamp Date of the message
+	 * @param ?int $timestamp Date of the message
 	 * @param ?list<array{type: string, file_id: int}> $attachments List of attachment objects
 	 * @param bool $firstHumanMessage Is it the first human message of the session?
 	 * @return JSONResponse<Http::STATUS_OK, AssistantChatMessage, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
@@ -332,60 +390,20 @@ class ChattyLLMController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function newMessage(
-		int $sessionId, string $role, string $content, int $timestamp, ?array $attachments = null, bool $firstHumanMessage = false,
+		int $sessionId, string $role, string $content, ?int $timestamp = null, ?array $attachments = null, bool $firstHumanMessage = false,
 	): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-		if (strlen($content) > Application::MAX_TEXT_INPUT_LENGTH) {
-			return new JSONResponse(['error' => $this->l10n->t('The new message is too long')], Http::STATUS_BAD_REQUEST);
-		}
-
 		try {
-			$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-			if (!$sessionExists) {
-				return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-			}
-
-			// refuse empty text content if context agent is not available (we do classic chat) AND there is no attachment
-			// in other words: accept empty content if we are using agency OR there are attachments
-			$content = trim($content);
-			if (empty($content)
-				&& (!class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentInteraction')
-					|| !isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID]))
-				&& $attachments === null
-			) {
-				return new JSONResponse(['error' => $this->l10n->t('Message content is empty')], Http::STATUS_BAD_REQUEST);
-			}
-
-			$message = new Message();
-			$message->setSessionId($sessionId);
-			$message->setRole($role);
-			$message->setContent($content);
-			$message->setTimestamp($timestamp);
-			$message->setSources('[]');
-			$message->setAttachments('[]');
-			if ($attachments !== null) {
-				$encodedAttachments = json_encode($attachments);
-				if ($encodedAttachments !== false) {
-					$message->setAttachments($encodedAttachments);
-				}
-			}
-			$this->messageMapper->insert($message);
-
-			if ($firstHumanMessage) {
-				// set the title of the session based on first human message
-				$this->sessionMapper->updateSessionTitle(
-					$this->userId,
-					$sessionId,
-					strlen($content) > 140 ? mb_substr($content, 0, 140) . '...' : $content,
-				);
-			}
-
+			$message = $this->chatService->createMessage($this->userId, $sessionId, $role, $content, $timestamp, $attachments, $firstHumanMessage);
 			return new JSONResponse($message->jsonSerialize());
-		} catch (\OCP\DB\Exception $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to add a chat message', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to add a chat message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -397,6 +415,7 @@ class ChattyLLMController extends OCSController {
 	 * @param int $sessionId The session ID
 	 * @param int $limit The max number of messages to return
 	 * @param int $cursor The index of the first result to return
+	 * @param string $filterByRole Only role to include in the response
 	 * @return JSONResponse<Http::STATUS_OK, list<AssistantChatMessage>, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 *
 	 * 200: The message list has been successfully obtained
@@ -405,29 +424,19 @@ class ChattyLLMController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function getMessages(int $sessionId, int $limit = 20, int $cursor = 0): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
+	public function getMessages(int $sessionId, int $limit = 20, int $cursor = 0, string $filterByRole = ''): JSONResponse {
 		try {
-			$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-			if (!$sessionExists) {
-				return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-			}
-
-			/** @var list<Message> $messages */
-			$messages = $this->messageMapper->getMessages($sessionId, $cursor, $limit);
-			if ($messages[0]->getRole() === 'system') {
-				array_shift($messages);
-			}
-
+			$messages = $this->chatService->getSessionMessages($this->userId, $sessionId, $limit, $cursor, $filterByRole);
 			return new JSONResponse(array_map(static function (Message $message) {
 				return $message->jsonSerialize();
 			}, $messages));
-		} catch (\OCP\DB\Exception $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to get chat messages', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to get chat messages')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -447,22 +456,16 @@ class ChattyLLMController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function getMessage(int $sessionId, int $messageId): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
 		try {
-			$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-			if (!$sessionExists) {
-				return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-			}
-
-			$message = $this->messageMapper->getMessageById($sessionId, $messageId);
-
+			$message = $this->chatService->getSessionMessage($this->userId, $sessionId, $messageId);
 			return new JSONResponse($message->jsonSerialize());
-		} catch (\OCP\DB\Exception $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to get chat messages', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to get chat message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -487,27 +490,15 @@ class ChattyLLMController extends OCSController {
 		}
 
 		try {
-			$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-			if (!$sessionExists) {
-				return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-			}
-			$message = $this->messageMapper->getMessageById($sessionId, $messageId);
-			$ocpTaskId = $message->getOcpTaskId();
-
-			$this->messageMapper->deleteMessageById($sessionId, $messageId);
-
-			// delete the related task
-			if ($ocpTaskId !== 0) {
-				try {
-					$task = $this->taskProcessingManager->getTask($ocpTaskId);
-					$this->taskProcessingManager->deleteTask($task);
-				} catch (\OCP\TaskProcessing\Exception\Exception) {
-				}
-			}
+			$this->chatService->deleteSessionMessage($this->userId, $sessionId, $messageId);
 			return new JSONResponse();
-		} catch (\OCP\DB\Exception|\RuntimeException $e) {
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete a chat message', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to delete a chat message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
 
@@ -532,127 +523,20 @@ class ChattyLLMController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function generateForSession(int $sessionId, int $agencyConfirm = 0): JSONResponse {
-		if ($this->userId === null) {
+		try {
+			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, $agencyConfirm);
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to schedule message generation', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to schedule message generation')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 
-		$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-		if (!$sessionExists) {
-			return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-		}
-
-		if (class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentInteraction')
-			&& isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID])
-		) {
-			$lastUserMessage = $this->messageMapper->getLastHumanMessage($sessionId);
-			$session = $this->sessionMapper->getUserSession($this->userId, $sessionId);
-			$lastConversationToken = $session->getAgencyConversationToken() ?? '{}';
-
-			$lastAttachments = $lastUserMessage->jsonSerialize()['attachments'];
-			$audioAttachment = $lastAttachments[0] ?? null;
-			// see https://github.com/vimeo/psalm/issues/7980
-			$isContextAgentAudioAvailable = false;
-			if (class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentAudioInteraction')) {
-				$isContextAgentAudioAvailable = isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID]);
-			}
-			if ($audioAttachment !== null
-				&& isset($audioAttachment['type'])
-				&& $audioAttachment['type'] === 'Audio'
-				&& $isContextAgentAudioAvailable
-			) {
-				// audio agency
-				$fileId = $audioAttachment['file_id'];
-				try {
-					$taskId = $this->scheduleAgencyAudioTask($fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId());
-				} catch (\Exception $e) {
-					return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-				}
-			} else {
-				// classic agency
-				$prompt = $lastUserMessage->getContent();
-				try {
-					$taskId = $this->scheduleAgencyTask($prompt, $agencyConfirm, $lastConversationToken, $sessionId);
-				} catch (\Exception $e) {
-					return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-				}
-			}
-		} else {
-			// classic chat
-			$systemPrompt = '';
-			$firstMessage = $this->messageMapper->getFirstNMessages($sessionId, 1);
-			if ($firstMessage->getRole() === 'system') {
-				$systemPrompt = $firstMessage->getContent();
-			}
-			$history = $this->getRawLastMessages($sessionId);
-			do {
-				$lastUserMessage = array_pop($history);
-			} while ($lastUserMessage->getRole() !== 'human');
-
-			$lastAttachments = $lastUserMessage->jsonSerialize()['attachments'];
-			$audioAttachment = $lastAttachments[0] ?? null;
-			$isAudioToAudioAvailable = false;
-			if (class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToAudioChat')) {
-				$isAudioToAudioAvailable = isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID]);
-			}
-			if ($audioAttachment !== null
-				&& isset($audioAttachment['type'])
-				&& $audioAttachment['type'] === 'Audio'
-				&& $isAudioToAudioAvailable
-			) {
-				// for an audio chat task, let's try to get the remote audio IDs for all the previous audio messages
-				$history = $this->getAudioHistory($history);
-				$fileId = $audioAttachment['file_id'];
-				try {
-					$taskId = $this->scheduleAudioChatTask($fileId, $systemPrompt, $history, $sessionId, $lastUserMessage->getId());
-				} catch (\Exception $e) {
-					return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-				}
-			} else {
-				// for a text chat task, let's only use text in the history
-				$history = array_map(static function (Message $message) {
-					return json_encode([
-						'role' => $message->getRole(),
-						'content' => $message->getContent(),
-					]);
-				}, $history);
-				try {
-					$taskId = $this->scheduleLLMChatTask($lastUserMessage->getContent(), $systemPrompt, $history, $sessionId);
-				} catch (\Exception $e) {
-					return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-				}
-			}
-		}
-
 		return new JSONResponse(['taskId' => $taskId]);
-	}
-
-	private function getAudioHistory(array $history): array {
-		// history is a list of JSON strings
-		// The content is the remote audio ID (or the transcription as fallback)
-		// We only use the audio ID for assistant messages, if we have one and if it's not expired
-		// The audio ID is found in integration_openai's AudioToAudioChat response for example
-		// It is an optional output of AudioToAudioChat tasks
-		return array_map(static function (Message $message) {
-			$entry = [
-				'role' => $message->getRole(),
-			];
-			$attachments = $message->jsonSerialize()['attachments'];
-			if ($message->getRole() === 'assistant'
-				&& count($attachments) > 0
-				&& $attachments[0]['type'] === 'Audio'
-				&& isset($attachments[0]['remote_audio_id'])
-			) {
-				if (!isset($attachments[0]['remote_audio_expires_at'])
-					|| time() < $attachments[0]['remote_audio_expires_at']
-				) {
-					$entry['audio'] = ['id' => $attachments[0]['remote_audio_id']];
-					return json_encode($entry);
-				}
-			}
-
-			$entry['content'] = $message->getContent();
-			return json_encode($entry);
-		}, $history);
 	}
 
 	/**
@@ -677,35 +561,20 @@ class ChattyLLMController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function regenerateForSession(int $sessionId, int $messageId): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
-		$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-		if (!$sessionExists) {
-			return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-		}
-
-		$message = $this->messageMapper->getMessageById($sessionId, $messageId);
-		$ocpTaskId = $message->getOcpTaskId();
-
 		try {
-			$this->messageMapper->deleteMessageById($sessionId, $messageId);
-		} catch (\OCP\DB\Exception|\RuntimeException $e) {
+			$this->chatService->deleteSessionMessage($this->userId, $sessionId, $messageId);
+			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, 0);
+			return new JSONResponse(['taskId' => $taskId]);
+		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the last message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
-
-		// delete the related task
-		if ($ocpTaskId !== 0) {
-			try {
-				$task = $this->taskProcessingManager->getTask($ocpTaskId);
-				$this->taskProcessingManager->deleteTask($task);
-			} catch (\OCP\TaskProcessing\Exception\Exception) {
-			}
-		}
-
-		return $this->generateForSession($sessionId);
 	}
 
 	/**
@@ -715,8 +584,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param int $taskId The message generation task ID
 	 * @param int $sessionId The chat session ID
-	 * @return JSONResponse<Http::STATUS_OK, AssistantChatAgencyMessage, array{}>|JSONResponse<Http::STATUS_EXPECTATION_FAILED, array{task_status: int, slow_pickup: bool}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
-	 * @throws MultipleObjectsReturnedException
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatAgencyMessage, array{}>|JSONResponse<Http::STATUS_EXPECTATION_FAILED, array{task_status: int, slow_pickup: bool, task_output?: array<string, list<numeric|string>|numeric|string>|null}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, task_status?: int, userFacingErrorMessage?: ?string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 * @throws \OCP\DB\Exception
 	 *
 	 * 200: The task was successful, a message has been generated
@@ -738,7 +606,7 @@ class ChattyLLMController extends OCSController {
 		}
 
 		try {
-			$task = $this->taskProcessingManager->getTask($taskId);
+			$task = $this->taskProcessingManager->getUserTask($taskId, $this->userId);
 		} catch (NotFoundException $e) {
 			return new JSONResponse(['error' => 'task_not_found'], Http::STATUS_NOT_FOUND);
 		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
@@ -766,9 +634,20 @@ class ChattyLLMController extends OCSController {
 		} elseif ($task->getstatus() === Task::STATUS_RUNNING || $task->getstatus() === Task::STATUS_SCHEDULED) {
 			$startTime = $task->getStartedAt() ?? time();
 			$slowPickup = ($task->getScheduledAt() + (60 * 5)) < $startTime;
-			return new JSONResponse(['task_status' => $task->getstatus(), 'slow_pickup' => $slowPickup], Http::STATUS_EXPECTATION_FAILED);
+			$responsePayload = [
+				'task_status' => $task->getstatus(),
+				'slow_pickup' => $slowPickup,
+			];
+			if ($task->getstatus() === Task::STATUS_RUNNING) {
+				$responsePayload['task_output'] = $task->getOutput();
+			}
+			return new JSONResponse($responsePayload, Http::STATUS_EXPECTATION_FAILED);
 		} elseif ($task->getstatus() === Task::STATUS_FAILED || $task->getstatus() === Task::STATUS_CANCELLED) {
-			return new JSONResponse(['error' => 'task_failed_or_canceled', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
+			return new JSONResponse([
+				'error' => 'task_failed_or_canceled',
+				'task_status' => $task->getstatus(),
+				'userFacingErrorMessage' => $task->getUserFacingErrorMessage(),
+			], Http::STATUS_BAD_REQUEST);
 		}
 		return new JSONResponse(['error' => 'unknown_error', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
 	}
@@ -847,10 +726,6 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param integer $sessionId The chat session ID
 	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
-	 * @throws AppConfigTypeConflictException
-	 * @throws DoesNotExistException
-	 * @throws MultipleObjectsReturnedException
-	 * @throws \OCP\DB\Exception
 	 *
 	 * 200: The task has been successfully scheduled
 	 * 401: Not logged in
@@ -860,46 +735,18 @@ class ChattyLLMController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function generateTitle(int $sessionId): JSONResponse {
-		if ($this->userId === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
-		}
-
-		$user = $this->userManager->get($this->userId);
-		if ($user === null) {
-			return new JSONResponse(['error' => $this->l10n->t('User not found')], Http::STATUS_UNAUTHORIZED);
-		}
-
-		$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
-		if (!$sessionExists) {
-			return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
-		}
-
 		try {
-			$userInstructions = $this->appConfig->getValueString(
-				Application::APP_ID,
-				'chat_user_instructions_title',
-				Application::CHAT_USER_INSTRUCTIONS_TITLE,
-			) ?: Application::CHAT_USER_INSTRUCTIONS_TITLE;
-			$userInstructions = str_replace('{user}', $user->getDisplayName(), $userInstructions);
-
-			$history = $this->getRawLastMessages($sessionId);
-			// history is a list of JSON strings
-			$history = array_map(static function (Message $message) {
-				return json_encode([
-					'role' => $message->getRole(),
-					'content' => $message->getContent(),
-				], JSON_THROW_ON_ERROR);
-			}, $history);
-
-			try {
-				$taskId = $this->scheduleLLMChatTask($userInstructions, $userInstructions, $history, $sessionId, false);
-			} catch (\Exception $e) {
-				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
-			}
+			$taskId = $this->chatService->scheduleTitleGeneration($this->userId, $sessionId);
 			return new JSONResponse(['taskId' => $taskId]);
-		} catch (\OCP\DB\Exception|\JsonException $e) {
+		} catch (InternalException|\JsonException $e) {
 			$this->logger->warning('Failed to generate a title for the chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to generate a title for the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
 
@@ -938,7 +785,7 @@ class ChattyLLMController extends OCSController {
 		}
 
 		try {
-			$task = $this->taskProcessingManager->getTask($taskId);
+			$task = $this->taskProcessingManager->getUserTask($taskId, $this->userId);
 		} catch (NotFoundException $e) {
 			return new JSONResponse(['error' => 'task_not_found'], Http::STATUS_NOT_FOUND);
 		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
@@ -946,25 +793,9 @@ class ChattyLLMController extends OCSController {
 		}
 
 		if ($task->getStatus() === Task::STATUS_SUCCESSFUL) {
-			try {
-				$taskOutput = trim($task->getOutput()['output'] ?? '');
-				$userInstructions = $this->appConfig->getValueString(
-					Application::APP_ID,
-					'chat_user_instructions_title',
-					Application::CHAT_USER_INSTRUCTIONS_TITLE,
-				) ?: Application::CHAT_USER_INSTRUCTIONS_TITLE;
-				$userInstructions = str_replace('{user}', $user->getDisplayName(), $userInstructions);
-				$title = str_replace($userInstructions, '', $taskOutput);
-				$title = str_replace('"', '', $title);
-				$title = explode(PHP_EOL, $title)[0];
-				$title = trim($title);
-				// do not write the title here since it's done in the listener
-
-				return new JSONResponse(['result' => $title]);
-			} catch (\OCP\DB\Exception $e) {
-				$this->logger->warning('Failed to generate a title for the chat session', ['exception' => $e]);
-				return new JSONResponse(['error' => $this->l10n->t('Failed to generate a title for the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
-			}
+			// do not write the title here since it's done in the listener
+			$title = $this->chatService->cleanGeneratedTitle($this->userId, $task->getOutput()['output'] ?? '');
+			return new JSONResponse(['result' => $title]);
 		} elseif ($task->getstatus() === Task::STATUS_RUNNING || $task->getstatus() === Task::STATUS_SCHEDULED) {
 			return new JSONResponse(['task_status' => $task->getstatus()], Http::STATUS_EXPECTATION_FAILED);
 		} elseif ($task->getstatus() === Task::STATUS_FAILED || $task->getstatus() === Task::STATUS_CANCELLED) {
@@ -974,158 +805,29 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
-	 * Get the last N messages (assistant and user messages, avoid initial system prompt) as an array
+	 * Get the agent folders
 	 *
-	 * @param integer $sessionId
-	 * @return array<Message>
-	 * @throws AppConfigTypeConflictException
-	 * @throws \OCP\DB\Exception
+	 * Get the file IDs of the user's Context Agent skills and memories folders, creating them if needed
+	 *
+	 * @return JSONResponse<Http::STATUS_OK, array{skills: int, memories: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The folder IDs have been obtained successfully
+	 * 401: Not logged in
 	 */
-	private function getRawLastMessages(int $sessionId): array {
-		$lastNMessages = intval($this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10'));
-		$messages = $this->messageMapper->getMessages($sessionId, 0, $lastNMessages);
-
-		if ($messages[0]->getRole() === 'system') {
-			array_shift($messages);
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function getAgentFolders(): JSONResponse {
+		if ($this->userId === null) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
-		return $messages;
-	}
-
-	private function checkIfSessionIsThinking(string $customId): void {
 		try {
-			$tasks = $this->taskProcessingManager->getUserTasksByApp($this->userId, Application::APP_ID . ':chatty-llm', $customId);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \Exception('task_query_failed');
+			return new JSONResponse([
+				'skills' => $this->agentSkillsService->getSkillsFolder($this->userId)->getId(),
+				'memories' => $this->agentMemoriesService->getMemoriesFolder($this->userId)->getId(),
+			]);
+		} catch (\Exception|\Throwable $e) {
+			$this->logger->error('Failed to get the agent folders', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to get the agent folders')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
-		$tasks = array_filter($tasks, static function (Task $task) {
-			return $task->getStatus() === Task::STATUS_RUNNING || $task->getStatus() === Task::STATUS_SCHEDULED;
-		});
-		// prevent scheduling multiple llm tasks simultaneously for one session
-		if (!empty($tasks)) {
-			throw new \Exception('session_already_thinking');
-		}
-	}
-
-	/**
-	 * Schedule the LLM task
-	 *
-	 * @param string $newPrompt
-	 * @param string $systemPrompt
-	 * @param array $history
-	 * @param int $sessionId
-	 * @param bool $isMessage whether we want to generate a message or a session title
-	 * @return int
-	 * @throws Exception
-	 * @throws PreConditionNotMetException
-	 * @throws UnauthorizedException
-	 * @throws ValidationException
-	 */
-	private function scheduleLLMChatTask(
-		string $newPrompt, string $systemPrompt, array $history, int $sessionId, bool $isMessage = true,
-	): int {
-		$customId = ($isMessage
-			? 'chatty-llm:'
-			: 'chatty-title:') . $sessionId;
-		$this->checkIfSessionIsThinking($customId);
-		$input = [
-			'input' => $newPrompt,
-			'system_prompt' => $systemPrompt,
-			'history' => $history,
-		];
-		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[TextToTextChat::ID]['optionalInputShape']['memories'])) {
-			$input['memories'] = $this->sessionSummaryService->getMemories($this->userId);
-		}
-		$task = new Task(TextToTextChat::ID, $input, Application::APP_ID . ':chatty-llm', $this->userId, $customId);
-		$this->taskProcessingManager->scheduleTask($task);
-		return $task->getId() ?? 0;
-	}
-
-	/**
-	 * Schedule an agency task
-	 *
-	 * @param string $content
-	 * @param int $confirmation
-	 * @param string $conversationToken
-	 * @param int $sessionId
-	 * @return int
-	 * @throws Exception
-	 * @throws PreConditionNotMetException
-	 * @throws UnauthorizedException
-	 * @throws ValidationException
-	 */
-	private function scheduleAgencyTask(string $content, int $confirmation, string $conversationToken, int $sessionId): int {
-		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($customId);
-		$taskInput = [
-			'input' => $content,
-			'confirmation' => $confirmation,
-			'conversation_token' => $conversationToken,
-		];
-		/** @psalm-suppress UndefinedClass */
-		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID]['optionalInputShape']['memories'])) {
-			$taskInput['memories'] = $this->sessionSummaryService->getMemories($this->userId);
-		}
-		/** @psalm-suppress UndefinedClass */
-		$task = new Task(
-			\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID,
-			$taskInput,
-			Application::APP_ID . ':chatty-llm',
-			$this->userId,
-			$customId
-		);
-		$this->taskProcessingManager->scheduleTask($task);
-		return $task->getId() ?? 0;
-	}
-
-	private function scheduleAudioChatTask(
-		int $audioFileId, string $systemPrompt, array $history, int $sessionId, int $queryMessageId,
-	): int {
-		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
-		$this->checkIfSessionIsThinking($customId);
-		$input = [
-			'input' => $audioFileId,
-			'system_prompt' => $systemPrompt,
-			'history' => $history,
-		];
-		/** @psalm-suppress UndefinedClass */
-		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID]['optionalInputShape']['memories'])) {
-			$input['memories'] = $this->sessionSummaryService->getMemories($this->userId);
-		}
-		/** @psalm-suppress UndefinedClass */
-		$task = new Task(
-			\OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID,
-			$input,
-			Application::APP_ID . ':chatty-llm',
-			$this->userId,
-			$customId,
-		);
-		$this->taskProcessingManager->scheduleTask($task);
-		return $task->getId() ?? 0;
-	}
-
-	private function scheduleAgencyAudioTask(
-		int $audioFileId, int $confirmation, string $conversationToken, int $sessionId, int $queryMessageId,
-	): int {
-		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
-		$this->checkIfSessionIsThinking($customId);
-		$taskInput = [
-			'input' => $audioFileId,
-			'confirmation' => $confirmation,
-			'conversation_token' => $conversationToken,
-		];
-		/** @psalm-suppress UndefinedClass */
-		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID]['optionalInputShape']['memories'])) {
-			$taskInput['memories'] = $this->sessionSummaryService->getMemories($this->userId);
-		}
-		/** @psalm-suppress UndefinedClass */
-		$task = new Task(
-			\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID,
-			$taskInput,
-			Application::APP_ID . ':chatty-llm',
-			$this->userId,
-			$customId
-		);
-		$this->taskProcessingManager->scheduleTask($task);
-		return $task->getId() ?? 0;
 	}
 }

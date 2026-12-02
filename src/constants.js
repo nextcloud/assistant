@@ -4,6 +4,7 @@
  */
 
 export const MAX_TEXT_INPUT_LENGTH = 64_000
+export const MAX_ATTACHED_FILES = 10
 
 export const TASK_STATUS_INT = {
 	cancelled: 5,
@@ -12,6 +13,15 @@ export const TASK_STATUS_INT = {
 	running: 2,
 	scheduled: 1,
 	unknown: 0,
+}
+
+export const TASK_STATUS_INT_TO_STRING = {
+	5: 'STATUS_CANCELLED',
+	4: 'STATUS_FAILED',
+	3: 'STATUS_SUCCESSFUL',
+	2: 'STATUS_RUNNING',
+	1: 'STATUS_SCHEDULED',
+	0: 'STATUS_UNKNOWN',
 }
 
 export const TASK_STATUS_STRING = {

@@ -61,13 +61,17 @@ class ContextAgentAudioInteractionProvider implements ISynchronousProvider {
 		return [];
 	}
 
-
 	public function getOptionalInputShape(): array {
 		return [
 			'memories' => new ShapeDescriptor(
 				$this->l->t('Memories'),
 				$this->l->t('The memories to be injected into the chat session.'),
 				EShapeType::ListOfTexts
+			),
+			'user_instructions' => new ShapeDescriptor(
+				$this->l->t('User instructions'),
+				$this->l->t('Additional instructions for the agent, appended to its system prompt.'),
+				EShapeType::Text
 			),
 		];
 	}
@@ -131,9 +135,19 @@ class ContextAgentAudioInteractionProvider implements ISynchronousProvider {
 				'confirmation' => $confirmation,
 				'conversation_token' => $conversationToken,
 			];
+			$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();
 			/** @psalm-suppress UndefinedClass */
-			if (isset($input['memories'], $this->taskProcessingManager->getAvailableTaskTypes()[ContextAgentAudioInteraction::ID]['optionalInputShape']['memories'])) {
+			if (isset($input['memories'], $availableTaskTypes[ContextAgentAudioInteraction::ID]['optionalInputShape']['memories'])) {
 				$contextAgentTaskInput['memories'] = $input['memories'];
+			}
+			/** @psalm-suppress UndefinedClass */
+			if (isset($input['user_instructions'], $availableTaskTypes[ContextAgentInteraction::ID]['optionalInputShape']['user_instructions'])) {
+				$contextAgentTaskInput['user_instructions'] = $input['user_instructions'];
+			}
+			// the reply is read out loud, so the agent must not format it (e.g. with Markdown)
+			/** @psalm-suppress UndefinedClass */
+			if (isset($availableTaskTypes[ContextAgentInteraction::ID]['optionalInputShape']['output_mode'])) {
+				$contextAgentTaskInput['output_mode'] = 'speech';
 			}
 			/** @psalm-suppress UndefinedClass,InvalidArgument */
 			$task = new Task(

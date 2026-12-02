@@ -118,10 +118,43 @@
 					</div>
 				</NcNoteCard>
 			</div>
+			<div class="data-folder">
+				<h4>
+					{{ t('assistant', 'Data folder') }}
+				</h4>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'Name of the folder the assistant creates in the files of each user to store generated content. Users can override this in their personal settings. Changing it does not rename folders that already exist.') }}
+				</NcNoteCard>
+				<NcTextField id="default_data_folder"
+					v-model="state.default_data_folder"
+					class="text-field"
+					:label="t('assistant', 'Default data folder name')"
+					@update:model-value="delayedValueUpdate(state.default_data_folder, 'default_data_folder')" />
+			</div>
 			<div class="chat-with-ai">
 				<h4>
 					{{ t('assistant', 'Chat with AI') }}
 				</h4>
+				<div class="line">
+					<label for="common_user_instructions">
+						{{ t('assistant', 'Instructions for chat and scheduled tasks') }}
+					</label>
+				</div>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'These instructions are passed on to the LLM both in chat and in scheduled tasks. They come before the more specific instructions below.') }}
+					<br>
+					{{ t('assistant', '"{user}" is a placeholder for the user\'s display name.') }}
+				</NcNoteCard>
+				<NcRichContenteditable id="common_user_instructions"
+					v-model="state.common_user_instructions"
+					class="text-field"
+					:auto-complete="() => {}"
+					:link-auto-complete="false"
+					:placeholder="t('assistant', 'Instructions for chat and scheduled tasks')"
+					:aria-label="t('assistant', 'Instructions for chat and scheduled tasks')"
+					dir="auto"
+					@update:model-value="delayedValueUpdate(state.common_user_instructions, 'common_user_instructions')"
+					@submit="delayedValueUpdate(state.common_user_instructions, 'common_user_instructions')" />
 				<div class="line">
 					<label for="chat_user_instructions">
 						{{ t('assistant', 'Chat User Instructions for Chat Completions') }}
@@ -130,7 +163,11 @@
 				<NcNoteCard type="info">
 					{{ t('assistant', 'It is passed on to the LLM for it to better understand the context.') }}
 					<br>
-					{{ t('assistant', '"{user}" is a placeholder for the user\'s display name.') }}
+					{{ t('assistant', '"{user}" is a placeholder for the user\'s display name here as well.') }}
+					<template v-if="state.context_agent_available">
+						<br>
+						{{ t('assistant', 'When chatting through the Context Agent, these instructions are added to the agent\'s own instructions (requires Context Agent 2.10.0 or later).') }}
+					</template>
 				</NcNoteCard>
 				<NcRichContenteditable id="chat_user_instructions"
 					v-model="state.chat_user_instructions"
@@ -142,6 +179,44 @@
 					dir="auto"
 					@update:model-value="delayedValueUpdate(state.chat_user_instructions, 'chat_user_instructions')"
 					@submit="delayedValueUpdate(state.chat_user_instructions, 'chat_user_instructions')" />
+				<div class="line">
+					<label for="assignment_user_instructions">
+						{{ t('assistant', 'Instructions for scheduled tasks') }}
+					</label>
+				</div>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'These instructions are added to the Context Agent\'s own instructions when a scheduled task runs (requires Context Agent 2.10.0 or later). Scheduled tasks run unattended and do not use the chat instructions above. Changes apply from the next run.') }}
+					<br>
+					{{ t('assistant', '"{user}" is a placeholder for the user\'s display name here as well.') }}
+				</NcNoteCard>
+				<NcRichContenteditable id="assignment_user_instructions"
+					v-model="state.assignment_user_instructions"
+					class="text-field"
+					:auto-complete="() => {}"
+					:link-auto-complete="false"
+					:placeholder="t('assistant', 'Instructions for scheduled tasks')"
+					:aria-label="t('assistant', 'Instructions for scheduled tasks')"
+					dir="auto"
+					@update:model-value="delayedValueUpdate(state.assignment_user_instructions, 'assignment_user_instructions')"
+					@submit="delayedValueUpdate(state.assignment_user_instructions, 'assignment_user_instructions')" />
+				<NcFormBox class="chat-personal-instructions-switch">
+					<NcFormBoxSwitch :model-value="state.chat_personal_instructions_enabled"
+						@update:model-value="onCheckboxChanged($event, 'chat_personal_instructions_enabled')">
+						{{ t('assistant', 'Allow users to add their own instructions for chat and scheduled tasks in their personal settings') }}
+					</NcFormBoxSwitch>
+				</NcFormBox>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'Users\' instructions are added after the instructions above, which take precedence. Changes apply to new conversations and to the next run of scheduled tasks.') }}
+				</NcNoteCard>
+				<NcFormBox class="chat-auto-title-switch">
+					<NcFormBoxSwitch :model-value="state.chat_auto_title_enabled"
+						@update:model-value="onCheckboxChanged($event, 'chat_auto_title_enabled')">
+						{{ t('assistant', 'Automatically generate a title after the first message of a conversation') }}
+					</NcFormBoxSwitch>
+				</NcFormBox>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'This costs one extra LLM call per conversation. Users can always regenerate a title manually.') }}
+				</NcNoteCard>
 				<div class="line">
 					<label for="chat_user_instructions_title">
 						{{ t('assistant', 'Chat User Instructions for Title Generation') }}
@@ -178,24 +253,80 @@
 					:title="t('assistant', 'Number of messages to consider for chat completions (excluding the user instructions, which is always considered)')"
 					@update:model-value="delayedValueUpdate(state.chat_last_n_messages, 'chat_last_n_messages')" />
 			</div>
+			<div v-if="state.context_agent_available" class="global-skills">
+				<h4>
+					{{ t('assistant', 'Global Agent Skills') }}
+				</h4>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'Select a folder containing skills (sub-folders, each holding a SKILL.md file). These will be available to all users in addition to their personal skills in "Chat with AI". The folder is resolved from the filesystem of the admin who set it.') }}
+				</NcNoteCard>
+				<div class="global-skills__row">
+					<NcButton variant="secondary" @click="onPickGlobalSkillsFolder">
+						<template #icon>
+							<FolderPlusOutlineIcon />
+						</template>
+						{{ t('assistant', 'Select global skills folder') }}
+					</NcButton>
+					<NcButton v-if="state.global_skills_path"
+						variant="tertiary"
+						@click="onClearGlobalSkillsFolder">
+						{{ t('assistant', 'Clear') }}
+					</NcButton>
+				</div>
+				<div v-if="state.global_skills_path" class="global-skills__current">
+					<NcTextField :model-value="state.global_skills_path"
+						class="text-field"
+						:label="t('assistant', 'Selected folder')"
+						:readonly="true" />
+					<span class="global-skills__set-by">
+						<!-- TRANSLATORS Followed by the avatar and user ID of the admin who selected the global skills folder -->
+						{{ t('assistant', 'Set by') }}
+					</span>
+					<NcAvatar :user="state.global_skills_admin_uid"
+						:hide-status="true" />
+					<span>{{ state.global_skills_admin_uid }}</span>
+				</div>
+				<div v-else class="global-skills__current">
+					<!-- TRANSLATORS There is only one global skills folder. It contains the skills (sub-folders) that are available to all users -->
+					<span>{{ t('assistant', 'No global skills folder configured') }}</span>
+				</div>
+			</div>
+			<div v-if="state.context_agent_available" class="mcp-user-servers">
+				<h4>
+					{{ t('assistant', 'MCP servers of users') }}
+				</h4>
+				<NcFormBox>
+					<NcFormBoxSwitch :model-value="state.mcp_user_servers_enabled"
+						@update:model-value="onCheckboxChanged($event, 'mcp_user_servers_enabled')">
+						{{ t('assistant', 'Allow users to connect their own MCP servers to "Chat with AI" in their personal settings') }}
+					</NcFormBoxSwitch>
+				</NcFormBox>
+				<NcNoteCard type="warning">
+					{{ t('assistant', 'The tools of these servers act with the user\'s access to Nextcloud and can see what the user shares with the agent. Every call to them needs the user\'s confirmation, whatever the tools claim about themselves. Only servers on the internet that use https are allowed, and the Context Agent connects to them directly, without the proxy configured for it. This requires Context Agent 2.12.0 or later.') }}
+				</NcNoteCard>
+			</div>
 		</div>
 	</div>
 </template>
 
 <script>
+import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.vue'
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 
 import AssistantIcon from './icons/AssistantIcon.vue'
 
+import NcAvatar from '@nextcloud/vue/components/NcAvatar'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcFormBox from '@nextcloud/vue/components/NcFormBox'
+import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
+import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
-import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
-import NcFormBox from '@nextcloud/vue/components/NcFormBox'
-import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 
+import { getCurrentUser } from '@nextcloud/auth'
 import axios from '@nextcloud/axios'
-import { showError, showSuccess } from '@nextcloud/dialogs'
+import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { generateUrl } from '@nextcloud/router'
 
@@ -206,6 +337,9 @@ export default {
 
 	components: {
 		AssistantIcon,
+		FolderPlusOutlineIcon,
+		NcAvatar,
+		NcButton,
 		NcNoteCard,
 		NcRichContenteditable,
 		NcTextField,
@@ -236,10 +370,56 @@ export default {
 			this.saveOptions({ [key]: this.state[key] ? '1' : '0' })
 		},
 		delayedValueUpdate(newValue, key) {
+			// delay() shares one timer, so a second edit within the delay cancels the
+			// first callback: queue the value now rather than when the timer fires
+			this.optionsToSave[key] = newValue
 			delay(() => {
-				this.optionsToSave[key] = newValue
-				this.saveOptions(this.optionsToSave)
+				const values = { ...this.optionsToSave }
+				this.optionsToSave = {}
+				this.saveOptions(values)
 			}, 2000)
+		},
+		async onPickGlobalSkillsFolder() {
+			const picker = getFilePickerBuilder(t('assistant', 'Select global skills folder'))
+				.setMultiSelect(false)
+				.allowDirectories(true)
+				.setMimeTypeFilter(['httpd/unix-directory'])
+				.addButton({
+					id: 'choose-global-skills-folder',
+					label: t('assistant', 'Select'),
+					variant: 'primary',
+					callback: (nodes) => {
+						if (!nodes || nodes.length === 0 || !nodes[0].path) {
+							showError(t('assistant', 'No folder selected'))
+							return
+						}
+						this.saveGlobalSkillsFolder(nodes[0].path)
+					},
+				})
+				.build()
+			await picker.pick()
+		},
+		onClearGlobalSkillsFolder() {
+			this.saveGlobalSkillsFolder('')
+		},
+		saveGlobalSkillsFolder(path) {
+			const url = generateUrl('/apps/assistant/admin-config/global-skills')
+			return axios.put(url, { path })
+				.then(() => {
+					this.state.global_skills_path = path
+					this.state.global_skills_admin_uid = path === '' ? '' : (getCurrentUser()?.uid ?? '')
+					showSuccess(t('assistant', 'Global skills folder updated'))
+				})
+				.catch((error) => {
+					console.error('Failed to set global skills folder', error)
+					showError(
+						t('assistant', 'Failed to set global skills folder')
+						+ ': ' + (
+							error.response?.data?.message
+							?? error.response?.request?.responseText
+						),
+					)
+				})
 		},
 		saveOptions(values) {
 			const req = {
@@ -324,6 +504,43 @@ export default {
 		> .line > label {
 			width: 900px !important;
 			font-weight: bold;
+		}
+
+		.chat-personal-instructions-switch,
+		.chat-auto-title-switch {
+			max-width: 900px;
+			margin-top: 12px;
+		}
+	}
+
+	.mcp-user-servers {
+		margin-top: 16px;
+		max-width: 800px;
+	}
+
+	.global-skills {
+		display: flex;
+		flex-direction: column;
+		margin-top: 16px;
+
+		&__row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+			margin-top: 8px;
+		}
+
+		&__current {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			flex-wrap: wrap;
+			margin-top: 8px;
+		}
+
+		&__set-by {
+			color: var(--color-text-maxcontrast);
 		}
 	}
 }

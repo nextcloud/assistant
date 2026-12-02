@@ -9,6 +9,11 @@ namespace OCA\Assistant\Service;
 
 use DateTime;
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\AssignmentMapper;
+use OCA\Assistant\Db\ChattyLLM\Session;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\DB\Exception;
 use OCP\IURLGenerator;
 use OCP\Notification\IManager as INotificationManager;
 use OCP\TaskProcessing\Task;
@@ -18,6 +23,7 @@ class NotificationService {
 	public function __construct(
 		private INotificationManager $notificationManager,
 		private IURLGenerator $url,
+		private AssignmentMapper $assignmentMapper,
 	) {
 	}
 
@@ -34,25 +40,45 @@ class NotificationService {
 		$manager = $this->notificationManager;
 		$notification = $manager->createNotification();
 
+		$chatSessionId = $this->getChatMessageSessionId($task);
+
 		$params = [
 			'appId' => $task->getAppId(),
 			'id' => $task->getId(),
-			'inputs' => $task->getInput(),
-			'target' => $customTarget ?? $this->getDefaultTarget($task->getId()),
+			'target' => $customTarget,
 			'actionLabel' => $actionLabel,
 			'result' => $resultPreview,
 		];
+		if ($chatSessionId === null) {
+			// chat notifications never render the task input and it can be
+			// large enough to overflow the notifications table column
+			$params['inputs'] = $task->getInput();
+		}
 		$params['taskTypeId'] = $task->getTaskTypeId();
+		if ($chatSessionId !== null) {
+			$params['sessionId'] = (string)$chatSessionId;
+		}
 
 		$taskSuccessful = $task->getStatus() === Task::STATUS_SUCCESSFUL;
 
-		$subject = $taskSuccessful
-			? 'success'
-			: 'failure';
+		if ($chatSessionId !== null) {
+			$subject = $taskSuccessful
+				? 'chat_success'
+				: 'chat_failure';
+		} else {
+			$subject = $taskSuccessful
+				? 'success'
+				: 'failure';
+		}
 
-		$objectType = $customTarget === null
-			? 'task'
-			: 'task-with-custom-target';
+		// chat conversations must navigate to the session, not open the task
+		// result modal: the frontend notification action interceptor cancels
+		// WEB actions for notifications with the object type "task"
+		$objectType = $chatSessionId !== null
+			? 'chat'
+			: ($customTarget === null
+				? 'task'
+				: 'task-with-custom-target');
 
 		$notification->setApp(Application::APP_ID)
 			->setUser($task->getUserId())
@@ -65,6 +91,20 @@ class NotificationService {
 
 	private function getDefaultTarget(int $taskId): string {
 		return $this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantTaskResultPage', ['taskId' => $taskId]);
+	}
+
+	/**
+	 * Chat message generation tasks share their appId with title generation tasks,
+	 * only message tasks (including regenerations) use a "chatty-llm:" prefixed customId
+	 */
+	private function getChatMessageSessionId(Task $task): ?int {
+		if ($task->getAppId() !== Application::APP_ID . ':chatty-llm') {
+			return null;
+		}
+		if (preg_match('/^chatty-llm:(\d+)/', $task->getCustomId() ?? '', $matches)) {
+			return (int)$matches[1];
+		}
+		return null;
 	}
 
 	public function sendFileActionNotification(
@@ -132,5 +172,53 @@ class NotificationService {
 			->setSubject($subject, $params);
 
 		$manager->notify($notification);
+	}
+
+	public function sendAssignmentNotification(?string $userId, Task $task, Session $session): void {
+		if ($userId === null) {
+			return;
+		}
+		$taskSuccessful = $task->getStatus() === Task::STATUS_SUCCESSFUL;
+		$pendingActions = $session->getAgencyPendingActions();
+
+		$params = [
+			'sessionId' => (string)$session->getId(),
+			'sessionTitle' => $session->getTitle(),
+		];
+
+		$subject = $taskSuccessful
+			? ($pendingActions === null
+			  ? 'assignment_successful'
+			  : 'assignment_approval_pending')
+			: 'assignment_failure';
+
+		// successful runs only notify if the assignment asks for it,
+		// failed runs and runs waiting for an approval need the user and always notify
+		if ($subject === 'assignment_successful' && !$this->shouldNotifyOnSuccess($userId, $session)) {
+			return;
+		}
+
+		$manager = $this->notificationManager;
+		$notification = $manager->createNotification();
+		$notification->setApp(Application::APP_ID)
+			->setUser($userId)
+			->setDateTime(new DateTime())
+			->setSubject($subject, $params)
+			->setObject('session', (string)$session->getId());
+
+		$manager->notify($notification);
+	}
+
+	private function shouldNotifyOnSuccess(string $userId, Session $session): bool {
+		$assignmentId = $session->getAssignmentId();
+		if ($assignmentId === null) {
+			return false;
+		}
+		try {
+			return (bool)$this->assignmentMapper->find($userId, $assignmentId)->getNotify();
+		} catch (DoesNotExistException|MultipleObjectsReturnedException|Exception) {
+			// the assignment was deleted while it ran
+			return false;
+		}
 	}
 }

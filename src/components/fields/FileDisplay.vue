@@ -64,9 +64,9 @@ export default {
 			// TODO find a way to get a preview for an output file (no mimetype because it's deduced from the name in core)
 			return this.isOutput
 				? generateOcsUrl('apps/assistant/api/v1/task/{taskId}/output-file/{fileId}/preview', {
-					taskId: this.myCurrentTaskId,
-					fileId: this.fileId,
-				})
+						taskId: this.myCurrentTaskId,
+						fileId: this.fileId,
+					})
 				: generateUrl('core/preview?fileId={fileId}&x=100&y=100&mimeFallback=true&a=0', { fileId: this.fileId })
 		},
 		fileName() {
@@ -79,7 +79,11 @@ export default {
 
 	mounted() {
 		console.debug('CURRENT TASK', this.myCurrentTaskId)
-		this.getFileInfo()
+		if (!this.isOutput) {
+			this.getFileInfo()
+		} else if (this.myCurrentTaskId !== null && this.myCurrentTaskId !== undefined) {
+			this.getOutputFileInfo()
+		}
 	},
 
 	methods: {
@@ -88,6 +92,26 @@ export default {
 			axios.get(url)
 				.then((response) => {
 					this.fileInfo = response.data.ocs.data
+				})
+		},
+		/**
+		 * Fetch the output file info through the task-scoped endpoint.
+		 * Retries once so a transient failure does not leave the chip
+		 * unnamed for the component's lifetime.
+		 */
+		getOutputFileInfo(retry = true) {
+			const url = generateOcsUrl('apps/assistant/api/v1/task/{taskId}/output-file/{fileId}/info', {
+				taskId: this.myCurrentTaskId,
+				fileId: this.fileId,
+			})
+			axios.get(url)
+				.then((response) => {
+					this.fileInfo = response.data.ocs.data
+				})
+				.catch(() => {
+					if (retry) {
+						this.getOutputFileInfo(false)
+					}
 				})
 		},
 	},

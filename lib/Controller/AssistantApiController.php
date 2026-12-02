@@ -27,6 +27,7 @@ use OCP\Files\NotPermittedException;
 use OCP\IL10N;
 use OCP\IRequest;
 use OCP\Lock\LockedException;
+use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
@@ -321,7 +322,7 @@ class AssistantApiController extends OCSController {
 	 *
 	 * @param int $ocpTaskId The task ID
 	 * @param int $fileId The file ID
-	 * @return DataResponse<Http::STATUS_OK, array{shareToken: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{fileId: int, path: string, mime: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 *
 	 * 200: The file was saved
 	 * 404: The file was not found
@@ -399,11 +400,16 @@ class AssistantApiController extends OCSController {
 	public function getOutputFile(int $ocpTaskId, int $fileId): DataDownloadResponse|DataResponse {
 		try {
 			$taskOutputFile = $this->assistantService->getTaskOutputFile($this->userId, $ocpTaskId, $fileId);
-			$realMime = mime_content_type($taskOutputFile->fopen('rb'));
+			$head = fread($taskOutputFile->fopen('rb'), 4096);
+			$realMime = (new \finfo(FILEINFO_MIME_TYPE))->buffer($head);
+			$mimeType = $realMime ?: 'application/octet-stream';
+
+			$fileName = $this->assistantService->getTaskOutputFileDownloadName($taskOutputFile, $ocpTaskId, $fileId, $mimeType);
+
 			$response = new DataDownloadResponse(
 				$taskOutputFile->getContent(),
-				$ocpTaskId . '-' . $fileId,
-				$realMime ?: 'application/octet-stream',
+				$fileName,
+				$mimeType,
 			);
 			$response->cacheFor(60 * 60 * 24, false, true);
 			return $response;
@@ -411,6 +417,43 @@ class AssistantApiController extends OCSController {
 			$this->logger->error('getOutputFile error', ['exception' => $e]);
 			return new DataResponse('', Http::STATUS_NOT_FOUND);
 		}
+	}
+
+	/**
+	 * Get task output file info
+	 *
+	 * Get information about a task output file
+	 *
+	 * @param int $ocpTaskId The task ID
+	 * @param int $fileId The task output file ID
+	 * @return DataResponse<Http::STATUS_OK, array{name: string, size: int}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, '', array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>
+	 *
+	 * 200: The file info is returned
+	 * 404: The output file is not found
+	 * 500: The output file info could not be retrieved
+	 */
+	#[NoAdminRequired]
+	#[NoCsrfRequired]
+	public function getOutputFileInfo(int $ocpTaskId, int $fileId): DataResponse {
+		try {
+			$fileInfo = $this->assistantService->getTaskOutputFileInfo($this->userId, $ocpTaskId, $fileId);
+			if ($fileInfo !== null) {
+				return new DataResponse($fileInfo);
+			}
+			return new DataResponse('', Http::STATUS_NOT_FOUND);
+		} catch (Exception $e) {
+			// Unauthorized and not found both map to 404 so the response does
+			// not reveal whether another user's task exists.
+			if (in_array($e->getCode(), [Http::STATUS_UNAUTHORIZED, Http::STATUS_NOT_FOUND], true)) {
+				return new DataResponse('', Http::STATUS_NOT_FOUND);
+			}
+			$this->logger->error('getOutputFileInfo error', ['exception' => $e]);
+		} catch (TaskProcessingNotFoundException $e) {
+			return new DataResponse('', Http::STATUS_NOT_FOUND);
+		} catch (Throwable $e) {
+			$this->logger->error('getOutputFileInfo error', ['exception' => $e]);
+		}
+		return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
 	}
 
 	/**
@@ -429,14 +472,18 @@ class AssistantApiController extends OCSController {
 	public function runFileAction(int $fileId, string $taskTypeId): DataResponse {
 		try {
 			$this->taskProcessingService->runFileAction($this->userId, $fileId, $taskTypeId);
-			$message = $this->l10n->t('Assistant task submitted successfully');
+			$message = $this->l10n->t('Assistant task submitted');
 			if ($taskTypeId === AudioToText::ID) {
-				$message = $this->l10n->t('Transcription task submitted successfully');
+				$message = $this->l10n->t('Transcription task submitted');
+			} elseif (class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')) {
+				if ($taskTypeId === \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID) {
+					$message = $this->l10n->t('Subtitles task submitted');
+				}
 			} elseif ($taskTypeId === TextToTextSummary::ID) {
-				$message = $this->l10n->t('Summarization task submitted successfully');
+				$message = $this->l10n->t('Summarization task submitted');
 			} elseif (class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToSpeech')) {
 				if ($taskTypeId === \OCP\TaskProcessing\TaskTypes\TextToSpeech::ID) {
-					$message = $this->l10n->t('Text-to-speech task submitted successfully');
+					$message = $this->l10n->t('Text-to-speech task submitted');
 				}
 			}
 			return new DataResponse([
@@ -446,5 +493,25 @@ class AssistantApiController extends OCSController {
 		} catch (Exception|Throwable $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
+	}
+
+	/**
+	 * Get the assistant folder's path
+	 *
+	 * Returns the assistant folder's path inside the user's home mount
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array{path: string}, array{}>|DataResponse<Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The path is returned in the form: /<userId>/files/Assistant
+	 */
+	#[NoAdminRequired]
+	#[NoCsrfRequired]
+	public function getAssistantFolderPath(): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse(['error' => 'User should be logged in'], Http::STATUS_UNAUTHORIZED);
+		}
+
+		$folder = $this->assistantService->getAssistantDataFolder($this->userId);
+		return new DataResponse(['path' => $folder->getPath()]);
 	}
 }

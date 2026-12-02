@@ -57,9 +57,9 @@ export default {
 				})
 				*/
 				? generateOcsUrl('apps/assistant/api/v1/task/{taskId}/output-file/{fileId}/download', {
-					taskId: this.taskId,
-					fileId: this.fileId,
-				})
+						taskId: this.taskId,
+						fileId: this.fileId,
+					})
 				: generateOcsUrl('apps/assistant/api/v1/file/{fileId}/display', { fileId: this.fileId })
 		},
 	},
@@ -78,6 +78,7 @@ export default {
 
 <style scoped lang="scss">
 audio {
+	overflow: auto;
 	border-radius: 100px;
 	&.shadowed {
 		border: 2px solid var(--color-primary-element);

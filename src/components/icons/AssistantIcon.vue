@@ -52,6 +52,7 @@ export default {
 			default: 24,
 		},
 	},
+	emits: ['click'],
 }
 </script>
 
@@ -72,6 +73,18 @@ export default {
   animation: pulse 0.6s ease 0.2s forwards;
 }
 
+button:focus-visible .assistant-icon .star1 {
+  animation: pulse 0.6s ease forwards;
+}
+
+button:focus-visible .assistant-icon .star2 {
+  animation: pulse 0.6s ease 0.1s forwards;
+}
+
+button:focus-visible .assistant-icon .star3 {
+  animation: pulse 0.6s ease 0.2s forwards;
+}
+
 /* No animation to avoid vestibular motion triggers. */
 @media (prefers-reduced-motion: reduce) {
   .assistant-icon:hover .star1 {
@@ -86,6 +99,11 @@ export default {
     animation: none;
   }
 
+  button:focus-visible .assistant-icon .star1,
+  button:focus-visible .assistant-icon .star2,
+  button:focus-visible .assistant-icon .star3 {
+    animation: none;
+  }
 }
 
 @keyframes pulse {

@@ -10,6 +10,166 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## 4.2.0 - 2026-11-26
+
+### Added
+- Add a task output file info endpoint and show names of input and output files in the result view and task list @WSHAPER [#721](https://github.com/nextcloud/assistant/pull/721)
+- Add audit logs when admin settings are changed @julien-nc [#727](https://github.com/nextcloud/assistant/pull/727)
+- Show the item count and reversibility of pending agent actions in the confirmation dialog @marcelklehr [#732](https://github.com/nextcloud/assistant/pull/732)
+- Add a custom per-user system prompt setting, which admins can turn off @marcelklehr [#733](https://github.com/nextcloud/assistant/pull/733)
+- Show buttons to open the skills and memory folders in the chat view @marcelklehr [#734](https://github.com/nextcloud/assistant/pull/734)
+- Automatically generate chat session titles @marcelklehr [#740](https://github.com/nextcloud/assistant/pull/740)
+- Show agent action details in a pop-up instead of an expanding card @danafon [#745](https://github.com/nextcloud/assistant/pull/745)
+- Expose the user's agent memory and skills in the user settings in the Assistant tab @danafon [#748](https://github.com/nextcloud/assistant/pull/748)
+- Add assignment-specific prompt instruction admin and user settings and write assignment output in the user-configured language @marcelklehr [#750](https://github.com/nextcloud/assistant/pull/750)
+- Remember the last chat and scheduled tasks session @marcelklehr [#753](https://github.com/nextcloud/assistant/pull/753)
+- Allow custom user-defined MCP servers gated by an admin setting @marcelklehr [#757](https://github.com/nextcloud/assistant/pull/757)
+
+### Changed
+- Update the display names of agent information sources @marcelklehr [#739](https://github.com/nextcloud/assistant/pull/739)
+- Capitalize "Nextcloud" and add translator context @rakekniven [#749](https://github.com/nextcloud/assistant/pull/749)
+
+### Fixed
+- Don't say there are no scheduled tasks when there are some @marcelklehr [#736](https://github.com/nextcloud/assistant/pull/736)
+- Validate assignment recurrence rules on save and explain 400 errors @vyacheslavhulyaev-glitch [#741](https://github.com/nextcloud/assistant/pull/741)
+- Keep the file extension derived from the mimetype in the task output download filename @julien-nc [#747](https://github.com/nextcloud/assistant/pull/747)
+- Scope chat session access and task results to the session owner @funana777 @julien-nc [#754](https://github.com/nextcloud/assistant/pull/754)
+
+## 4.1.0 - 2026-10-26
+
+### Added
+- Display the task's current position in the processing queue (generic form and chat) @julien-nc [#614](https://github.com/nextcloud/assistant/pull/614)
+- Display the impulse radius and updated dialog for pending destructive agent actions @edward-ly @marcelklehr [#661](https://github.com/nextcloud/assistant/pull/661)
+- Allow cancelling the response generation in the chat @WSHAPER [#696](https://github.com/nextcloud/assistant/pull/696)
+- Offer a notification when a chat reply is ready @WSHAPER [#697](https://github.com/nextcloud/assistant/pull/697)
+- Mass deletion of conversations @WSHAPER [#680](https://github.com/nextcloud/assistant/pull/680)
+- Add chevron icons to task type categories in the selector @julien-nc [#687](https://github.com/nextcloud/assistant/pull/687)
+- Allow the assistant data folder name to be configured server-wide and from the settings pages @bakiburakogun [#632](https://github.com/nextcloud/assistant/pull/632)
+
+### Changed
+- Pass the chat user instructions to the Context Agent @vyacheslavhulyaev-glitch [#709](https://github.com/nextcloud/assistant/pull/709)
+- Migrate off OCA.Viewer in favour of @nextcloud/viewer @julien-nc [#670](https://github.com/nextcloud/assistant/pull/670)
+
+### Fixed
+- Guard agency_conversation_token on its own column name in the migration @julien-nc [#716](https://github.com/nextcloud/assistant/pull/716)
+- Handle tasks processed twice in ChattyLLM @julien-nc [#712](https://github.com/nextcloud/assistant/pull/712)
+- Correctly create the node given to the viewer by getting it via WebDAV @julien-nc [#675](https://github.com/nextcloud/assistant/pull/675)
+- Prevent the file upload cancelation from bubbling and closing the assistant @julien-nc [#672](https://github.com/nextcloud/assistant/pull/672)
+- Properly clean up when closing the chat while it is streaming and avoid log spam from ignored push notifications @julien-nc [#673](https://github.com/nextcloud/assistant/pull/673)
+- Avoid edge cases that lead to incorrect progress values in the UI @julien-nc [#685](https://github.com/nextcloud/assistant/pull/685)
+- Use context.fileid instead of context.data.id to prevent a type error in AI image generation @seriAlizations [#684](https://github.com/nextcloud/assistant/pull/684)
+- Improve mimetype detection when serving, saving and generating a preview of a task output file @julien-nc [#660](https://github.com/nextcloud/assistant/pull/660)
+- Correctly order messages when getting the system prompt one, improve the query by applying a role filter @julien-nc [#633](https://github.com/nextcloud/assistant/pull/633)
+- Revert the primeui major version upgrade @kyteinsky [#629](https://github.com/nextcloud/assistant/pull/629)
+- Switch to the flat eslint config, fix all eslint issues and warnings @julien-nc [#626](https://github.com/nextcloud/assistant/pull/626)
+
+## 4.0.0 - 2026-08-04
+
+### Breaking Changes 
+- drops support for NC<35
+
+### Added
+- Assignments @marcelklehr [#522](https://github.com/nextcloud/assistant/pull/522), [#539](https://github.com/nextcloud/assistant/pull/539), [#558](https://github.com/nextcloud/assistant/pull/558), [#561](https://github.com/nextcloud/assistant/pull/561), [#567](https://github.com/nextcloud/assistant/pull/567), [#586](https://github.com/nextcloud/assistant/pull/586), [#587](https://github.com/nextcloud/assistant/pull/587), [#588](https://github.com/nextcloud/assistant/pull/588); @lukasdotcom [#550](https://github.com/nextcloud/assistant/pull/550)
+- Streaming responses @julien-nc [#545](https://github.com/nextcloud/assistant/pull/545)
+- Support for NC35 @janepie [#549](https://github.com/nextcloud/assistant/pull/549)
+- a nice label for mcp_ tools @marcelklehr [#581](https://github.com/nextcloud/assistant/pull/581)
+- Capture and display reasoning content @julien-nc [#595](https://github.com/nextcloud/assistant/pull/595)
+- expose the assistant folder's path in an api @kyteinsky [#582](https://github.com/nextcloud/assistant/pull/582)
+- Audio translation @julien-nc [#601](https://github.com/nextcloud/assistant/pull/601)
+- improve button for text outputs to allow for iteration @lukasdotcom [#596](https://github.com/nextcloud/assistant/pull/596)
+- Subtitles file action @edward-ly [#577](https://github.com/nextcloud/assistant/pull/577)
+- context agent skills endpoints and admin settings @kyteinsky [#594](https://github.com/nextcloud/assistant/pull/594)
+- multimodal chat @lukasdotcom [#602](https://github.com/nextcloud/assistant/pull/602) 
+
+### Fixed
+- Repair malformed utf-8 obtained when parsing PDFs @julien-nc [#569](https://github.com/nextcloud/assistant/pull/569)
+
+### Changed
+- added find_person_in_users to tool list @janepie [#535](https://github.com/nextcloud/assistant/pull/535)
+- Improve empty content message @marcelklehr [#563](https://github.com/nextcloud/assistant/pull/563)
+- Use the current date by default for new messages and new sessions @julien-nc [#568](https://github.com/nextcloud/assistant/pull/568)
+- Give more feedback to user @marcelklehr [#576](https://github.com/nextcloud/assistant/pull/576)
+- Make the text input larger by default @lukasdotcom [#590](https://github.com/nextcloud/assistant/pull/590)
+- Delete chat messages and assignments when user is deleted @lukasdotcom [#604](https://github.com/nextcloud/assistant/pull/604) 
+- show user facing exception for message generation in ChattyLLM @lukasdotcom [#608](https://github.com/nextcloud/assistant/pull/608) 
+- render markdown in TextInput output @n-iv [#540](https://github.com/nextcloud/assistant/pull/540) 
+- use extended markdown for all NcRichText [#613](https://github.com/nextcloud/assistant/pull/613) 
+- some translated strings @rakekniven [#617](https://github.com/nextcloud/assistant/pull/617) 
+- small UI changes @marcoambrosini [#559](https://github.com/nextcloud/assistant/pull/559) 
+- avoid mime_content_type warning on wrapped streams @olddude2 [#592](https://github.com/nextcloud/assistant/pull/592) 
+- updated dependencies
+
+## 3.5.0 2026-07-17
+
+### Added
+- Delete chat messages and assignments when user is deleted @janepie @lukasdotcom [#606](https://github.com/nextcloud/assistant/pull/606)
+
+## 3.4.3 - 2026-05-26
+
+### Fixed
+- use UnknownNotificationException instead of Activity one @janepie [#552](https://github.com/nextcloud/assistant/pull/552)
+
+## 3.4.2 - 2026-05-21
+
+### Fixed
+- correctly set the z-index @julien-nc [#547](https://github.com/nextcloud/assistant/pull/547)
+- use UnknownActivityException instead of InvalidArgumentException in Notifier @janepie [#544](https://github.com/nextcloud/assistant/pull/544)
+- translate UI issues @janepie [#536](https://github.com/nextcloud/assistant/pull/536)
+- title UI issues @janepie [#524](https://github.com/nextcloud/assistant/pull/524)
+- Prevent opening the assistant dialog multiple times @julien-nc [#523](https://github.com/nextcloud/assistant/pull/523)
+
+
+### Changed
+- updated dependencies @janepie [#548](https://github.com/nextcloud/assistant/pull/548)
+- added strings for new mail tools @janepie [#525](https://github.com/nextcloud/assistant/pull/525)
+
+## 3.4.1 - 2026-05-04
+
+### Fixed
+- l10n: Use "teams" instead of the old "circles" @marcelklehr [#514](https://github.com/nextcloud/assistant/pull/514)
+- UI issues @julien-nc [#519](https://github.com/nextcloud/assistant/pull/519)
+- remove the dailog border @julien-nc [#520](https://github.com/nextcloud/assistant/pull/520)
+
+## 3.4.0 - 2026-04-27
+
+### Added
+- Make the modal non modal @julien-nc [#507](https://github.com/nextcloud/assistant/pull/507)
+- Upload files on drop in MediaField and ListOfMediaField @julien-nc [#435](https://github.com/nextcloud/assistant/pull/435)
+- Show provider information in the UI @zainabnaseer1164 [#483](https://github.com/nextcloud/assistant/pull/483)
+
+### Changed
+- Extend the list of translated tool labels and associated icons @marcelklehr [#509](https://github.com/nextcloud/assistant/pull/509)
+- updated dependencies
+- Put provider names in a popover @julien-nc [#501](https://github.com/nextcloud/assistant/pull/501)
+- Less task deletion @julien-nc [#498](https://github.com/nextcloud/assistant/pull/498)
+- lazy loading appconfigs @janepie [#478](https://github.com/nextcloud/assistant/pull/478)
+
+### Fixed
+- trigger assistant icon animation on keyboard focus @bigcat88 @janepie [#462](https://github.com/nextcloud/assistant/pull/462)
+- hide "Generate image" file menu action when no provider available @bigcat88 [#460](https://github.com/nextcloud/assistant/pull/460)
+- normalize millisecond timestamps in chat API @bigcat88 [#463](https://github.com/nextcloud/assistant/pull/463)
+- Fix chat message avatar @julien-nc [#496](https://github.com/nextcloud/assistant/pull/496)
+- Fix modal being too large in narrow screens @julien-nc [#490](https://github.com/nextcloud/assistant/pull/490)
+
+
+## 3.3.0 - 2026-02-19
+
+### Added
+
+### Changed
+
+- Expose task categories in getAvailableTaskTypes @janepie [#450](https://github.com/nextcloud/assistant/pull/450)
+- Make the notecards about missing features less alarming @julien-nc [#436](https://github.com/nextcloud/assistant/pull/436)
+- Update screenshots in user docs and add memories @janepie [#455](https://github.com/nextcloud/assistant/pull/455)
+- Restrict the task type list when invoking the assistant from the picker @julien-nc [#457](https://github.com/nextcloud/assistant/pull/457)
+- Only get the tasks of the current user when checking message/title generation tasks @julien-nc [#467](https://github.com/nextcloud/assistant/pull/467)
+
+### Fixed
+
+- Fix(ChattyLLM): Fix title generation to work with languages other than english @marcelklehr [#451](https://github.com/nextcloud/assistant/pull/451)
+- Make summary service appId for the task specific @janepie [#456](https://github.com/nextcloud/assistant/pull/456)
+- Fix breaking change with file actions in nextcloud/files 4.0.0 @julien-nc [#457](https://github.com/nextcloud/assistant/pull/457)
+
 ## 3.2.0 - 2026-01-28
 
 ### Added 

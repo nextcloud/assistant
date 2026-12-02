@@ -8,6 +8,8 @@
 namespace OCA\Assistant\Settings;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -24,6 +26,8 @@ class Admin implements ISettings {
 		private IAppConfig $appConfig,
 		private IInitialState $initialStateService,
 		private ITaskProcessingManager $taskProcessingManager,
+		private AgentSkillsService $agentSkillsService,
+		private McpServersService $mcpServersService,
 	) {
 	}
 
@@ -39,19 +43,31 @@ class Admin implements ISettings {
 		$speechToTextAvailable = array_key_exists(AudioToText::ID, $availableTaskTypes);
 		$textToImageAvailable = array_key_exists(TextToImage::ID, $availableTaskTypes);
 		$textToStickerAvailable = array_key_exists(TextToStickerTaskType::ID, $availableTaskTypes);
+		$contextAgentAvailable = class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentInteraction')
+			&& array_key_exists(\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID, $availableTaskTypes);
 
-		$assistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1') === '1';
+		$assistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1', lazy: true) === '1';
 
-		$freePromptPickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'free_prompt_picker_enabled', '1') === '1';
-		$textToImagePickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'text_to_image_picker_enabled', '1') === '1';
+		$freePromptPickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'free_prompt_picker_enabled', '1', lazy: true) === '1';
+		$textToImagePickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'text_to_image_picker_enabled', '1', lazy: true) === '1';
 		// if we can't generate images, let's assume the sticker picker is disabled
 		// but when image generation will be available again, we have kept the value set by the admin
-		$textToStickerPickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'text_to_sticker_picker_enabled', '1') === '1';
+		$textToStickerPickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'text_to_sticker_picker_enabled', '1', lazy: true) === '1';
 
-		$speechToTextEnabled = $this->appConfig->getValueString(Application::APP_ID, 'speech_to_text_picker_enabled', '1') === '1';
-		$chattyLLMUserInstructions = $this->appConfig->getValueString(Application::APP_ID, 'chat_user_instructions', Application::CHAT_USER_INSTRUCTIONS) ?: Application::CHAT_USER_INSTRUCTIONS;
-		$chattyLLMUserInstructionsTitle = $this->appConfig->getValueString(Application::APP_ID, 'chat_user_instructions_title', Application::CHAT_USER_INSTRUCTIONS_TITLE) ?: Application::CHAT_USER_INSTRUCTIONS_TITLE;
-		$chattyLLMLastNMessages = (int)$this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10');
+		$speechToTextEnabled = $this->appConfig->getValueString(Application::APP_ID, 'speech_to_text_picker_enabled', '1', lazy: true) === '1';
+		$chattyLLMUserInstructions = $this->appConfig->getValueString(Application::APP_ID, 'chat_user_instructions', Application::CHAT_USER_INSTRUCTIONS, lazy: true) ?: Application::CHAT_USER_INSTRUCTIONS;
+		$commonUserInstructions = $this->appConfig->getValueString(Application::APP_ID, 'common_user_instructions', '', lazy: true);
+		$assignmentUserInstructions = $this->appConfig->getValueString(Application::APP_ID, 'assignment_user_instructions', Application::ASSIGNMENT_USER_INSTRUCTIONS, lazy: true) ?: Application::ASSIGNMENT_USER_INSTRUCTIONS;
+		$chattyLLMUserInstructionsTitle = $this->appConfig->getValueString(Application::APP_ID, 'chat_user_instructions_title', Application::CHAT_USER_INSTRUCTIONS_TITLE, lazy: true) ?: Application::CHAT_USER_INSTRUCTIONS_TITLE;
+		$chatAutoTitleEnabled = $this->appConfig->getValueString(Application::APP_ID, 'chat_auto_title_enabled', '1', lazy: true) === '1';
+		$chatPersonalInstructionsEnabled = $this->appConfig->getValueString(Application::APP_ID, 'chat_personal_instructions_enabled', '0', lazy: true) === '1';
+		$chattyLLMLastNMessages = (int)$this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10', lazy: true);
+		$defaultDataFolder = $this->appConfig->getValueString(Application::APP_ID, 'default_data_folder', Application::ASSISTANT_DATA_FOLDER_NAME, lazy: true);
+		if ($defaultDataFolder === '') {
+			$defaultDataFolder = Application::ASSISTANT_DATA_FOLDER_NAME;
+		}
+
+		$globalSkillsConfig = $this->agentSkillsService->getGlobalSkillsConfig();
 
 		$adminConfig = [
 			'task_processing_available' => $taskProcessingAvailable,
@@ -64,9 +80,18 @@ class Admin implements ISettings {
 			'free_prompt_picker_enabled' => $freePromptPickerEnabled,
 			'speech_to_text_picker_available' => $speechToTextAvailable,
 			'speech_to_text_picker_enabled' => $speechToTextEnabled,
+			'common_user_instructions' => $commonUserInstructions,
 			'chat_user_instructions' => $chattyLLMUserInstructions,
+			'assignment_user_instructions' => $assignmentUserInstructions,
 			'chat_user_instructions_title' => $chattyLLMUserInstructionsTitle,
+			'chat_auto_title_enabled' => $chatAutoTitleEnabled,
+			'chat_personal_instructions_enabled' => $chatPersonalInstructionsEnabled,
 			'chat_last_n_messages' => $chattyLLMLastNMessages,
+			'default_data_folder' => $defaultDataFolder,
+			'context_agent_available' => $contextAgentAvailable,
+			'global_skills_admin_uid' => $globalSkillsConfig['admin_uid'],
+			'global_skills_path' => $globalSkillsConfig['path'],
+			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
 		];
 		$this->initialStateService->provideInitialState('admin-config', $adminConfig);
 

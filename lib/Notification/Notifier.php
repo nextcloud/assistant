@@ -7,15 +7,14 @@
 
 namespace OCA\Assistant\Notification;
 
-use InvalidArgumentException;
 use OCA\Assistant\AppInfo\Application;
 use OCP\App\IAppManager;
 use OCP\IURLGenerator;
 use OCP\L10N\IFactory;
 use OCP\Notification\IAction;
 use OCP\Notification\INotification;
-
 use OCP\Notification\INotifier;
+use OCP\Notification\UnknownNotificationException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToImage;
@@ -57,13 +56,13 @@ class Notifier implements INotifier {
 	 * @param INotification $notification
 	 * @param string $languageCode The code of the language that should be used to prepare the notification
 	 * @return INotification
-	 * @throws InvalidArgumentException When the notification was not prepared by a notifier
+	 * @throws UnknownNotificationException When the notification was not prepared by a notifier
 	 * @since 9.0.0
 	 */
 	public function prepare(INotification $notification, string $languageCode): INotification {
 		if ($notification->getApp() !== Application::APP_ID) {
 			// Not my app => throw
-			throw new InvalidArgumentException();
+			throw new UnknownNotificationException();
 		}
 
 		$l = $this->factory->get(Application::APP_ID, $languageCode);
@@ -72,13 +71,14 @@ class Notifier implements INotifier {
 
 		if (in_array($notification->getSubject(), ['success', 'failure'], true)) {
 			// ignore old notifications (before meta tasks were introduced)
-			if (!isset($params['target'], $params['inputs'])) {
-				throw new InvalidArgumentException();
+			// the target is optional: the link is generated at render time
+			if (!isset($params['inputs'])) {
+				throw new UnknownNotificationException();
 			}
 			$schedulingAppId = $params['appId'];
 			$schedulingAppInfo = $this->appManager->getAppInfo($schedulingAppId);
 			if ($schedulingAppInfo === null) {
-				throw new InvalidArgumentException();
+				throw new UnknownNotificationException();
 			}
 			$schedulingAppName = $schedulingAppInfo['name'];
 
@@ -94,6 +94,9 @@ class Notifier implements INotifier {
 					$taskTypeName = $l->t('AI image generation');
 				} elseif ($params['taskTypeId'] === AudioToText::ID) {
 					$taskTypeName = $l->t('AI audio transcription');
+				} elseif (class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')
+					&& $params['taskTypeId'] === \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID) {
+					$taskTypeName = $l->t('AI subtitles generation');
 				} elseif ($params['taskTypeId'] === 'copywriter') {
 					// TODO adjust that when we have copywriter back on its feet
 					// Catch the custom copywriter task type built on top of the FreePrompt task type.
@@ -117,7 +120,6 @@ class Notifier implements INotifier {
 			}
 		}
 
-
 		switch ($notification->getSubject()) {
 			case 'success':
 				$subject = $taskTypeName === null
@@ -135,7 +137,7 @@ class Notifier implements INotifier {
 					$content .= $l->t('Result: %1$s', [$params['result']]);
 				}
 
-				$link = $params['target'];
+				$link = $params['target'] ?? $this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantTaskResultPage', ['taskId' => $params['id']]);
 				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
 
 				$notification
@@ -154,7 +156,6 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
-
 			case 'failure':
 				$subject = $taskTypeName === null
 					? $l->t('Task for "%1$s" has failed', [$schedulingAppName])
@@ -164,7 +165,6 @@ class Notifier implements INotifier {
 				if ($taskInput) {
 					$content .= $l->t('Input: %1$s', [$taskInput]);
 				}
-
 
 				$link = $params['target'] ?? $this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantTaskResultPage', ['taskId' => $params['id']]);
 				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath('core', 'actions/error.svg'));
@@ -185,7 +185,6 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
-
 			case 'file_action_success':
 				$subject = $l->t('File action has finished');
 
@@ -200,6 +199,9 @@ class Notifier implements INotifier {
 						break;
 					case AudioToText::ID:
 						$message = $l->t('{sourceFile} has been transcribed in {targetFile}');
+						break;
+					case class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles') ? \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID : 'nope':
+						$message = $l->t('{sourceFile} has been subtitled in {targetFile}');
 						break;
 					case class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToSpeech') ? \OCP\TaskProcessing\TaskTypes\TextToSpeech::ID : 'nope':
 						$message = $l->t('{sourceFile} has been converted to audio in {targetFile}');
@@ -239,7 +241,6 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
-
 			case 'file_action_failure':
 				$subject = $l->t('File action has failed');
 
@@ -251,6 +252,9 @@ class Notifier implements INotifier {
 						break;
 					case AudioToText::ID:
 						$message = $l->t('Transcription of {sourceFile} has failed');
+						break;
+					case class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles') ? \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID : 'nope':
+						$message = $l->t('Subtitling of {sourceFile} has failed');
 						break;
 					case class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToSpeech') ? \OCP\TaskProcessing\TaskTypes\TextToSpeech::ID : 'nope':
 						$message = $l->t('The text-to-speech process for {sourceFile} has failed');
@@ -273,7 +277,6 @@ class Notifier implements INotifier {
 					->setIcon($iconUrl);
 
 				return $notification;
-
 			case 'new_image_file_success':
 				$subject = $l->t('New image file has been generated');
 
@@ -315,7 +318,6 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
-
 			case 'new_image_file_failure':
 				$subject = $l->t('Image file generation has failed');
 
@@ -337,10 +339,125 @@ class Notifier implements INotifier {
 					->setIcon($iconUrl);
 
 				return $notification;
+			case 'assignment_approval_pending':
+				$subject = $l->t('Scheduled task is pending review');
 
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
+
+				$message = $l->t('"%s" awaits your review before continuing.', [$params['sessionTitle']]);
+
+				$notification
+					->setParsedSubject($subject)
+					->setParsedMessage($message)
+					// TODO: link directly to assignment
+					->setLink($this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId'], 'isAssignment' => 'true']))
+					->setIcon($iconUrl);
+
+				$actionLabel = $l->t('View scheduled task');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
+			case 'assignment_successful':
+				$subject = $l->t('Scheduled task succeeded');
+
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
+
+				$message = $l->t('"%s" was run successfully.', [$params['sessionTitle']]);
+
+				$notification
+					->setParsedSubject($subject)
+					->setParsedMessage($message)
+					// TODO: link directly to assignment
+					->setLink($this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId'], 'isAssignment' => 'true']))
+					->setIcon($iconUrl);
+
+				$actionLabel = $l->t('View result');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
+			case 'assignment_failure':
+				$subject = $l->t('Scheduled task failed');
+
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
+
+				$message = $l->t('"%s" failed to run.', [$params['sessionTitle']]);
+
+				$notification
+					->setParsedSubject($subject)
+					->setParsedMessage($message)
+					// TODO: link directly to assignment
+					->setLink($this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId'], 'isAssignment' => 'true']))
+					->setIcon($iconUrl);
+
+				$actionLabel = $l->t('View result');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
+			case 'chat_success':
+				$subject = $l->t('Your assistant reply is ready');
+
+				$link = $params['target']
+					?? $this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId']]);
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
+
+				$notification
+					->setParsedSubject($subject)
+					->setLink($link)
+					->setIcon($iconUrl);
+
+				$actionLabel = $params['actionLabel'] ?? $l->t('View reply');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
+			case 'chat_failure':
+				$subject = $l->t('Your assistant reply could not be generated');
+
+				$link = $params['target']
+					?? $this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId']]);
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath('core', 'actions/error.svg'));
+
+				$notification
+					->setParsedSubject($subject)
+					->setLink($link)
+					->setIcon($iconUrl);
+
+				$actionLabel = $params['actionLabel'] ?? $l->t('View chat');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
 			default:
 				// Unknown subject => Unknown notification => throw
-				throw new InvalidArgumentException();
+				throw new UnknownNotificationException();
 		}
 	}
 }

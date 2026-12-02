@@ -11,13 +11,15 @@
 		}
 	],
 	"require": {
-		"php": "^8.2",
+		"php": "^8.3",
 		"erusev/parsedown": "^1.7",
 		"henck/rtf-to-html": "^1.2",
 		"html2text/html2text": "^4.3",
 		"phpoffice/phpword": "^1.2",
 		"ralouphie/mimey": "^1.0",
-		"smalot/pdfparser": "^2.11"
+		"rlanvin/php-rrule": "^3.0",
+		"smalot/pdfparser": "^2.11",
+		"symfony/yaml": "^7.4"
 	},
 	"scripts": {
 		"lint": "find . -name \\*.php -not -path './vendor/*' -print0 | xargs -0 -n1 php -l",
@@ -34,13 +36,13 @@
 		"nextcloud/ocp": "dev-master",
 		"nextcloud/openapi-extractor": "^1.0.0",
 		"phpunit/phpunit": "^9.5",
-		"psalm/phar": "6.15"
+		"psalm/phar": "6.16.1"
 	},
 	"config": {
 		"sort-packages": true,
 		"optimize-autoloader": true,
 		"platform": {
-			"php": "8.2"
+			"php": "8.3"
 		},
 		"autoloader-suffix": "Assistant"
 	}

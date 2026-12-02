@@ -27,17 +27,22 @@ class MessageMapper extends QBMapper {
 	/**
 	 * @param integer $sessionId
 	 * @param integer $n
+	 * @param string|null $role
 	 * @return Message
 	 * @throws \OCP\DB\Exception
 	 * @throws \RuntimeException
 	 * @throws \OCP\AppFramework\Db\DoesNotExistException
 	 * @throws \OCP\AppFramework\Db\MultipleObjectsReturnedException
 	 */
-	public function getFirstNMessages(int $sessionId, int $n = 1): Message {
+	public function getFirstNMessages(int $sessionId, int $n = 1, ?string $role = null): Message {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Message::$columns)
 			->from($this->getTableName())
-			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)));
+		if ($role !== null) {
+			$qb->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter($role, IQueryBuilder::PARAM_STR)));
+		}
+		$qb->orderBy('timestamp', 'ASC')
 			->setMaxResults($n);
 
 		return $this->findEntity($qb);
@@ -56,7 +61,7 @@ class MessageMapper extends QBMapper {
 		$qb->select(Message::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter('human', IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter(Message::ROLE_HUMAN, IQueryBuilder::PARAM_STR)))
 			->orderBy('timestamp', 'DESC')
 			->setMaxResults(1);
 
@@ -68,7 +73,7 @@ class MessageMapper extends QBMapper {
 		$qb->select(Message::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter('human', IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter(Message::ROLE_HUMAN, IQueryBuilder::PARAM_STR)))
 			->andWhere($qb->expr()->nonEmptyString('content'))
 			->orderBy('timestamp', 'DESC')
 			->setMaxResults(1);
@@ -80,16 +85,21 @@ class MessageMapper extends QBMapper {
 	 * @param int $sessionId
 	 * @param int $cursor
 	 * @param int $limit
-	 * @return array<Message>
+	 * @param string $filterByRole Only include messages with this role (empty to include all)
+	 * @return list<Message>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getMessages(int $sessionId, int $cursor, int $limit): array {
+	public function getMessages(int $sessionId, int $cursor, int $limit, string $filterByRole = ''): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Message::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
 			->orderBy('id', 'DESC')
 			->setFirstResult($cursor);
+
+		if ($filterByRole !== '') {
+			$qb->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter($filterByRole, IQueryBuilder::PARAM_STR)));
+		}
 
 		if ($limit > 0) {
 			$qb->setMaxResults($limit);
@@ -100,21 +110,28 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Whether the session has human messages that were created before the given message
+	 *
 	 * @param int $sessionId
-	 * @param int $maxTimestamp
-	 * @return array
+	 * @param int $messageId
+	 * @return bool
 	 * @throws Exception
 	 */
-	public function getMessagesBefore(int $sessionId, int $maxTimestamp): array {
+	public function hasHumanMessagesBefore(int $sessionId, int $messageId): bool {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select(Message::$columns)
+		$qb->select('id')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->lt('timestamp', $qb->createPositionalParameter($maxTimestamp, IQueryBuilder::PARAM_INT)))
-			->orderBy('id', 'DESC');
+			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter(Message::ROLE_HUMAN, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->lt('id', $qb->createPositionalParameter($messageId, IQueryBuilder::PARAM_INT)))
+			->setMaxResults(1);
 
-		$messages = $this->findEntities($qb);
-		return array_reverse($messages);
+		$result = $qb->executeQuery();
+		try {
+			return $result->fetchOne() !== false;
+		} finally {
+			$result->closeCursor();
+		}
 	}
 
 	/**
@@ -140,7 +157,6 @@ class MessageMapper extends QBMapper {
 	 * @param int $ocpTaskId
 	 * @return Message
 	 * @throws DoesNotExistException
-	 * @throws MultipleObjectsReturnedException
 	 * @throws \OCP\DB\Exception
 	 */
 	public function getMessageByTaskId(int $sessionId, int $ocpTaskId): Message {
@@ -148,9 +164,17 @@ class MessageMapper extends QBMapper {
 		$qb->select(Message::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('ocp_task_id', $qb->createPositionalParameter($ocpTaskId, IQueryBuilder::PARAM_INT)));
+			->andWhere($qb->expr()->eq('ocp_task_id', $qb->createPositionalParameter($ocpTaskId, IQueryBuilder::PARAM_INT)))
+			// concurrent task processing executors may run the same task twice,
+			// which results in duplicate rows with the same ocp_task_id
+			->orderBy('id', 'ASC')
+			->setMaxResults(1);
 
-		return $this->findEntity($qb);
+		$entities = $this->findEntities($qb);
+		if ($entities === []) {
+			throw new DoesNotExistException('Assistant chat message with session_id ' . $sessionId . ' and ocp_task_id ' . $ocpTaskId . ' does not exist');
+		}
+		return $entities[0];
 	}
 
 	/**
@@ -165,6 +189,23 @@ class MessageMapper extends QBMapper {
 			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)));
 
 		$qb->executeStatement();
+	}
+
+	/**
+	 * @param list<int> $sessionIds
+	 * @throws \OCP\DB\Exception
+	 * @throws \RuntimeException
+	 * @return void
+	 */
+	public function deleteMessagesBySessions(array $sessionIds): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->in('session_id', $qb->createParameter('ids')));
+
+		foreach (array_chunk($sessionIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$qb->executeStatement();
+		}
 	}
 
 	/**

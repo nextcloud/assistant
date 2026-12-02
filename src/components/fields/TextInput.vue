@@ -9,7 +9,18 @@
 			<br v-if="limitLabel">
 			{{ limitLabel ?? '' }}
 		</label>
+		<NcRichText
+			v-if="isOutput && hasValue && !isEditing"
+			ref="richText"
+			class="rendered-output output-wrapper"
+			:class="{ streaming: isOutput && streaming() }"
+			:title="t('assistant', 'Double-click to edit')"
+			:text="value ?? ''"
+			:use-extended-markdown="true"
+			:autolink="true"
+			@dblclick="enterEditMode" />
 		<NcRichContenteditable
+			v-else
 			:id="id"
 			ref="input"
 			:model-value="value ?? ''"
@@ -17,22 +28,42 @@
 			:multiline="isMobile"
 			:maxlength="maxLength"
 			class="editable-input"
-			:class="{ shadowed: isOutput }"
+			:class="{ shadowed: isOutput, streaming: isOutput && streaming() }"
 			:placeholder="placeholder"
 			:title="title"
 			@submit="hasValue && $emit('submit', $event)"
-			@update:model-value="$emit('update:value', $event)" />
-		<NcButton v-if="isOutput && hasValue"
-			class="copy-button"
-			variant="secondary"
-			:title="t('assistant', 'Copy output')"
-			@click="onCopy">
-			<template #icon>
-				<ClipboardCheckOutlineIcon v-if="copied" />
-				<ContentCopyIcon v-else />
-			</template>
-			{{ t('assistant', 'Copy') }}
-		</NcButton>
+			@update:model-value="$emit('update:value', $event)"
+			@blur="onEditableBlur" />
+		<div v-if="isOutput && hasValue"
+			class="output-buttons">
+			<NcButton v-if="!streaming() && canImproveOutput"
+				class="improve-button"
+				variant="secondary"
+				:title="t('assistant', 'Improve with new instructions')"
+				@click="$emit('improve', formattedValue)">
+				<template #icon>
+					<WrenchOutlineIcon size="20" />
+				</template>
+				{{ t('assistant', 'Improve this text') }}
+			</NcButton>
+			<NcButton
+				class="copy-button"
+				variant="secondary"
+				:title="t('assistant', 'Copy output')"
+				@click="onCopy">
+				<template #icon>
+					<NcLoadingIcon v-if="streaming()" size="20" />
+					<ClipboardCheckOutlineIcon v-else-if="copied" size="20" />
+					<ContentCopyIcon v-else size="20" />
+				</template>
+				<span v-if="streaming()">
+					{{ t('assistant', 'Getting results…') }}
+				</span>
+				<span v-else>
+					{{ t('assistant', 'Copy') }}
+				</span>
+			</NcButton>
+		</div>
 		<NcButton v-if="!isOutput && !hasValue && showChooseButton"
 			class="choose-file-button"
 			variant="secondary"
@@ -40,7 +71,7 @@
 			<template #icon>
 				<FileDocumentOutlineIcon />
 			</template>
-			{{ t('assistant','Choose file') }}
+			{{ t('assistant', 'Choose file') }}
 		</NcButton>
 	</div>
 </template>
@@ -48,10 +79,13 @@
 <script>
 import FileDocumentOutlineIcon from 'vue-material-design-icons/FileDocumentOutline.vue'
 import ClipboardCheckOutlineIcon from 'vue-material-design-icons/ClipboardCheckOutline.vue'
+import WrenchOutlineIcon from 'vue-material-design-icons/WrenchOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
+import { NcLoadingIcon } from '@nextcloud/vue'
+import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import isMobile from '../../mixins/isMobile.js'
 
@@ -77,15 +111,20 @@ export default {
 
 	components: {
 		NcRichContenteditable,
+		NcRichText,
 		NcButton,
+		NcLoadingIcon,
 		FileDocumentOutlineIcon,
 		ClipboardCheckOutlineIcon,
 		ContentCopyIcon,
+		WrenchOutlineIcon,
 	},
 
 	mixins: [
 		isMobile,
 	],
+
+	inject: ['streaming'],
 
 	props: {
 		id: {
@@ -116,16 +155,22 @@ export default {
 			type: Boolean,
 			default: true,
 		},
+		canImproveOutput: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: [
 		'submit',
 		'update:value',
+		'improve',
 	],
 
 	data() {
 		return {
 			copied: false,
+			isEditing: false,
 			maxLength: MAX_TEXT_INPUT_LENGTH,
 		}
 	},
@@ -149,6 +194,21 @@ export default {
 	},
 
 	watch: {
+		value(newValue) {
+			if (!this.streaming()) {
+				return
+			}
+			this.$nextTick(() => {
+				const scrollableArea = this.$refs.input?.$el?.querySelector('#' + this.id)
+				if (scrollableArea) {
+					scrollableArea.scrollTo(0, scrollableArea.scrollHeight)
+				}
+				const richText = this.$refs.richText?.$el
+				if (richText) {
+					richText.scrollTo(0, richText.scrollHeight)
+				}
+			})
+		},
 	},
 
 	mounted() {
@@ -194,6 +254,39 @@ export default {
 				showError(t('assistant', 'Result could not be copied to clipboard'))
 			}
 		},
+		enterEditMode() {
+			if (!this.isOutput) {
+				return
+			}
+			this.isEditing = true
+			this.$nextTick(() => {
+				const ref = this.$refs.input
+				if (!ref) {
+					return
+				}
+				if (typeof ref.focus === 'function') {
+					ref.focus()
+					return
+				}
+				const el = ref.$el
+				if (!el) {
+					return
+				}
+				if (typeof el.focus === 'function') {
+					el.focus()
+					return
+				}
+				const editable = el.querySelector?.('[contenteditable]')
+				if (editable && typeof editable.focus === 'function') {
+					editable.focus()
+				}
+			})
+		},
+		onEditableBlur() {
+			if (this.isOutput && this.isEditing) {
+				this.isEditing = false
+			}
+		},
 	},
 }
 </script>
@@ -209,31 +302,80 @@ body[dir="rtl"] .choose-file-button {
 	right: unset;
 }
 
+body[dir="rtl"] .output-buttons {
+	left: 4px;
+	right: unset;
+}
+
 .text-input {
 	position: relative;
 
-	.copy-button,
+	.output-buttons,
 	.choose-file-button {
 		position: absolute !important;
+	}
+
+	.output-buttons {
+		bottom: 4px;
+		right: 4px;
+		display: flex;
+		gap: 4px;
 	}
 
 	.choose-file-button {
 		bottom: 2px;
 	}
 
-	.copy-button {
-		bottom: 4px;
-		right: 4px;
+	.output-wrapper {
+		display: block !important;
+		box-sizing: border-box !important;
+		border: 2px solid var(--color-primary-element) !important;
+		border-radius: var(--border-radius-large) !important;
+		padding: 8px !important;
+		padding-bottom: 42px !important;
+		min-height: calc(var(--default-clickable-area) * 3 + 4px);
+		max-height: 35vh !important;
+		overflow-y: auto !important;
+		.rendered-output, .rendered-output * {
+			cursor: text;
+		}
 	}
 
 	.rich-contenteditable__input {
-		min-height: calc(var(--default-clickable-area) + 4px);
+		min-height: calc(var(--default-clickable-area) * 3 + 4px);
 		padding-top: 5px !important;
 		padding-bottom: 4px !important;
 	}
 	.shadowed .rich-contenteditable__input {
-		border: 2px solid var(--color-primary-element) !important;
+		border: 2px solid var(--color-primary-element);
 		padding-bottom: 38px !important;
+		max-height: 35vh !important;
+	}
+	.shadowed.streaming .rich-contenteditable__input {
+		animation: pulse 2s infinite;
+	}
+	.output-wrapper.streaming {
+		animation: pulse 2s infinite;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.shadowed.streaming .rich-contenteditable__input {
+			animation: none;
+		}
+		.output-wrapper.streaming {
+			animation: none;
+		}
+	}
+}
+
+@keyframes pulse {
+	0% {
+		box-shadow: 0 0 0 0px rgba(128, 128, 128, 0.7);
+	}
+	70% {
+		box-shadow: 0 0 0 14px rgba(128, 128, 128, 0);
+	}
+	100% {
+		box-shadow: 0 0 0 0px rgba(128, 128, 128, 0);
 	}
 }
 </style>
