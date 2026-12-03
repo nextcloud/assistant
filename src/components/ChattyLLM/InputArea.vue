@@ -312,6 +312,20 @@ export default {
 				this.$refs.richContenteditable.focus()
 			})
 		},
+		/**
+		 * Focus the input with the cursor after its content
+		 */
+		focusAtEnd() {
+			this.$nextTick(() => {
+				this.$refs.richContenteditable.focus()
+				const editable = this.$refs.richContenteditable.$el.querySelector('[contenteditable]')
+				const selection = window.getSelection()
+				if (editable && selection) {
+					selection.selectAllChildren(editable)
+					selection.collapseToEnd()
+				}
+			})
+		},
 		onNewRecording(blob) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/input-file')
 			const formData = new FormData()

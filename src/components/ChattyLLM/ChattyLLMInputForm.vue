@@ -243,6 +243,8 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:show-chat-about="isAssignment"
+						@chat-about="onChatAboutRun"
 						@regenerate="runRegenerationTask"
 						@delete="deleteMessage" />
 					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
@@ -348,7 +350,7 @@ import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
-import { SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
+import { MAX_TEXT_INPUT_LENGTH, SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
 import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
@@ -368,6 +370,9 @@ import { requestBrowserNotificationPermission } from '../../utils.js'
 
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
 // user config keys storing the last opened session, per mode
+// characters kept free in the input for the question when quoting a scheduled task run
+const CHAT_ABOUT_RUN_QUESTION_LENGTH = 2000
+
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const Roles = {
 	HUMAN: 'human',
@@ -437,6 +442,8 @@ export default {
 			deletionMode: false,
 			selectedSessionIds: [],
 			chatContent: '',
+			// input draft to open the chat with once it replaces the scheduled tasks view
+			pendingChatDraft: null,
 			sessions: null,
 			assignmentDetails: null,
 			pollCheckSessionTimeout: null,
@@ -651,7 +658,17 @@ export default {
 		async isAssignment() {
 			this.active = null
 			clearTimeout(this.pollCheckSessionTimeout)
-			await this.fetchSessionsAndRestoreLast()
+			const draft = this.isAssignment ? null : this.pendingChatDraft
+			this.pendingChatDraft = null
+			if (draft === null) {
+				await this.fetchSessionsAndRestoreLast()
+				return
+			}
+			// let the active watcher clear the input before filling it
+			await this.$nextTick()
+			this.chatContent = draft
+			this.$refs.inputComponent?.focusAtEnd()
+			await this.fetchSessions()
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -2024,6 +2041,31 @@ export default {
 		},
 
 		openChatToCreateAssignment() {
+			this.$emit('open-chat')
+		},
+
+		/**
+		 * Open an empty chat with the run's output quoted in the input
+		 *
+		 * @param {object} message The assistant message of the scheduled task run
+		 */
+		onChatAboutRun(message) {
+			const title = this.active?.title?.trim()
+			const intro = title
+				? t('assistant', 'Output of the scheduled task "{title}":', { title }, undefined, { escape: false, sanitize: false })
+				: t('assistant', 'Output of a scheduled task:')
+			let output = message.content.trim()
+			let note = ''
+			const shortenedNote = t('assistant', 'The output was shortened to fit into one message.')
+			// keep room in the input for the user's question
+			const maxOutputLength = MAX_TEXT_INPUT_LENGTH - CHAT_ABOUT_RUN_QUESTION_LENGTH - (intro + '\n\n\n\n' + shortenedNote + '\n\n***\n\n').length
+			if (output.length > maxOutputLength) {
+				// drop a lone high surrogate so the cut does not split a character
+				output = output.slice(0, maxOutputLength).replace(/[\uD800-\uDBFF]$/, '')
+				note = '\n\n' + shortenedNote
+			}
+			// a thematic break instead of a markdown quote: the chat input turns ">" into "&gt;"
+			this.pendingChatDraft = intro + '\n\n' + output + note + '\n\n***\n\n'
 			this.$emit('open-chat')
 		},
 	},

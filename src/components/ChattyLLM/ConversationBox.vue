@@ -24,11 +24,13 @@
 				:key="'message' + idx"
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
+				:show-chat-about="showChatAbout && message.role === 'assistant' && !!message.content?.trim()"
 				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1)"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
 				:information-source-names="informationSourceNames"
+				@chat-about="$emit('chat-about', message)"
 				@regenerate="regenerate(message.id)"
 				@delete="deleteMessage(message.id)" />
 			<ChatMessage v-if="streamingMessage"
@@ -96,9 +98,13 @@ export default {
 			type: Object,
 			default: null,
 		},
+		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['chat-about', 'delete', 'regenerate'],
 
 	data: () => {
 		return {
