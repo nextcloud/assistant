@@ -383,9 +383,14 @@ export default {
 					showError(t('assistant', 'No file selected'))
 					return
 				}
-				const fileIds = nodes.map(node => node.fileid)
-				this.attachedFileIds = Array.from(new Set([...this.attachedFileIds, ...fileIds]))
+				this.attachFiles(nodes.map(node => node.fileid))
 			}
+		},
+		/**
+		 * @param {number[]} fileIds IDs of the user's files to attach to the message
+		 */
+		attachFiles(fileIds) {
+			this.attachedFileIds = Array.from(new Set([...this.attachedFileIds, ...fileIds]))
 		},
 		onDeleteAttachedFile(fileId) {
 			this.attachedFileIds = this.attachedFileIds.filter(id => id !== fileId)

@@ -24,7 +24,7 @@
 				:key="'message' + idx"
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
-				:show-chat-about="showChatAbout && message.role === 'assistant' && !!message.content?.trim()"
+				:show-chat-about="showChatAbout && canChatAbout(message)"
 				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1)"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
@@ -57,6 +57,8 @@ import ChatMessage from './ChatMessage.vue'
 import NoSession from './NoSession.vue'
 
 import { loadState } from '@nextcloud/initial-state'
+
+import { SHAPE_TYPE_NAMES } from '../../constants.js'
 
 export default {
 	name: 'ConversationBox',
@@ -111,6 +113,7 @@ export default {
 			regenerateFromId: null,
 			deleteMessageId: null,
 			informationSourceNames: loadState('assistant', 'contextAgentToolSources', {}),
+			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
 		}
 	},
 
@@ -128,6 +131,15 @@ export default {
 	},
 
 	methods: {
+		/**
+		 * @param {object} message A chat message
+		 * @return {boolean} Whether the message has text or files a new chat can start from
+		 */
+		canChatAbout(message) {
+			return message.role === 'assistant'
+				&& (!!message.content?.trim()
+					|| (this.multimodalChatAvailable && (message.attachments ?? []).some(a => a.type === SHAPE_TYPE_NAMES.File)))
+		},
 		deleteMessage(messageId) {
 			console.debug('Convo box deleteMessage id:', messageId)
 			this.deleteMessageId = messageId

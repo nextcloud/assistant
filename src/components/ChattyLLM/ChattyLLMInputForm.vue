@@ -350,7 +350,7 @@ import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
-import { MAX_TEXT_INPUT_LENGTH, SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
+import { MAX_ATTACHED_FILES, MAX_TEXT_INPUT_LENGTH, SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
 import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
@@ -442,8 +442,10 @@ export default {
 			deletionMode: false,
 			selectedSessionIds: [],
 			chatContent: '',
-			// input draft to open the chat with once it replaces the scheduled tasks view
+			// { content, fileIds } to open the chat with once it replaces the scheduled tasks view
 			pendingChatDraft: null,
+			savingRunFiles: false,
+			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
 			sessions: null,
 			assignmentDetails: null,
 			pollCheckSessionTimeout: null,
@@ -666,7 +668,8 @@ export default {
 			}
 			// let the active watcher clear the input before filling it
 			await this.$nextTick()
-			this.chatContent = draft
+			this.chatContent = draft.content
+			this.$refs.inputComponent?.attachFiles(draft.fileIds)
 			this.$refs.inputComponent?.focusAtEnd()
 			await this.fetchSessions()
 		},
@@ -2045,16 +2048,49 @@ export default {
 		},
 
 		/**
-		 * Open an empty chat with the run's output quoted in the input
+		 * Open an empty chat with the run's output in the input and its files attached
 		 *
 		 * @param {object} message The assistant message of the scheduled task run
 		 */
-		onChatAboutRun(message) {
+		async onChatAboutRun(message) {
+			if (this.savingRunFiles) {
+				return
+			}
+			let fileIds = []
+			const files = this.multimodalChatAvailable
+				? (message.attachments ?? []).filter(a => a.type === SHAPE_TYPE_NAMES.File).slice(0, MAX_ATTACHED_FILES)
+				: []
+			if (files.length > 0) {
+				// task output files are not the user's own, attach copies saved to the user's files
+				this.savingRunFiles = true
+				try {
+					fileIds = await Promise.all(files.map(async (file) => {
+						const url = generateOcsUrl('/apps/assistant/api/v1/task/{taskId}/file/{fileId}/save', {
+							taskId: file.ocp_task_id ?? message.ocp_task_id,
+							fileId: file.file_id,
+						})
+						const response = await axios.post(url)
+						return response.data.ocs.data.fileId
+					}))
+				} catch (error) {
+					console.error('onChatAboutRun error:', error)
+					showError(t('assistant', 'Could not save the files of this run'))
+					return
+				} finally {
+					this.savingRunFiles = false
+				}
+			}
+
 			const title = this.active?.title?.trim()
 			const intro = title
 				? t('assistant', 'Output of the scheduled task "{title}":', { title }, undefined, { escape: false, sanitize: false })
 				: t('assistant', 'Output of a scheduled task:')
-			let output = message.content.trim()
+			let output = message.content?.trim() ?? ''
+			if (output === '') {
+				this.pendingChatDraft = { content: intro + '\n\n***\n\n', fileIds }
+				this.$emit('open-chat')
+				return
+			}
 			let note = ''
 			const shortenedNote = t('assistant', 'The output was shortened to fit into one message.')
 			// keep room in the input for the user's question
@@ -2065,7 +2101,7 @@ export default {
 				note = '\n\n' + shortenedNote
 			}
 			// a thematic break instead of a markdown quote: the chat input turns ">" into "&gt;"
-			this.pendingChatDraft = intro + '\n\n' + output + note + '\n\n***\n\n'
+			this.pendingChatDraft = { content: intro + '\n\n' + output + note + '\n\n***\n\n', fileIds }
 			this.$emit('open-chat')
 		},
 	},
