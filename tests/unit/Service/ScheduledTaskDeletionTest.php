@@ -11,10 +11,15 @@ namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\Db\Assignment;
 use OCA\Assistant\Db\AssignmentMapper;
+use OCA\Assistant\Db\ChattyLLM\Message;
+use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Migration\Version040300Date20261203120000;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCP\IUserManager;
+use OCP\Migration\IOutput;
 use OCP\Server;
 use Test\TestCase;
 
@@ -33,6 +38,7 @@ class ScheduledTaskDeletionTest extends TestCase {
 	private ChatService $chatService;
 	private AssignmentMapper $assignmentMapper;
 	private SessionMapper $sessionMapper;
+	private MessageMapper $messageMapper;
 	private bool $createdUser = false;
 
 	protected function setUp(): void {
@@ -48,6 +54,7 @@ class ScheduledTaskDeletionTest extends TestCase {
 		$this->chatService = Server::get(ChatService::class);
 		$this->assignmentMapper = Server::get(AssignmentMapper::class);
 		$this->sessionMapper = Server::get(SessionMapper::class);
+		$this->messageMapper = Server::get(MessageMapper::class);
 	}
 
 	protected function tearDown(): void {
@@ -84,6 +91,49 @@ class ScheduledTaskDeletionTest extends TestCase {
 
 		$this->chatService->deleteSession(self::TEST_USER, $sessionId);
 		$this->assertFalse($this->assignmentMapper->exists(self::TEST_USER, $assignment->getId()));
+	}
+
+	public function testDeleteAssignmentDeletesItsSessionAndMessages(): void {
+		['assignment' => $deleted, 'sessionId' => $sessionId] = $this->createTask('Deleted');
+		['assignment' => $kept, 'sessionId' => $keptSessionId] = $this->createTask('Kept');
+		$this->chatService->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'Result of a run');
+
+		$this->assignmentsService->deleteAssignment($deleted);
+
+		$this->assertFalse($this->assignmentMapper->exists(self::TEST_USER, $deleted->getId()));
+		$this->assertSame([], $this->sessionMapper->getUserSessionsByIds(self::TEST_USER, [$sessionId]));
+		$this->assertSame([], $this->messageMapper->getMessages($sessionId, 0, 10));
+		$this->assertTrue($this->assignmentMapper->exists(self::TEST_USER, $kept->getId()));
+		$this->assertCount(1, $this->sessionMapper->getUserSessionsByIds(self::TEST_USER, [$keptSessionId]));
+	}
+
+	public function testDeleteAssignmentWithoutSession(): void {
+		['assignment' => $assignment, 'sessionId' => $sessionId] = $this->createTask('Daily digest');
+		$this->sessionMapper->deleteSessionsByUser(self::TEST_USER, [$sessionId]);
+
+		$this->assignmentsService->deleteAssignment($assignment);
+
+		$this->assertFalse($this->assignmentMapper->exists(self::TEST_USER, $assignment->getId()));
+	}
+
+	public function testMigrationDeletesOnlySessionsOfDeletedAssignments(): void {
+		['sessionId' => $keptSessionId] = $this->createTask('Kept');
+		['assignment' => $deleted, 'sessionId' => $orphanedSessionId] = $this->createTask('Deleted');
+		$this->chatService->createMessage(self::TEST_USER, $orphanedSessionId, Message::ROLE_ASSISTANT, 'Result of a run');
+		$chat = $this->chatService->createChatSession(self::TEST_USER, title: 'Normal chat');
+		// what deleting an assignment through the API did before
+		$this->assignmentMapper->delete($deleted);
+
+		Server::get(Version040300Date20261203120000::class)
+			->postSchemaChange($this->createMock(IOutput::class), static fn () => null, []);
+
+		$remaining = array_map(
+			static fn (Session $session): int => $session->getId(),
+			$this->sessionMapper->getUserSessionsByIds(self::TEST_USER, [$keptSessionId, $orphanedSessionId, $chat->getId()]),
+		);
+		sort($remaining);
+		$this->assertSame([$keptSessionId, $chat->getId()], $remaining);
+		$this->assertSame([], $this->messageMapper->getMessages($orphanedSessionId, 0, 10));
 	}
 
 	public function testDeleteByIdsLeavesAssignmentsOfOtherUsersAlone(): void {
