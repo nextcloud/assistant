@@ -181,6 +181,8 @@ class McpServersServiceTest extends TestCase {
 			'invalid header name' => ['Weather', 'https://weather.example/mcp', ['Bad Name' => 'b']],
 			'header name with trailing line feed' => ['Weather', 'https://weather.example/mcp', ["X-Trace\n" => 'b']],
 			'empty header value' => ['Weather', 'https://weather.example/mcp', ['X-A' => '']],
+			'invalid UTF-8 in the name' => ["Weather \xC3\x28", 'https://weather.example/mcp', []],
+			'invalid UTF-8 in a header value' => ['Weather', 'https://weather.example/mcp', ['X-A' => "b\xFF"]],
 		];
 	}
 
@@ -239,6 +241,21 @@ class McpServersServiceTest extends TestCase {
 		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'Authorization', 'Bearer ');
 		$this->expectException(BadRequestException::class);
 		$this->service->createServerFromPreset('alice', $preset['id'], ' ', [], true);
+	}
+
+	public function testInvalidHeaderNameIsShownAsValidUtf8(): void {
+		try {
+			$this->service->createServer('alice', 'Weather', 'https://weather.example/mcp', ["X-A\xFF" => 'b'], true);
+			$this->fail('The header name was accepted');
+		} catch (BadRequestException $e) {
+			$this->assertSame('The header name "X-A?" is not allowed', $e->getMessage());
+		}
+	}
+
+	public function testKeyMustBeValidUtf8(): void {
+		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'Authorization', 'Bearer ');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], "secret\xFF", [], true);
 	}
 
 	public function testPresetWithoutHeaderTakesTheUsersHeaders(): void {
@@ -370,6 +387,8 @@ class McpServersServiceTest extends TestCase {
 			'forbidden header' => ['Wiki', 'https://wiki.example/mcp', 'Host', ''],
 			'prefix with line break' => ['Wiki', 'https://wiki.example/mcp', 'Authorization', "Bearer\r\nX-Evil: 1 "],
 			'too long prefix' => ['Wiki', 'https://wiki.example/mcp', 'Authorization', str_repeat('a', McpServersService::MAX_PREFIX_LENGTH + 1)],
+			'invalid UTF-8 in the name' => ["Wiki \xC3\x28", 'https://wiki.example/mcp', null, ''],
+			'invalid UTF-8 in the prefix' => ['Wiki', 'https://wiki.example/mcp', 'Authorization', "Bearer \xFF"],
 		];
 	}
 

@@ -22,7 +22,6 @@ use OCP\AppFramework\OCSController;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IL10N;
 use OCP\IRequest;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 
 /**
  * @psalm-import-type AssistantMcpServer from ResponseDefinitions
@@ -30,6 +29,7 @@ use OCP\Log\Audit\CriticalActionPerformedEvent;
  * @psalm-import-type AssistantMcpPreset from ResponseDefinitions
  */
 class McpServersApiController extends OCSController {
+	use AuditLog;
 
 	public function __construct(
 		string $appName,
@@ -277,18 +277,5 @@ class McpServersApiController extends OCSController {
 			'enabled' => true,
 			'servers' => $this->mcpServersService->getConnections($this->userId),
 		]);
-	}
-
-	/**
-	 * Log a critical action to the admin audit log, like ConfigController::audit()
-	 */
-	private function audit(string $message, array $params, string $operation): void {
-		/** @psalm-suppress TooManyArguments */
-		$this->eventDispatcher->dispatchTyped(new CriticalActionPerformedEvent(
-			$message,
-			$params,
-			false,
-			$operation,
-		));
 	}
 }

@@ -101,6 +101,9 @@ class McpServersService {
 		if ($header !== null) {
 			$this->validateHeaders([$header => 'x'], []);
 		}
+		if (!mb_check_encoding($prefix, 'UTF-8')) {
+			throw new BadRequestException($this->l10n->t('The prefix contains invalid characters'));
+		}
 		if (mb_strlen($prefix) > self::MAX_PREFIX_LENGTH || preg_match('/[\r\n\0]/', $prefix) === 1) {
 			throw new BadRequestException($this->l10n->t('The prefix must be at most %d characters long, on one line', [self::MAX_PREFIX_LENGTH]));
 		}
@@ -348,6 +351,10 @@ class McpServersService {
 	 * @throws BadRequestException
 	 */
 	private function validateName(string $name, array $others): string {
+		// Stored as JSON, which cannot hold invalid UTF-8
+		if (!mb_check_encoding($name, 'UTF-8')) {
+			throw new BadRequestException($this->l10n->t('The name contains invalid characters'));
+		}
 		$name = trim($name);
 		if ($name === '' || mb_strlen($name) > self::MAX_NAME_LENGTH) {
 			throw new BadRequestException($this->l10n->t('The name must be between 1 and %d characters long', [self::MAX_NAME_LENGTH]));
@@ -399,9 +406,11 @@ class McpServersService {
 				|| preg_match(self::HEADER_NAME_PATTERN, $name) !== 1
 				|| in_array(strtolower($name), self::FORBIDDEN_HEADERS, true)
 				|| in_array(strtolower($name), $names, true)) {
-				throw new BadRequestException($this->l10n->t('The header name "%s" is not allowed', [(string)$name]));
+				// The message is sent as JSON, which cannot hold invalid UTF-8
+				throw new BadRequestException($this->l10n->t('The header name "%s" is not allowed', [mb_scrub((string)$name, 'UTF-8')]));
 			}
-			if (!is_string($value) || $value === '' || strlen($value) > self::MAX_HEADER_VALUE_LENGTH || preg_match('/[\r\n\0]/', $value) === 1) {
+			if (!is_string($value) || $value === '' || strlen($value) > self::MAX_HEADER_VALUE_LENGTH
+				|| preg_match('/[\r\n\0]/', $value) === 1 || !mb_check_encoding($value, 'UTF-8')) {
 				throw new BadRequestException($this->l10n->t('The value of the header "%s" is not allowed', [$name]));
 			}
 			$names[] = strtolower($name);

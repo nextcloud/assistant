@@ -148,10 +148,16 @@
 				</template>
 				{{ presets.length > 0 ? t('assistant', 'Add another MCP server') : t('assistant', 'Add MCP server') }}
 			</NcButton>
+			<p v-else-if="presets.length === 0" class="mcp-servers__hint">
+				{{ t('assistant', 'Your administrator only allows the servers they offer, and none are offered yet.') }}
+			</p>
 			<p v-else-if="availablePresets.length === 0" class="mcp-servers__hint">
 				{{ t('assistant', 'Your administrator only allows the servers they offer, and you have added all of them.') }}
 			</p>
 		</div>
+		<p v-else-if="canEdit" class="mcp-servers__hint">
+			{{ limitHint }}
+		</p>
 	</div>
 </template>
 
@@ -229,6 +235,24 @@ export default {
 		availablePresets() {
 			const added = new Set(this.servers.map(server => server.preset))
 			return this.presets.filter(preset => !added.has(preset.id))
+		},
+		/**
+		 * Why nothing can be added once the limit is reached; blocked servers count toward it too
+		 *
+		 * @return {string}
+		 */
+		limitHint() {
+			const max = this.maxServers
+			if (this.servers.some(server => server.blocked !== null)) {
+				return n('assistant',
+					'You can add at most {n} MCP server. Servers the assistant no longer uses count too, remove them to add another one.',
+					'You can add at most {n} MCP servers. Servers the assistant no longer uses count too, remove them to add another one.',
+					max, { n: max })
+			}
+			return n('assistant',
+				'You can add at most {n} MCP server. Remove one to add another.',
+				'You can add at most {n} MCP servers. Remove one to add another.',
+				max, { n: max })
 		},
 	},
 

@@ -19,11 +19,11 @@ use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IRequest;
-use OCP\Log\Audit\CriticalActionPerformedEvent;
 use OCP\PreConditionNotMetException;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class ConfigController extends Controller {
+	use AuditLog;
 
 	public function __construct(
 		string $appName,
@@ -148,22 +148,5 @@ class ConfigController extends Controller {
 			'assistant.global_skills_folder.updated',
 		);
 		return new DataResponse(1);
-	}
-
-	/**
-	 * Log a critical action to the admin audit log
-	 *
-	 * The `$operation` parameter of `CriticalActionPerformedEvent` only exists since Nextcloud 36;
-	 * on Nextcloud 35 the extra constructor argument is silently ignored by PHP. The app's pinned
-	 * OCP stubs predate the extra parameter, hence the psalm suppression.
-	 */
-	private function audit(string $message, array $params, string $operation): void {
-		/** @psalm-suppress TooManyArguments */
-		$this->eventDispatcher->dispatchTyped(new CriticalActionPerformedEvent(
-			$message,
-			$params,
-			false,
-			$operation,
-		));
 	}
 }
