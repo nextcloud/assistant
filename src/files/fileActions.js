@@ -11,20 +11,12 @@ import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?ra
 import TTSSymbol from '@material-symbols/svg-700/outlined/text_to_speech.svg?raw'
 import STTSymbol from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
 import { VALID_AUDIO_AND_VIDEO_MIME_TYPES, VALID_TEXT_MIME_TYPES } from '../constants.js'
+import { isMimeTypeAccepted } from '../utils.js'
 
 const actionIgnoreLists = [
 	'trashbin',
 	'files.public',
 ]
-
-/**
- * @param {string} mime The MIME type to check
- * @param {string[]} acceptedTypes Accepted MIME types, which may use a wildcard subtype like 'video/*'
- */
-function isMimeTypeAccepted(mime, acceptedTypes) {
-	return acceptedTypes.some((accepted) => accepted === mime
-		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1))))
-}
 
 function registerGroupAction(mimeTypes) {
 	const groupAction = {
