@@ -28,6 +28,7 @@ use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundExce
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\ShapeDescriptor;
 use OCP\TaskProcessing\Task;
+use OCP\TaskProcessing\TaskTypes\AudioToText;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -71,14 +72,21 @@ class AssistantServiceTest extends TestCase {
 				],
 			]);
 
-		$this->service = new AssistantService(
+		$this->service = $this->createService();
+	}
+
+	private function createService(): AssistantService {
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnArgument(0);
+
+		return new AssistantService(
 			$this->taskProcessingManager,
 			$this->createMock(TaskNotificationMapper::class),
 			$this->createMock(NotificationService::class),
 			$this->createMock(PreviewService::class),
 			$this->createMock(LoggerInterface::class),
 			$this->rootFolder,
-			$this->createMock(IL10N::class),
+			$l10n,
 			$this->createMock(ITempManager::class),
 			$this->createMock(IConfig::class),
 			$this->createMock(IAppConfig::class),
@@ -275,6 +283,38 @@ class AssistantServiceTest extends TestCase {
 		$this->assertSame(
 			self::TASK_ID . '-' . self::FILE_ID,
 			$this->service->getTaskOutputFileDownloadName($file, self::TASK_ID, self::FILE_ID, 'application/octet-stream'),
+		);
+	}
+
+	/**
+	 * Transcription accepts video files too, so it is listed under media
+	 * instead of audio.
+	 */
+	public function testGetAvailableTaskTypesNamesTranscriptionAsMedia(): void {
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([
+				AudioToText::ID => [
+					'name' => 'Transcribe audio',
+					'description' => 'Transcribe the things said in an audio',
+					'inputShape' => [
+						'input' => new ShapeDescriptor('Audio input', 'The audio to transcribe', EShapeType::Audio),
+					],
+					'optionalInputShape' => [],
+					'outputShape' => [],
+					'optionalOutputShape' => [],
+				],
+			]);
+
+		$taskTypes = $this->createService()->getAvailableTaskTypes();
+
+		$this->assertCount(1, $taskTypes);
+		$this->assertSame('Transcribe media', $taskTypes[0]['name']);
+		$this->assertSame('Transcribe the things said in an audio or video file', $taskTypes[0]['description']);
+		$this->assertSame(['id' => 'audio', 'name' => 'Work with media'], $taskTypes[0]['category']);
+		$this->assertEquals(
+			new ShapeDescriptor('Media input', 'The audio or video file to transcribe', EShapeType::Audio),
+			$taskTypes[0]['inputShape']['input'],
 		);
 	}
 }

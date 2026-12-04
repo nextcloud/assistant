@@ -93,7 +93,7 @@ class Notifier implements INotifier {
 				} elseif ($params['taskTypeId'] === TextToImage::ID) {
 					$taskTypeName = $l->t('AI image generation');
 				} elseif ($params['taskTypeId'] === AudioToText::ID) {
-					$taskTypeName = $l->t('AI audio transcription');
+					$taskTypeName = $l->t('AI media transcription');
 				} elseif (class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')
 					&& $params['taskTypeId'] === \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID) {
 					$taskTypeName = $l->t('AI subtitles generation');
