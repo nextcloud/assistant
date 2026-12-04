@@ -388,7 +388,7 @@ export default {
 				e.stopPropagation()
 				this.isDraggedOver = false
 				const file = fileItems[0].getAsFile()
-				if (this.acceptedMimeTypes && !isMimeTypeAccepted(file.type, this.acceptedMimeTypes)) {
+				if (this.acceptedMimeTypes && file.type && !isMimeTypeAccepted(file.type, this.acceptedMimeTypes)) {
 					showError(t('assistant', 'This file type is not supported here'))
 					return
 				}

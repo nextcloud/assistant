@@ -71,16 +71,7 @@ export const SHAPE_TYPE_NAMES = {
 }
 
 export const VALID_AUDIO_MIME_TYPES = [
-	'audio/mpeg',
-	'audio/mp4',
-	'audio/ogg',
-	'audio/wav',
-	'audio/x-wav',
-	'audio/webm',
-	'audio/opus',
-	'audio/flac',
-	'audio/vorbis',
-	'audio/m4b',
+	'audio/*',
 ]
 
 export const VALID_IMAGE_MIME_TYPES = [
