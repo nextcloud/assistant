@@ -562,6 +562,9 @@ export default {
 				const session = this.sessions.find(s => s.id === this.sessionIdsToDelete[0])
 				if (session) {
 					const sessionTitle = this.getSessionTitle(session)?.trim()
+					if (this.isAssignment) {
+						return t('assistant', 'Are you sure you want to delete the scheduled task "{sessionTitle}"? It will stop running and the results of its runs will be deleted.', { sessionTitle })
+					}
 					return t('assistant', 'Are you sure you want to delete "{sessionTitle}"?', { sessionTitle })
 				}
 			}

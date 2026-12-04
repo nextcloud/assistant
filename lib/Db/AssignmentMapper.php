@@ -88,6 +88,22 @@ class AssignmentMapper extends QBMapper {
 	}
 
 	/**
+	 * @param list<int> $assignmentIds
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteByIds(string $userId, array $assignmentIds): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->in('id', $qb->createParameter('ids')));
+
+		foreach (array_chunk($assignmentIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$qb->executeStatement();
+		}
+	}
+
+	/**
 	 * @throws \OCP\DB\Exception
 	 */
 	public function deleteAllForUser(string $userId): void {

@@ -221,6 +221,8 @@ class AssignmentsApiController extends OCSController {
 	/**
 	 * Delete a user's assignment
 	 *
+	 * Its chat session is deleted with it, including the results of its runs.
+	 *
 	 * @param int $id The id of the assignment to delete
 	 * @return DataResponse<Http::STATUS_OK, '', array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>
 	 *
@@ -234,9 +236,9 @@ class AssignmentsApiController extends OCSController {
 		if ($this->userId !== null) {
 			try {
 				$assignment = $this->assignmentMapper->find($this->userId, $id);
-				$this->assignmentMapper->delete($assignment);
+				$this->assignmentsService->deleteAssignment($assignment);
 				return new DataResponse('', Http::STATUS_OK);
-			} catch (Exception $e) {
+			} catch (Exception|InternalException $e) {
 				$this->logger->error('Error while deleting the assignment for user ' . $this->userId, ['exception' => $e]);
 				return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
 			} catch (DoesNotExistException|MultipleObjectsReturnedException) {
