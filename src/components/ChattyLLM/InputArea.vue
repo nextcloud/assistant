@@ -312,6 +312,20 @@ export default {
 				this.$refs.richContenteditable.focus()
 			})
 		},
+		/**
+		 * Focus the input with the cursor after its content
+		 */
+		focusAtEnd() {
+			this.$nextTick(() => {
+				this.$refs.richContenteditable.focus()
+				const editable = this.$refs.richContenteditable.$el.querySelector('[contenteditable]')
+				const selection = window.getSelection()
+				if (editable && selection) {
+					selection.selectAllChildren(editable)
+					selection.collapseToEnd()
+				}
+			})
+		},
 		onNewRecording(blob) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/input-file')
 			const formData = new FormData()
@@ -369,9 +383,14 @@ export default {
 					showError(t('assistant', 'No file selected'))
 					return
 				}
-				const fileIds = nodes.map(node => node.fileid)
-				this.attachedFileIds = Array.from(new Set([...this.attachedFileIds, ...fileIds]))
+				this.attachFiles(nodes.map(node => node.fileid))
 			}
+		},
+		/**
+		 * @param {number[]} fileIds IDs of the user's files to attach to the message
+		 */
+		attachFiles(fileIds) {
+			this.attachedFileIds = Array.from(new Set([...this.attachedFileIds, ...fileIds]))
 		},
 		onDeleteAttachedFile(fileId) {
 			this.attachedFileIds = this.attachedFileIds.filter(id => id !== fileId)

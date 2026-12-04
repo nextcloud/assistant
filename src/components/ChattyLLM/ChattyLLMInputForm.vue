@@ -243,6 +243,8 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:show-chat-about="isAssignment"
+						@chat-about="onChatAboutRun"
 						@regenerate="runRegenerationTask"
 						@delete="deleteMessage" />
 					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
@@ -348,7 +350,7 @@ import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
-import { SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
+import { MAX_ATTACHED_FILES, MAX_TEXT_INPUT_LENGTH, SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
 import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
@@ -368,6 +370,9 @@ import { requestBrowserNotificationPermission } from '../../utils.js'
 
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
 // user config keys storing the last opened session, per mode
+// characters kept free in the input for the question when quoting a scheduled task run
+const CHAT_ABOUT_RUN_QUESTION_LENGTH = 2000
+
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const Roles = {
 	HUMAN: 'human',
@@ -437,6 +442,10 @@ export default {
 			deletionMode: false,
 			selectedSessionIds: [],
 			chatContent: '',
+			// { content, fileIds } to open the chat with once it replaces the scheduled tasks view
+			pendingChatDraft: null,
+			savingRunFiles: false,
+			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
 			sessions: null,
 			assignmentDetails: null,
 			pollCheckSessionTimeout: null,
@@ -651,7 +660,18 @@ export default {
 		async isAssignment() {
 			this.active = null
 			clearTimeout(this.pollCheckSessionTimeout)
-			await this.fetchSessionsAndRestoreLast()
+			const draft = this.isAssignment ? null : this.pendingChatDraft
+			this.pendingChatDraft = null
+			if (draft === null) {
+				await this.fetchSessionsAndRestoreLast()
+				return
+			}
+			// let the active watcher clear the input before filling it
+			await this.$nextTick()
+			this.chatContent = draft.content
+			this.$refs.inputComponent?.attachFiles(draft.fileIds)
+			this.$refs.inputComponent?.focusAtEnd()
+			await this.fetchSessions()
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -2024,6 +2044,64 @@ export default {
 		},
 
 		openChatToCreateAssignment() {
+			this.$emit('open-chat')
+		},
+
+		/**
+		 * Open an empty chat with the run's output in the input and its files attached
+		 *
+		 * @param {object} message The assistant message of the scheduled task run
+		 */
+		async onChatAboutRun(message) {
+			if (this.savingRunFiles) {
+				return
+			}
+			let fileIds = []
+			const files = this.multimodalChatAvailable
+				? (message.attachments ?? []).filter(a => a.type === SHAPE_TYPE_NAMES.File).slice(0, MAX_ATTACHED_FILES)
+				: []
+			if (files.length > 0) {
+				// task output files are not the user's own, attach copies saved to the user's files
+				this.savingRunFiles = true
+				try {
+					fileIds = await Promise.all(files.map(async (file) => {
+						const url = generateOcsUrl('/apps/assistant/api/v1/task/{taskId}/file/{fileId}/save', {
+							taskId: file.ocp_task_id ?? message.ocp_task_id,
+							fileId: file.file_id,
+						})
+						const response = await axios.post(url)
+						return response.data.ocs.data.fileId
+					}))
+				} catch (error) {
+					console.error('onChatAboutRun error:', error)
+					showError(t('assistant', 'Could not save the files of this run'))
+					return
+				} finally {
+					this.savingRunFiles = false
+				}
+			}
+
+			const title = this.active?.title?.trim()
+			const intro = title
+				? t('assistant', 'Output of the scheduled task "{title}":', { title }, undefined, { escape: false, sanitize: false })
+				: t('assistant', 'Output of a scheduled task:')
+			let output = message.content?.trim() ?? ''
+			if (output === '') {
+				this.pendingChatDraft = { content: intro + '\n\n***\n\n', fileIds }
+				this.$emit('open-chat')
+				return
+			}
+			let note = ''
+			const shortenedNote = t('assistant', 'The output was shortened to fit into one message.')
+			// keep room in the input for the user's question
+			const maxOutputLength = MAX_TEXT_INPUT_LENGTH - CHAT_ABOUT_RUN_QUESTION_LENGTH - (intro + '\n\n\n\n' + shortenedNote + '\n\n***\n\n').length
+			if (output.length > maxOutputLength) {
+				// drop a lone high surrogate so the cut does not split a character
+				output = output.slice(0, maxOutputLength).replace(/[\uD800-\uDBFF]$/, '')
+				note = '\n\n' + shortenedNote
+			}
+			// a thematic break instead of a markdown quote: the chat input turns ">" into "&gt;"
+			this.pendingChatDraft = { content: intro + '\n\n' + output + note + '\n\n***\n\n', fileIds }
 			this.$emit('open-chat')
 		},
 	},
