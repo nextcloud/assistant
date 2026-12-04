@@ -30,6 +30,15 @@ export function parseSpecialSymbols(text) {
 	return text
 }
 
+/**
+ * @param {string} mime The MIME type to check
+ * @param {string[]} acceptedTypes Accepted MIME types, which may use a wildcard subtype like 'video/*'
+ */
+export function isMimeTypeAccepted(mime, acceptedTypes) {
+	return acceptedTypes.some((accepted) => accepted === mime
+		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1))))
+}
+
 export function uploadInputFile(file) {
 	const formData = new FormData()
 	formData.append('data', file)

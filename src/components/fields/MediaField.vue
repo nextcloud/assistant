@@ -117,14 +117,14 @@ import AudioRecorderWrapper from './AudioRecorderWrapper.vue'
 import UploadInputFileButton from './UploadInputFileButton.vue'
 import ChooseInputFileButton from './ChooseInputFileButton.vue'
 
-import { SHAPE_TYPE_NAMES, VALID_AUDIO_MIME_TYPES, VALID_IMAGE_MIME_TYPES, VALID_VIDEO_MIME_TYPES } from '../../constants.js'
+import { SHAPE_TYPE_NAMES, TASK_TYPE_INPUT_MIME_TYPES, VALID_AUDIO_MIME_TYPES, VALID_IMAGE_MIME_TYPES, VALID_VIDEO_MIME_TYPES } from '../../constants.js'
 
 import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { getClient, getDefaultPropfind, getRootPath, resultToNode } from '@nextcloud/files/dav'
 import { getViewer, registerDefaultHandlers } from '@nextcloud/viewer'
-import { uploadInputFile } from '../../utils.js'
+import { isMimeTypeAccepted, uploadInputFile } from '../../utils.js'
 
 export default {
 	name: 'MediaField',
@@ -162,6 +162,10 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		taskTypeId: {
+			type: [String, null],
+			default: null,
+		},
 	},
 
 	emits: [
@@ -196,6 +200,12 @@ export default {
 			return null
 		},
 		acceptedMimeTypes() {
+			if (this.field.type === SHAPE_TYPE_NAMES.Audio || this.field.type === SHAPE_TYPE_NAMES.File) {
+				const taskTypeMimeTypes = TASK_TYPE_INPUT_MIME_TYPES[this.taskTypeId]
+				if (taskTypeMimeTypes) {
+					return taskTypeMimeTypes
+				}
+			}
 			if (this.field.type === SHAPE_TYPE_NAMES.Image) {
 				return VALID_IMAGE_MIME_TYPES
 			} else if (this.field.type === SHAPE_TYPE_NAMES.Audio) {
@@ -376,8 +386,13 @@ export default {
 			if (fileItems.length === 1) {
 				e.preventDefault()
 				e.stopPropagation()
-				this.uploadDroppedFile(fileItems[0].getAsFile())
 				this.isDraggedOver = false
+				const file = fileItems[0].getAsFile()
+				if (this.acceptedMimeTypes && file.type && !isMimeTypeAccepted(file.type, this.acceptedMimeTypes)) {
+					showError(t('assistant', 'This file type is not supported here'))
+					return
+				}
+				this.uploadDroppedFile(file)
 			}
 		},
 		uploadDroppedFile(file) {
