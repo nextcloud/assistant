@@ -161,10 +161,13 @@ class PersonalTest extends TestCase {
 	}
 
 	public function testMcpServersAreListedWithoutContextAgent(): void {
-		$servers = [['id' => 'abc', 'name' => 'GitHub', 'url' => 'https://api.githubcopilot.com/mcp/', 'enabled' => true, 'headers' => ['Authorization']]];
+		$servers = [['id' => 'abc', 'name' => 'GitHub', 'url' => 'https://api.githubcopilot.com/mcp/', 'enabled' => true, 'headers' => ['Authorization'], 'preset' => null, 'blocked' => null]];
+		$presets = [['id' => 'def', 'name' => 'Wiki', 'url' => 'https://wiki.example/mcp', 'header' => null, 'prefix' => '']];
 
 		$this->chatService->method('isContextAgentAvailable')->willReturn(false);
 		$this->mcpServersService->method('isEnabled')->willReturn(true);
+		$this->mcpServersService->method('onlyPresets')->willReturn(true);
+		$this->mcpServersService->method('listPresets')->willReturn($presets);
 		$this->mcpServersService->method('listServers')->with(self::USER_ID)->willReturn($servers);
 
 		$this->personal->getForm();
@@ -172,13 +175,15 @@ class PersonalTest extends TestCase {
 		$this->assertSame([
 			'enabled' => true,
 			'agentAvailable' => false,
+			'onlyPresets' => true,
+			'presets' => $presets,
 			'servers' => $servers,
 			'maxServers' => McpServersService::MAX_SERVERS,
 		], $this->initialState['mcpServers']);
 	}
 
 	public function testMcpServersAreListedWhenDisabled(): void {
-		$servers = [['id' => 'abc', 'name' => 'GitHub', 'url' => 'https://api.githubcopilot.com/mcp/', 'enabled' => true, 'headers' => []]];
+		$servers = [['id' => 'abc', 'name' => 'GitHub', 'url' => 'https://api.githubcopilot.com/mcp/', 'enabled' => true, 'headers' => [], 'preset' => null, 'blocked' => null]];
 
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->mcpServersService->method('isEnabled')->willReturn(false);
@@ -189,6 +194,8 @@ class PersonalTest extends TestCase {
 		$this->assertSame([
 			'enabled' => false,
 			'agentAvailable' => true,
+			'onlyPresets' => false,
+			'presets' => [],
 			'servers' => $servers,
 			'maxServers' => McpServersService::MAX_SERVERS,
 		], $this->initialState['mcpServers']);
