@@ -52,6 +52,13 @@
 						{{ deleteSelectedLabel }}
 					</NcButton>
 				</div>
+				<p v-if="searchQueryTooShort" class="search-status">
+					{{ searchQueryTooShortHint }}
+				</p>
+				<p v-else-if="searchLoading && searchResults !== null" class="search-status">
+					<NcLoadingIcon :size="16" />
+					{{ t('assistant', 'Updating results…') }}
+				</p>
 				<div v-if="sessions == null" class="unloaded-sessions">
 					<NcLoadingIcon :size="30" />
 					{{ isAssignment ? t('assistant', 'Loading scheduled tasks…') : t('assistant', 'Loading conversations…') }}
@@ -387,6 +394,8 @@ const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoin
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
+// same as ChatService::MIN_SEARCH_QUERY_LENGTH
+const SEARCH_MIN_QUERY_LENGTH = 3
 // see ::highlight() at the bottom of this file
 const SEARCH_HIGHLIGHT_NAME = 'assistant-chat-search'
 const Roles = {
@@ -461,8 +470,10 @@ export default {
 			chatContent: '',
 			sessions: null,
 			searchQuery: '',
-			// [{ session_id: number, count: number }] for the sessions with messages matching searchedQuery, null while the search is loading
+			// [{ session_id: number, count: number }] for the sessions with messages matching searchedQuery, null before the first results
 			searchResults: null,
+			// the previous results stay displayed while a refined search is loading
+			searchLoading: false,
 			// the query of the last search request, the input can change while it is loading
 			searchedQuery: '',
 			searchDebounceTimeout: null,
@@ -596,8 +607,18 @@ export default {
 			}
 			return n('assistant', 'Are you sure you want to delete %n conversation?', 'Are you sure you want to delete %n conversations?', this.sessionIdsToDelete.length)
 		},
+		trimmedSearchQuery() {
+			return this.searchQuery.trim()
+		},
 		isSearching() {
-			return this.searchQuery.trim() !== ''
+			// counted in code points like mb_strlen() on the server
+			return [...this.trimmedSearchQuery].length >= SEARCH_MIN_QUERY_LENGTH
+		},
+		searchQueryTooShort() {
+			return this.trimmedSearchQuery !== '' && !this.isSearching
+		},
+		searchQueryTooShortHint() {
+			return n('assistant', 'Type at least %n character to search', 'Type at least %n characters to search', SEARCH_MIN_QUERY_LENGTH)
 		},
 		// session id => number of matching messages
 		searchMatchCounts() {
@@ -1273,13 +1294,16 @@ export default {
 		scheduleSearch() {
 			clearTimeout(this.searchDebounceTimeout)
 			this.searchAxiosController?.abort()
-			this.searchResults = null
+			this.searchAxiosController = null
 			// sessions hidden by the new search must not stay selected for deletion
 			this.selectedSessionIds = []
 			if (!this.isSearching) {
+				this.searchResults = null
 				this.searchedQuery = ''
+				this.searchLoading = false
 				return
 			}
+			this.searchLoading = true
 			this.searchDebounceTimeout = setTimeout(this.searchMessages, SEARCH_DEBOUNCE_DELAY)
 		},
 
@@ -1328,7 +1352,7 @@ export default {
 		},
 
 		async searchMessages() {
-			const query = this.searchQuery.trim()
+			const query = this.trimmedSearchQuery
 			const controller = new AbortController()
 			this.searchAxiosController = controller
 			try {
@@ -1349,6 +1373,7 @@ export default {
 			} finally {
 				if (this.searchAxiosController === controller) {
 					this.searchAxiosController = null
+					this.searchLoading = false
 				}
 			}
 		},
@@ -2193,6 +2218,14 @@ export default {
 
 	:deep(.app-navigation-new) {
 		padding: 0;
+	}
+
+	.search-status {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 8px;
+		color: var(--color-text-maxcontrast);
 	}
 
 	.unloaded-sessions {

@@ -376,16 +376,16 @@ class ChattyLLMController extends OCSController {
 	 * Count the messages of each of the current user's chat sessions matching the search query
 	 *
 	 * @param string $query Text to search for in the message contents (case-insensitive)
-	 * @param bool|null $isAssignment Whether to search only the sessions for assignments (true) or not (false) defaults to false
+	 * @param bool $isAssignment Whether to search only the sessions for assignments (true) or not (false) defaults to false
 	 * @return JSONResponse<Http::STATUS_OK, list<AssistantChatSearchMatch>, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
 	 *
 	 * 200: The sessions with matching messages and their number of matches have been obtained successfully
-	 * 400: The search query is empty
+	 * 400: The search query is too short
 	 * 401: Not logged in
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function searchMessages(string $query, ?bool $isAssignment = false): JSONResponse {
+	public function searchMessages(string $query, bool $isAssignment = false): JSONResponse {
 		try {
 			$counts = $this->chatService->searchMessages($this->userId, $query, $isAssignment);
 			$matches = [];

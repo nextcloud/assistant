@@ -295,4 +295,17 @@ class ChatServiceTest extends TestCase {
 		$this->expectException(BadRequestException::class);
 		$this->service->searchMessages(self::TEST_USER, '  ', false);
 	}
+
+	public function testSearchMessagesWithTooShortQuery(): void {
+		$this->expectException(BadRequestException::class);
+		// two characters, three bytes
+		$this->service->searchMessages(self::TEST_USER, ' fé ', false);
+	}
+
+	public function testSearchMessagesWithMinimumLengthQuery(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'Où est le café ?');
+
+		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, ' afé '));
+	}
 }

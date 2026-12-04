@@ -35,6 +35,8 @@ class ChatService {
 	public const EMPTY_CONVERSATION_TOKEN = '{}';
 	/** Maximum length of a session title, without the ellipsis, the title column is limited to 256 characters */
 	public const MAX_TITLE_LENGTH = 140;
+	/** Minimum length of a message search query, shorter queries match most messages */
+	public const MIN_SEARCH_QUERY_LENGTH = 3;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -261,8 +263,12 @@ class ChatService {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
 		$query = trim($query);
-		if ($query === '') {
-			throw new BadRequestException($this->l10n->t('The search query is empty'));
+		if (mb_strlen($query) < self::MIN_SEARCH_QUERY_LENGTH) {
+			throw new BadRequestException($this->l10n->n(
+				'The search query must be at least %n character long',
+				'The search query must be at least %n characters long',
+				self::MIN_SEARCH_QUERY_LENGTH,
+			));
 		}
 		try {
 			return $this->messageMapper->countUserMessageMatches($userId, $query, $isAssignment);

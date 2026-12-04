@@ -6059,7 +6059,6 @@
                         "description": "Whether to search only the sessions for assignments (true) or not (false) defaults to false",
                         "schema": {
                             "type": "boolean",
-                            "nullable": true,
                             "default": false
                         }
                     },
@@ -6150,7 +6149,7 @@
                         }
                     },
                     "400": {
-                        "description": "The search query is empty",
+                        "description": "The search query is too short",
                         "content": {
                             "application/json": {
                                 "schema": {
