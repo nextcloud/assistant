@@ -109,6 +109,7 @@ class ScheduledTaskDeletionTest extends TestCase {
 
 	public function testDeleteAssignmentWithoutSession(): void {
 		['assignment' => $assignment, 'sessionId' => $sessionId] = $this->createTask('Daily digest');
+		$this->messageMapper->deleteMessagesBySession($sessionId);
 		$this->sessionMapper->deleteSessionsByUser(self::TEST_USER, [$sessionId]);
 
 		$this->assignmentsService->deleteAssignment($assignment);
