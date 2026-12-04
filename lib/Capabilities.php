@@ -123,7 +123,7 @@ class Capabilities implements IPublicCapability {
 				$url = str_replace($this->urlGenerator->getBaseUrl(), '', $url);
 				$url = str_replace('123456789', '{fileId}', $url);
 				$endpoint = [
-					'name' => $this->l->t('Transcribe audio using AI'),
+					'name' => $this->l->t('Transcribe media using AI'),
 					'url' => $url,
 					'method' => 'POST',
 					'mimetype_filters' => 'audio/, video/',

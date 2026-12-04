@@ -106,7 +106,7 @@ function registerTtsAction() {
 				showSuccess(
 					t('assistant', 'Text-to-Speech AI task submitted.') + '\n'
 					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Generate speech" menu.'),
+					+ t('assistant', 'It can also be checked in the Assistant in the "Work with media -> Generate speech" menu.'),
 				)
 			} catch (error) {
 				console.error(error)
@@ -123,7 +123,7 @@ function registerSttAction() {
 		id: 'assistant-stt',
 		parent: 'assistant-group',
 		displayName: ({ nodes }) => {
-			return t('assistant', 'Transcribe audio using AI')
+			return t('assistant', 'Transcribe media using AI')
 		},
 		enabled({ nodes, view }) {
 			return !actionIgnoreLists.includes(view.id)
@@ -145,7 +145,7 @@ function registerSttAction() {
 				showSuccess(
 					t('assistant', 'Transcription AI task submitted.') + '\n'
 					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Transcribe audio" menu.'),
+					+ t('assistant', 'It can also be checked in the Assistant in the "Work with media -> Transcribe media" menu.'),
 				)
 			} catch (error) {
 				console.error(error)
@@ -184,7 +184,7 @@ function registerSttSubtitlesAction() {
 				showSuccess(
 					t('assistant', 'AI subtitles task submitted.') + '\n'
 					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Generate subtitles" menu.'),
+					+ t('assistant', 'It can also be checked in the Assistant in the "Work with media -> Generate subtitles" menu.'),
 				)
 			} catch (error) {
 				console.error(error)
