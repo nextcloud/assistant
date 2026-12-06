@@ -112,3 +112,78 @@ OCA.Assistant.openAssistantForm({
 	inputs: { input: { filePath: '/path/to/file.txt' } },
 })
 ```
+
+## Give the side panel the context of your app
+
+The Assistant header button opens the chat in a side panel next to the current app
+(users can switch back to the modal in their personal settings).
+The panel shows what the user is looking at as a chip above the message field and offers
+matching quick actions. Nothing is sent until the user sends a message, and the user can remove the context.
+
+Without any integration, the panel recognizes:
+* files: the file of the Files details sidebar, the active file of the Files app (opened or focused),
+  the current folder and the file open in the Viewer;
+* Talk conversations, Deck boards and cards, Mail threads and Calendar events from the page URL.
+
+Apps can describe their own context with a small contract on `@nextcloud/event-bus`.
+
+### Context object
+
+| Key | Type | Description |
+|---|---|---|
+| `appId` | string | Your app ID |
+| `type` | string | `file`, `folder`, `talk-room`, `deck-board`, `deck-card`, `mail-thread`, `calendar-event`, `text-selection` or an app specific type |
+| `id` | string or number | ID of the item. For `file`, the file ID |
+| `title` | string, mandatory | Human readable name, shown to the user |
+| `url` | string | Link to the item, absolute or relative to the server root (e.g. from `generateUrl()`) |
+| `icon` | string, optional | An SVG string or an image URL; by default an icon of the type is shown |
+| `suggestions` | array, optional | Up to 4 quick actions `{ label, prompt }` shown in an empty conversation. Clicking one puts `prompt` into the message field |
+| `text` | string | Only for `text-selection`: the selected text |
+| `path` | string, optional | For `file` and `folder`: the path in the user's files |
+
+How the Assistant uses the context when the user sends a message:
+* `file` with an `id`: the file is attached to the message, like a file selected with "Select from Nextcloud",
+  if the configured AI can read files. Otherwise, with the Context Agent, a context line with the file path is added;
+* `text-selection`: the text is quoted in the message;
+* any other type: with the Context Agent, a visible line like `Context: Deck board "Website relaunch" (/apps/deck/board/12)`
+  is added to the message so the agent can use its own tools with it. Without the Context Agent the chip
+  tells the user that this context can't be used.
+
+### Events
+
+* `assistant:context:changed`: emit it with a context object when the user opens an item, and with `null` when the user leaves it.
+* `assistant:context:request`: the panel emits it when it opens. Answer with `assistant:context:changed`
+  so the panel gets your context even if your app emitted it before the panel was loaded.
+
+``` javascript
+import { emit, subscribe } from '@nextcloud/event-bus'
+import { generateUrl } from '@nextcloud/router'
+
+let currentContext = null
+
+function onBoardOpened(board) {
+	currentContext = {
+		appId: 'deck',
+		type: 'deck-board',
+		id: board.id,
+		title: board.title,
+		url: generateUrl('/apps/deck/board/{id}', { id: board.id }),
+		suggestions: [
+			{ label: t('deck', 'What is overdue?'), prompt: t('deck', 'Which cards of this board are overdue?') },
+		],
+	}
+	emit('assistant:context:changed', currentContext)
+}
+
+function onBoardClosed() {
+	currentContext = null
+	emit('assistant:context:changed', null)
+}
+
+subscribe('assistant:context:request', () => {
+	emit('assistant:context:changed', currentContext)
+})
+```
+
+Apps that prefer a direct call can use `OCA.Assistant.setContext(context)` (and `OCA.Assistant.setContext(null)`)
+once the Assistant script is loaded. The context given by an app takes precedence over the context the panel detects by itself.
