@@ -18,6 +18,13 @@
 						@update:model-value="onCheckboxChanged($event, 'assistant_enabled')">
 						{{ t('assistant', 'Nextcloud Assistant in header') }}
 					</NcFormBoxSwitch>
+					<NcFormBoxSwitch v-if="state.assistant_available"
+						:model-value="state.side_panel_enabled"
+						:disabled="!state.assistant_enabled"
+						:description="t('assistant', 'The header button opens the chat next to the app you are using, so you can ask about what you are looking at. When off, it opens the Assistant in a window.')"
+						@update:model-value="onCheckboxChanged($event, 'side_panel_enabled')">
+						{{ t('assistant', 'Open the Assistant in a side panel') }}
+					</NcFormBoxSwitch>
 					<NcFormBoxSwitch v-if="state.audio_chat_available"
 						:model-value="state.autoplay_audio_chat"
 						@update:model-value="onCheckboxChanged($event, 'autoplay_audio_chat')">

@@ -9,6 +9,7 @@ import { emit } from '@nextcloud/event-bus'
 import PrimeVue from 'primevue/config'
 import Aura from '@primeuix/themes/aura'
 import { listen } from '@nextcloud/notify_push'
+import { isSidePanelOpen, onSidePanelOpenChange, toggleSidePanel } from './sidePanel/controller.js'
 
 export class TaskPollCancelledError extends Error {
 	constructor(msg = 'pollTask cancelled') {
@@ -1262,7 +1263,13 @@ export async function openAssistantTask(
 	})
 }
 
-export async function addAssistantMenuEntry() {
+/**
+ * Add the Assistant button to the header
+ *
+ * @param {object} options Options
+ * @param {boolean} options.sidePanel The button toggles the side panel instead of opening the Assistant modal
+ */
+export async function addAssistantMenuEntry({ sidePanel = false } = {}) {
 	// changed in NC 31 header-right -> header-end
 	const headerRight = document.querySelector('#header .header-right') ?? document.querySelector('#header .header-end')
 	const menuEntry = document.createElement('div')
@@ -1275,6 +1282,18 @@ export async function addAssistantMenuEntry() {
 	const view = createApp(AssistantHeaderMenuEntry, {})
 	view.mixin({ methods: { t, n } })
 	view.mount(menuEntry)
+
+	if (sidePanel) {
+		const button = menuEntry.querySelector('button')
+		button?.setAttribute('aria-controls', 'assistant-side-panel')
+		const updateExpanded = (open) => button?.setAttribute('aria-expanded', open ? 'true' : 'false')
+		updateExpanded(isSidePanelOpen())
+		onSidePanelOpenChange(updateExpanded)
+		menuEntry.addEventListener('click', () => {
+			toggleSidePanel()
+		})
+		return
+	}
 
 	menuEntry.addEventListener('click', () => {
 		if (OCA.Assistant.openingAssistant) {

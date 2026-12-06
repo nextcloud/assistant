@@ -196,6 +196,22 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		/**
+		 * Selector of an ancestor: if set, the input only takes the focus by itself
+		 * when the focus is already inside that ancestor (the side panel must not
+		 * steal the focus from the page it is open on)
+		 */
+		focusScope: {
+			type: [String, null],
+			default: null,
+		},
+		/**
+		 * Placeholder to show instead of the default one when not generating
+		 */
+		customPlaceholder: {
+			type: [String, null],
+			default: null,
+		},
 	},
 
 	emits: [
@@ -220,6 +236,7 @@ export default {
 			notifyBannerDismissed: false,
 			notifyBannerDue: false,
 			notifyBannerTimer: null,
+			focusInScopeWhenDisabled: false,
 			cancelGenerationAriaText: t('assistant', 'Stop generating'),
 			attachFileAriaText: t('assistant', 'Attach a file'),
 			uploadFromDeviceText: t('assistant', 'Upload from device'),
@@ -257,7 +274,7 @@ export default {
 						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
 							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
 							: '')
-				: this.placeholderText
+				: (this.customPlaceholder ?? this.placeholderText)
 		},
 		notifyBtnTitle() {
 			return this.isNotifyEnabled
@@ -267,6 +284,15 @@ export default {
 	},
 
 	watch: {
+		disabled(disabled) {
+			if (disabled) {
+				// remember where the focus was before the DOM update disables the editor and drops its focus
+				this.focusInScopeWhenDisabled = this.isFocusInScope()
+			} else if (this.focusInScopeWhenDisabled && this.isFocusLost()) {
+				// take the focus back unless the user moved it elsewhere meanwhile
+				this.focus(true)
+			}
+		},
 		'loading.llmGeneration': function(generating) {
 			clearTimeout(this.notifyBannerTimer)
 			this.notifyBannerDue = false
@@ -278,7 +304,9 @@ export default {
 				// the editor is disabled while generating: keep a focus anchor
 				// inside the form so Escape stays scoped to it
 				this.$nextTick(() => {
-					this.$refs.stopGenerationButton?.$el?.focus()
+					if (this.focusInScopeWhenDisabled) {
+						this.$refs.stopGenerationButton?.$el?.focus()
+					}
 				})
 			} else {
 				// the banner only makes sense for the current generation
@@ -307,10 +335,22 @@ export default {
 			e.preventDefault()
 			this.uploadFiles(e.clipboardData.files)
 		},
-		focus() {
+		/**
+		 * @param {boolean} force Take the focus even if it is outside of the focus scope
+		 */
+		focus(force = false) {
 			this.$nextTick(() => {
-				this.$refs.richContenteditable.focus()
+				if (!force && !this.isFocusInScope()) {
+					return
+				}
+				this.$refs.richContenteditable?.focus()
 			})
+		},
+		isFocusLost() {
+			return document.activeElement === null || document.activeElement === document.body
+		},
+		isFocusInScope() {
+			return this.focusScope === null || !!this.$el?.closest(this.focusScope)?.contains(document.activeElement)
 		},
 		onNewRecording(blob) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/input-file')
