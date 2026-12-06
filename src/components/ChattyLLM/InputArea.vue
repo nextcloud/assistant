@@ -68,20 +68,45 @@
 					<PlusIcon v-else :size="20" />
 				</template>
 			</NcActions>
-			<NcRichContenteditable ref="richContenteditable"
-				:class="{ 'input-area__thinking': loading.llmGeneration }"
-				:model-value="chatContent"
-				:auto-complete="() => {}"
-				:link-auto-complete="false"
-				:disabled="disabled"
-				:placeholder="placeholder"
-				:aria-label="placeholder"
-				:maxlength="64_000"
-				:multiline="isMobile"
-				dir="auto"
-				@paste="onPaste"
-				@update:model-value="$emit('update:chatContent', $event)"
-				@submit="onSubmitText" />
+			<div class="input-area__editor" @keydown.capture="onSlashKeydown">
+				<div v-if="slashMenuOpen"
+					:id="slashMenuId"
+					class="input-area__slash-menu"
+					role="listbox"
+					:aria-label="slashMenuLabel">
+					<div v-for="(taskType, index) in slashMatches"
+						:id="slashOptionId(index)"
+						:key="taskType.id"
+						class="input-area__slash-option"
+						:class="{ 'input-area__slash-option--active': index === slashActiveIndex }"
+						role="option"
+						:aria-selected="index === slashActiveIndex ? 'true' : 'false'"
+						@mousedown.prevent
+						@mousemove="slashActiveIndex = index"
+						@click="selectSlashCommand(taskType)">
+						<NcIconSvgWrapper class="input-area__slash-option__icon" :svg="slashIcon(taskType)" />
+						<span class="input-area__slash-option__text">
+							<span class="input-area__slash-option__name">{{ taskType.name }}</span>
+							<span v-if="taskType.description" class="input-area__slash-option__description">{{ taskType.description }}</span>
+						</span>
+					</div>
+				</div>
+				<NcRichContenteditable ref="richContenteditable"
+					:class="{ 'input-area__thinking': loading.llmGeneration }"
+					:model-value="chatContent"
+					:auto-complete="() => {}"
+					:link-autocomplete="false"
+					:disabled="disabled"
+					:placeholder="placeholder"
+					:aria-label="ariaLabel"
+					:maxlength="64_000"
+					:multiline="isMobile"
+					dir="auto"
+					v-bind="slashMenuAria"
+					@paste="onPaste"
+					@update:model-value="$emit('update:chatContent', $event)"
+					@submit="onSubmitText" />
+			</div>
 			<div class="input-area__button-box">
 				<NcButton v-if="loading.llmGeneration"
 					ref="stopGenerationButton"
@@ -124,9 +149,19 @@ import SendIcon from 'vue-material-design-icons/Send.vue'
 import StopIcon from 'vue-material-design-icons/Stop.vue'
 import UploadOutlineIcon from 'vue-material-design-icons/UploadOutline.vue'
 
+import ArticleSymbol from '@material-symbols/svg-700/outlined/article.svg?raw'
+import ChatSymbol from '@material-symbols/svg-700/outlined/chat.svg?raw'
+import ContentPasteSearchSymbol from '@material-symbols/svg-700/outlined/content_paste_search.svg?raw'
+import DescriptionSymbol from '@material-symbols/svg-700/outlined/description.svg?raw'
+import GraphicEqSymbol from '@material-symbols/svg-700/outlined/graphic_eq.svg?raw'
+import ImageSymbol from '@material-symbols/svg-700/outlined/image.svg?raw'
+import MoreHorizSymbol from '@material-symbols/svg-700/outlined/more_horiz.svg?raw'
+import TranslateSymbol from '@material-symbols/svg-700/outlined/translate.svg?raw'
+
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 
@@ -140,6 +175,27 @@ import { getFilePickerBuilder, showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { MAX_ATTACHED_FILES, MAX_TEXT_INPUT_LENGTH } from '../../constants.js'
 import { uploadInputFile } from '../../utils.js'
+
+const SLASH_CATEGORY_ICONS = {
+	chat: ChatSymbol,
+	context: ContentPasteSearchSymbol,
+	text: ArticleSymbol,
+	image: ImageSymbol,
+	translate: TranslateSymbol,
+	audio: GraphicEqSymbol,
+	generate: DescriptionSymbol,
+}
+
+/**
+ * Lower-case a string and drop everything that is not a letter or a digit,
+ * so that "/generate-image" matches "Generate image"
+ *
+ * @param {string} value the string to normalize
+ * @return {string}
+ */
+const normalizeSlashText = (value) => (value ?? '').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+
+let slashMenuCounter = 0
 
 /*
 maxlength calculation (just a rough estimate):
@@ -165,6 +221,7 @@ export default {
 		NcActionButton,
 		NcActions,
 		NcButton,
+		NcIconSvgWrapper,
 		NcLoadingIcon,
 		NcRichContenteditable,
 	},
@@ -196,6 +253,13 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		/**
+		 * Task types that can be opened by typing "/" at the start of the message
+		 */
+		slashTaskTypes: {
+			type: Array,
+			default: () => [],
+		},
 	},
 
 	emits: [
@@ -204,11 +268,17 @@ export default {
 		'submit-audio',
 		'background-notify',
 		'cancel-generation',
+		'slash-command',
 	],
 
 	data() {
 		return {
 			placeholderText: t('assistant', 'Type a message…'),
+			slashPlaceholderText: t('assistant', 'Type a message or / for tools…'),
+			slashMenuLabel: t('assistant', 'Tools'),
+			slashMenuId: 'assistant-slash-menu-' + (++slashMenuCounter),
+			slashMenuDismissed: false,
+			slashActiveIndex: 0,
 			thinkingText: t('assistant', 'Processing…'),
 			scheduledText: t('assistant', 'Waiting…'),
 			submitBtnAriaText: t('assistant', 'Submit'),
@@ -257,7 +327,74 @@ export default {
 						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
 							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
 							: '')
+				: this.idlePlaceholder
+		},
+		idlePlaceholder() {
+			return this.slashTaskTypes.length > 0
+				? this.slashPlaceholderText
 				: this.placeholderText
+		},
+		ariaLabel() {
+			// the slash hint is exposed as aria-placeholder, keep the label short
+			return this.placeholder === this.idlePlaceholder
+				? this.placeholderText
+				: this.placeholder
+		},
+		slashQuery() {
+			if (this.slashTaskTypes.length === 0) {
+				return null
+			}
+			const match = /^\/(\S*)/.exec(this.chatContent)
+			// "/ something" is a message that starts with a slash, not a command
+			if (!match || (match[1] === '' && this.chatContent.length > 1)) {
+				return null
+			}
+			return match[1]
+		},
+		slashMatches() {
+			if (this.slashQuery === null) {
+				return []
+			}
+			const query = normalizeSlashText(this.slashQuery)
+			if (query === '') {
+				return this.slashTaskTypes
+			}
+			return this.slashTaskTypes
+				.map((taskType, index) => {
+					const name = normalizeSlashText(taskType.name)
+					const words = (taskType.name ?? '').split(/\s+/).map(normalizeSlashText)
+					// last segment of the ID, e.g. "ocr" in "core:image2text:ocr"
+					const idPart = normalizeSlashText(taskType.id.split(':').pop())
+					const rank = name === query || idPart === query
+						? 0
+						: name.startsWith(query)
+							? 1
+							: words.some(word => word.startsWith(query))
+								? 2
+								: name.includes(query)
+									? 3
+									: idPart.startsWith(query)
+										? 4
+										: null
+					return { taskType, index, rank }
+				})
+				.filter(entry => entry.rank !== null)
+				.sort((a, b) => a.rank - b.rank || a.index - b.index)
+				.map(entry => entry.taskType)
+		},
+		slashMenuOpen() {
+			return !this.disabled && !this.slashMenuDismissed && this.slashMatches.length > 0
+		},
+		slashMenuAria() {
+			if (!this.slashMenuOpen) {
+				return {}
+			}
+			return {
+				'aria-haspopup': 'listbox',
+				'aria-controls': this.slashMenuId,
+				'aria-expanded': 'true',
+				'aria-activedescendant': this.slashOptionId(this.slashActiveIndex),
+			}
 		},
 		notifyBtnTitle() {
 			return this.isNotifyEnabled
@@ -267,6 +404,15 @@ export default {
 	},
 
 	watch: {
+		chatContent(content) {
+			// a dismissed menu comes back with the next command
+			if (!content.startsWith('/')) {
+				this.slashMenuDismissed = false
+			}
+		},
+		slashQuery() {
+			this.slashActiveIndex = 0
+		},
 		'loading.llmGeneration': function(generating) {
 			clearTimeout(this.notifyBannerTimer)
 			this.notifyBannerDue = false
@@ -373,6 +519,40 @@ export default {
 				this.attachedFileIds = Array.from(new Set([...this.attachedFileIds, ...fileIds]))
 			}
 		},
+		slashOptionId(index) {
+			return this.slashMenuId + '-option-' + index
+		},
+		slashIcon(taskType) {
+			return SLASH_CATEGORY_ICONS[taskType.category?.id] ?? MoreHorizSymbol
+		},
+		onSlashKeydown(event) {
+			if (!this.slashMenuOpen || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) {
+				return
+			}
+			const count = this.slashMatches.length
+			if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+				const step = event.key === 'ArrowDown' ? 1 : -1
+				this.slashActiveIndex = (this.slashActiveIndex + step + count) % count
+				this.$nextTick(() => {
+					document.getElementById(this.slashOptionId(this.slashActiveIndex))
+						?.scrollIntoView({ block: 'nearest' })
+				})
+			} else if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+				this.selectSlashCommand(this.slashMatches[this.slashActiveIndex] ?? this.slashMatches[0])
+			} else if (event.key === 'Escape') {
+				this.slashMenuDismissed = true
+			} else {
+				return
+			}
+			event.preventDefault()
+			event.stopPropagation()
+		},
+		selectSlashCommand(taskType) {
+			// everything after the command becomes the input of the task
+			const text = this.chatContent.replace(/^\/\S*\s*/, '')
+			this.$emit('update:chatContent', '')
+			this.$emit('slash-command', { taskTypeId: taskType.id, text })
+		},
 		onDeleteAttachedFile(fileId) {
 			this.attachedFileIds = this.attachedFileIds.filter(id => id !== fileId)
 		},
@@ -424,6 +604,69 @@ export default {
 	@media (prefers-reduced-motion: reduce) {
 		:deep(&__thinking > div) {
 			animation: none;
+		}
+	}
+
+	&__editor {
+		position: relative;
+		flex: 1 1 auto;
+		min-width: 0;
+	}
+
+	&__slash-menu {
+		position: absolute;
+		inset-inline-start: 0;
+		bottom: calc(100% + var(--default-grid-baseline));
+		width: min(100%, 560px);
+		z-index: 10;
+		max-height: min(360px, 50vh);
+		overflow-y: auto;
+		padding: var(--default-grid-baseline);
+		box-sizing: border-box;
+		border: 1px solid var(--color-border);
+		border-radius: var(--border-radius-container);
+		background-color: var(--color-main-background);
+		box-shadow: 0 1px 10px var(--color-box-shadow);
+	}
+
+	&__slash-option {
+		display: flex;
+		align-items: center;
+		gap: calc(2 * var(--default-grid-baseline));
+		min-height: var(--default-clickable-area);
+		padding: var(--default-grid-baseline) calc(2 * var(--default-grid-baseline));
+		box-sizing: border-box;
+		border-radius: var(--border-radius-element);
+		cursor: pointer;
+
+		&--active {
+			background-color: var(--color-background-hover);
+		}
+
+		&__icon {
+			flex-shrink: 0;
+		}
+
+		&__text {
+			display: flex;
+			flex-direction: column;
+			min-width: 0;
+		}
+
+		&__name {
+			font-weight: bold;
+		}
+
+		&__name,
+		&__description {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		&__description {
+			color: var(--color-text-maxcontrast);
+			font-size: var(--font-size-small);
 		}
 	}
 
