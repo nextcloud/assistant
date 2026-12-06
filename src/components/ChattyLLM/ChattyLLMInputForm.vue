@@ -243,8 +243,12 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:editing-message-id="editingMessageId"
 						@regenerate="runRegenerationTask"
-						@delete="deleteMessage" />
+						@delete="deleteMessage"
+						@edit-start="editingMessageId = $event"
+						@edit-cancel="editingMessageId = null"
+						@edit-submit="editMessage" />
 					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
 						<NcButton
 							:aria-label="t('assistant', 'Retry response generation')"
@@ -472,6 +476,7 @@ export default {
 				newHumanMessage: false,
 				newSession: false,
 				messageDelete: false,
+				messageEdit: false,
 				sessionsDelete: false,
 				assignmentNotify: false,
 				taskPosition: null,
@@ -480,6 +485,8 @@ export default {
 			msgLimit: 20,
 			titleActionsOpen: false,
 			editingTitle: false,
+			// ID of the message that is being edited inline
+			editingMessageId: null,
 			pollMessageGenerationTimerId: null,
 			pollMessageGenerationCancel: null,
 			// title generation polls by task ID, shared between their trackers
@@ -628,6 +635,7 @@ export default {
 			this.msgCursor = 0
 			this.messages = []
 			this.editingTitle = false
+			this.editingMessageId = null
 			if (this.$refs.inputComponent) {
 				this.$refs.inputComponent.focus()
 			}
@@ -1318,6 +1326,56 @@ export default {
 				showError(error?.response?.data?.error ?? t('assistant', 'Error deleting message'))
 			} finally {
 				this.loading.messageDelete = false
+			}
+		},
+
+		/**
+		 * Replace the text of a human message, drop the messages after it and generate a new answer
+		 *
+		 * @param {number} messageId The ID of the edited message
+		 * @param {string} content The new text of the message
+		 */
+		async editMessage(messageId, content) {
+			const sessionId = this.active.id
+			const index = this.messages.findIndex(m => m.id === messageId)
+			const isFirstHumanMessage = index !== -1
+				&& !this.messages.slice(0, index).some(m => m.role === Roles.HUMAN)
+				&& this.allMessagesLoaded
+			try {
+				this.loading.messageEdit = true
+				const response = await axios.put(getChatURL(`/sessions/${sessionId}/messages/${messageId}`), { content })
+				if (this.active?.id !== sessionId) {
+					return
+				}
+				if (index !== -1) {
+					this.messages.splice(index, this.messages.length - index, response.data)
+				}
+				this.editingMessageId = null
+				// the actions proposed in a replaced answer are gone
+				this.active.sessionAgencyPendingActions = null
+			} catch (error) {
+				console.error('editMessage error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error editing the message'))
+				return
+			} finally {
+				this.loading.messageEdit = false
+			}
+			if (isFirstHumanMessage) {
+				// the backend keeps a title that was taken from the first message in sync with it
+				this.syncSessionTitle(sessionId)
+			}
+			await this.runGenerationTask(sessionId)
+		},
+
+		async syncSessionTitle(sessionId) {
+			try {
+				const response = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
+				const session = this.sessions?.find(s => s.id === sessionId)
+				if (session && response.data?.sessionTitle) {
+					session.title = response.data.sessionTitle
+				}
+			} catch (error) {
+				console.error('syncSessionTitle error:', error)
 			}
 		},
 

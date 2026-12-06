@@ -503,6 +503,43 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
+	 * Edit a message
+	 *
+	 * Replace the text of one of the user's messages and delete all the messages that follow it.
+	 * A new answer can then be generated for the session.
+	 *
+	 * @param int $sessionId The session ID
+	 * @param int $messageId The message ID
+	 * @param string $content The new text of the message
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatMessage, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: The message has been edited and the following messages have been deleted
+	 * 400: The message cannot be edited
+	 * 401: Not logged in
+	 * 404: The session or the message was not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function editMessage(int $sessionId, int $messageId, string $content): JSONResponse {
+		try {
+			$message = $this->chatService->editHumanMessage($this->userId, $sessionId, $messageId, $content);
+			return new JSONResponse($message->jsonSerialize());
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to edit a chat message', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to edit the message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			$error = $e->getMessage() === 'session_already_thinking'
+				? $this->l10n->t('Wait for the current answer before editing a message')
+				: $e->getMessage();
+			return new JSONResponse(['error' => $error], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
 	 * Generate a new assistant message
 	 *
 	 * Schedule a task to generate a new message for a session

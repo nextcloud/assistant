@@ -7,13 +7,16 @@
 		class="message"
 		@mouseover="showMessageActions = true"
 		@mouseleave="showMessageActions = false">
-		<MessageActions v-show="showMessageActions"
+		<MessageActions v-show="showMessageActions && !editing"
 			class="message__actions"
 			:show-regenerate="showRegenerate"
+			:show-edit="showEdit"
+			:edit-disabled="editDisabled"
 			:delete-loading="deleteLoading"
 			:regenerate-loading="regenerateLoading"
 			@copy="copyMessage(message.content)"
 			@regenerate="$emit('regenerate')"
+			@edit="$emit('edit')"
 			@delete="$emit('delete')" />
 		<div class="message__header">
 			<div class="message__header__role">
@@ -90,7 +93,39 @@
 				:variant="index === parsedSources.length - 1 ? 'primary' : 'secondary'"
 				style="display: block; margin-bottom: 0.5em;" />
 		</div>
-		<NcRichText class="message__content"
+		<form v-if="editing"
+			class="message__content message__editor"
+			@submit.prevent="submitEdit">
+			<NcTextArea ref="editInput"
+				v-model="editedContent"
+				label-outside
+				:aria-label="t('assistant', 'Edit message')"
+				:aria-describedby="hasLaterMessages ? editHintId : undefined"
+				:disabled="editLoading"
+				resize="vertical"
+				rows="3"
+				@keydown="onEditKeydown" />
+			<div class="message__editor__footer">
+				<span v-if="hasLaterMessages" :id="editHintId" class="message__editor__hint">
+					{{ t('assistant', 'Later messages will be replaced') }}
+				</span>
+				<NcButton variant="tertiary"
+					:disabled="editLoading"
+					@click="$emit('edit-cancel')">
+					{{ t('assistant', 'Cancel') }}
+				</NcButton>
+				<NcButton type="submit"
+					variant="primary"
+					:disabled="!canSubmitEdit">
+					<template v-if="editLoading" #icon>
+						<NcLoadingIcon :size="20" />
+					</template>
+					{{ t('assistant', 'Send') }}
+				</NcButton>
+			</div>
+		</form>
+		<NcRichText v-else
+			class="message__content"
 			:text="streaming ? streamedMessageContent : message.content"
 			:use-extended-markdown="true"
 			:reference-limit="1"
@@ -124,6 +159,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcChip from '@nextcloud/vue/components/NcChip'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import MessageActions from './MessageActions.vue'
@@ -159,6 +195,7 @@ export default {
 
 		MessageActions,
 		NcChip,
+		NcTextArea,
 	},
 
 	props: {
@@ -191,9 +228,29 @@ export default {
 			type: Object,
 			default: null,
 		},
+		showEdit: {
+			type: Boolean,
+			default: false,
+		},
+		editDisabled: {
+			type: Boolean,
+			default: false,
+		},
+		editing: {
+			type: Boolean,
+			default: false,
+		},
+		editLoading: {
+			type: Boolean,
+			default: false,
+		},
+		hasLaterMessages: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['delete', 'regenerate', 'edit', 'edit-cancel', 'edit-submit'],
 
 	data: () => {
 		return {
@@ -206,6 +263,8 @@ export default {
 			// TODO This can be removed (and all the custom extract+resolve logic) when fixed in NcRichText
 			references: [],
 			streamedMessageContent: '',
+			editedContent: '',
+			editHintId: 'message-edit-hint-' + Math.random().toString(36).slice(2),
 		}
 	},
 
@@ -230,9 +289,36 @@ export default {
 		isOutput() {
 			return this.message.role === 'assistant'
 		},
+		canSubmitEdit() {
+			const content = this.editedContent.trim()
+			return !this.editLoading
+				&& (content !== '' || this.fileAttachments.length > 0)
+		},
 	},
 
 	watch: {
+		editLoading(loading) {
+			// the message stays in edit mode when saving failed
+			if (!loading && this.editing) {
+				this.$nextTick(() => this.$refs.editInput?.focus())
+			}
+		},
+		editing: {
+			immediate: true,
+			handler(editing) {
+				if (!editing) {
+					return
+				}
+				this.editedContent = this.message.content ?? ''
+				this.$nextTick(() => {
+					const textarea = this.$refs.editInput?.$el.querySelector('textarea')
+					if (textarea) {
+						textarea.focus()
+						textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+					}
+				})
+			},
+		},
 		// Pseudo streaming
 		'message.content': async function(messageContent, oldMessageContent) {
 			if (!this.streaming) {
@@ -259,6 +345,24 @@ export default {
 	},
 
 	methods: {
+		onEditKeydown(event) {
+			if (event.key === 'Escape') {
+				// keep the key away from the generation cancel and the host page
+				event.stopPropagation()
+				if (!this.editLoading) {
+					this.$emit('edit-cancel')
+				}
+			} else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+				event.preventDefault()
+				this.submitEdit()
+			}
+		},
+		submitEdit() {
+			if (!this.canSubmitEdit) {
+				return
+			}
+			this.$emit('edit-submit', this.editedContent.trim())
+		},
 		copyMessage(message) {
 			navigator.clipboard.writeText(message)
 			showSuccess(t('assistant', 'Message copied to clipboard'))
@@ -379,6 +483,26 @@ export default {
 
 		:deep(.widget-default), :deep(.widget-custom) {
 			width: auto !important;
+		}
+	}
+
+	&__editor {
+		display: flex;
+		flex-direction: column;
+		gap: calc(var(--default-grid-baseline) * 2);
+		margin-top: var(--default-grid-baseline);
+
+		&__footer {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: center;
+			justify-content: flex-end;
+			gap: calc(var(--default-grid-baseline) * 2);
+		}
+
+		&__hint {
+			flex: 1 1 auto;
+			color: var(--color-text-maxcontrast);
 		}
 	}
 

@@ -13,6 +13,16 @@
 				<ContentCopyIcon :size="20" />
 			</template>
 		</NcButton>
+		<NcButton v-if="showEdit"
+			variant="tertiary"
+			:aria-label="t('assistant', 'Edit message')"
+			:title="t('assistant', 'Edit message')"
+			:disabled="editDisabled"
+			@click="$emit('edit', $event)">
+			<template #icon>
+				<NcIconSvgWrapper :svg="editSvg" :size="20" />
+			</template>
+		</NcButton>
 		<NcButton v-if="showRegenerate"
 			variant="tertiary"
 			:aria-label="t('assistant', 'Regenerate message')"
@@ -48,7 +58,9 @@ import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import EditSvg from '@material-symbols/svg-700/outlined/edit.svg?raw'
 
 export default {
 	name: 'MessageActions',
@@ -58,11 +70,20 @@ export default {
 		TrashCanOutlineIcon,
 		ReloadIcon,
 		NcButton,
+		NcIconSvgWrapper,
 		NcLoadingIcon,
 	},
 
 	props: {
 		showRegenerate: {
+			type: Boolean,
+			default: false,
+		},
+		showEdit: {
+			type: Boolean,
+			default: false,
+		},
+		editDisabled: {
 			type: Boolean,
 			default: false,
 		},
@@ -76,7 +97,13 @@ export default {
 		},
 	},
 
-	emits: ['copy', 'delete', 'regenerate'],
+	emits: ['copy', 'delete', 'edit', 'regenerate'],
+
+	data() {
+		return {
+			editSvg: EditSvg,
+		}
+	},
 }
 </script>
 

@@ -417,6 +417,133 @@ class ChatService {
 	}
 
 	/**
+	 * Replace the text of a human message and delete all the messages that follow it.
+	 * The caller then schedules a new answer for the session.
+	 *
+	 * With the Context Agent, the agent state of the session is rewound to the state it had
+	 * before the edited message was answered, so that the agent forgets the replaced messages.
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function editHumanMessage(?string $userId, int $sessionId, int $messageId, string $content): Message {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+		if (strlen($content) > Application::MAX_TEXT_INPUT_LENGTH) {
+			throw new BadRequestException($this->l10n->t('The new message is too long'));
+		}
+		$content = trim($content);
+
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($session->getAssignmentId() !== null) {
+			throw new BadRequestException($this->l10n->t('Messages of scheduled tasks cannot be edited'));
+		}
+
+		try {
+			$message = $this->messageMapper->getMessageById($sessionId, $messageId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Message not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($message->getRole() !== Message::ROLE_HUMAN) {
+			throw new BadRequestException($this->l10n->t('Only your own messages can be edited'));
+		}
+		$attachments = $message->jsonSerialize()['attachments'];
+		foreach ($attachments as $attachment) {
+			if (($attachment['type'] ?? null) === 'Audio') {
+				throw new BadRequestException($this->l10n->t('Voice messages cannot be edited'));
+			}
+		}
+		if ($content === '' && $attachments === []) {
+			throw new BadRequestException($this->l10n->t('Message content is empty'));
+		}
+
+		// the answer that is being generated would be stored after the edited message
+		$this->checkIfSessionIsThinking($userId, 'chatty-llm:' . $sessionId);
+
+		$conversationToken = $session->getAgencyConversationToken();
+		if ($this->isContextAgentAvailable()) {
+			$conversationToken = $this->getConversationTokenBefore($userId, $sessionId, $messageId, $conversationToken);
+		}
+
+		try {
+			$isFirstHumanMessage = !$this->messageMapper->hasHumanMessagesBefore($sessionId, $messageId);
+			$oldContent = $message->getContent();
+
+			$this->db->beginTransaction();
+			$message->setContent($content);
+			$this->messageMapper->update($message);
+			$this->messageMapper->deleteMessagesAfter($sessionId, $messageId);
+			$session->setAgencyConversationToken($conversationToken);
+			// actions proposed in a replaced answer must not be confirmed anymore
+			$session->setAgencyPendingActions(null);
+			$session->setIsSummaryUpToDate(false);
+			// keep a title that was derived from the edited first message in sync with it
+			if ($isFirstHumanMessage && $session->getTitle() === $this->truncateTitle($oldContent)) {
+				$session->setTitle($this->truncateTitle($content));
+			}
+			$this->sessionMapper->update($session);
+			$this->db->commit();
+		} catch (Exception|\RuntimeException $e) {
+			if ($this->db->inTransaction()) {
+				$this->db->rollBack();
+			}
+			throw new InternalException(previous: $e);
+		}
+		return $message;
+	}
+
+	/**
+	 * Get the Context Agent conversation token the session had before the given human message was answered.
+	 * It is the token that was passed to the task that generated the first answer after the message.
+	 *
+	 * @throws BadRequestException When the agent state before the message is not available anymore
+	 * @throws InternalException
+	 */
+	private function getConversationTokenBefore(string $userId, int $sessionId, int $messageId, ?string $currentToken): ?string {
+		try {
+			$nextAnswer = $this->messageMapper->getFirstMessageAfter($sessionId, $messageId, Message::ROLE_ASSISTANT);
+			$isFirstHumanMessage = !$this->messageMapper->hasHumanMessagesBefore($sessionId, $messageId);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($nextAnswer === null) {
+			// the message was not answered yet, the agent has not seen it
+			return $currentToken;
+		}
+		if ($isFirstHumanMessage) {
+			// the agent state starts from scratch
+			return null;
+		}
+		$taskId = $nextAnswer->getOcpTaskId();
+		if ($taskId > 0) {
+			try {
+				$task = $this->taskProcessingManager->getUserTask($taskId, $userId);
+				$token = $task->getInput()['conversation_token'] ?? null;
+				if (is_string($token)) {
+					return $token === '' || $token === self::EMPTY_CONVERSATION_TOKEN ? null : $token;
+				}
+			} catch (\OCP\TaskProcessing\Exception\NotFoundException) {
+				// the task was cleaned up
+			} catch (\OCP\TaskProcessing\Exception\Exception $e) {
+				throw new InternalException(previous: $e);
+			}
+		}
+		// without the earlier agent state, the agent would still remember the replaced messages
+		throw new BadRequestException($this->l10n->t('This message is too old to be edited. Edit a more recent message or start a new conversation.'));
+	}
+
+	/**
 	 * @throws InternalException
 	 * @throws BadRequestException
 	 * @throws NotFoundException
