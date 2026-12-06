@@ -169,6 +169,34 @@
 							</template>
 							{{ t('assistant', 'Regenerate title') }}
 						</NcActionButton>
+						<NcActionSeparator />
+						<NcActionButton :disabled="!canExport" close-after-click @click="onSaveConversationToFiles">
+							<template #icon>
+								<NcIconSvgWrapper :svg="exportIcons.save" :size="20" />
+							</template>
+							{{ t('assistant', 'Save to Files…') }}
+						</NcActionButton>
+						<NcActionButton :disabled="!canExport" close-after-click @click="onDownloadConversation">
+							<template #icon>
+								<NcIconSvgWrapper :svg="exportIcons.download" :size="20" />
+							</template>
+							{{ t('assistant', 'Download') }}
+						</NcActionButton>
+						<NcActionButton :disabled="!canExport" close-after-click @click="onCopyConversationMarkdown">
+							<template #icon>
+								<NcIconSvgWrapper :svg="exportIcons.markdown" :size="20" />
+							</template>
+							{{ t('assistant', 'Copy as Markdown') }}
+						</NcActionButton>
+						<NcActionButton v-if="talkAvailable"
+							:disabled="!canExport"
+							close-after-click
+							@click="sendToTalkFileName = exportFileName(getSessionTitle(active))">
+							<template #icon>
+								<NcIconSvgWrapper :svg="exportIcons.talk" :size="20" />
+							</template>
+							{{ t('assistant', 'Send to Talk…') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -307,6 +335,10 @@
 				</NcButton>
 			</template>
 		</NcDialog>
+		<SendToTalkDialog v-if="sendToTalkFileName !== null"
+			:file-name="sendToTalkFileName"
+			:get-content="getConversationMarkdown"
+			@close="sendToTalkFileName = null" />
 	</div>
 </template>
 
@@ -335,15 +367,30 @@ import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcActionSeparator from '@nextcloud/vue/components/NcActionSeparator'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import SaveSvg from '@material-symbols/svg-700/outlined/save.svg?raw'
+import DownloadSvg from '@material-symbols/svg-700/outlined/download.svg?raw'
+import MarkdownSvg from '@material-symbols/svg-700/outlined/markdown.svg?raw'
+import ForumSvg from '@material-symbols/svg-700/outlined/forum.svg?raw'
 
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
+import SendToTalkDialog from './SendToTalkDialog.vue'
+import {
+	conversationToMarkdown,
+	downloadTextFile,
+	exportFileName,
+	fetchAllMessages,
+	getTalkAttachmentFolder,
+	writeUniqueFile,
+} from './conversationExport.js'
 
 import axios, { isCancel } from '@nextcloud/axios'
-import { showError } from '@nextcloud/dialogs'
+import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
@@ -402,11 +449,14 @@ export default {
 		NcButton,
 		NcLoadingIcon,
 		NcDialog,
+		NcActionSeparator,
+		NcIconSvgWrapper,
 
 		ConversationBox,
 		EditableTextField,
 		InputArea,
 		NoSession,
+		SendToTalkDialog,
 	},
 
 	mixins: [navAutoCollapse],
@@ -480,6 +530,16 @@ export default {
 			msgLimit: 20,
 			titleActionsOpen: false,
 			editingTitle: false,
+			exportIcons: {
+				save: SaveSvg,
+				download: DownloadSvg,
+				markdown: MarkdownSvg,
+				talk: ForumSvg,
+			},
+			// Talk is only offered when it is enabled and allows attachments
+			talkAvailable: getTalkAttachmentFolder() !== null,
+			// file name of the conversation to send to Talk while the dialog is open
+			sendToTalkFileName: null,
 			pollMessageGenerationTimerId: null,
 			pollMessageGenerationCancel: null,
 			// title generation polls by task ID, shared between their trackers
@@ -577,6 +637,9 @@ export default {
 			return this.sessions !== null
 				&& this.sessions.length > 0
 				&& this.selectedSessionIds.length === this.sessions.length
+		},
+		canExport() {
+			return !this.loading.initialMessages && (this.messages?.length ?? 0) > 0
 		},
 		isAssignmentDetailsLoaded() {
 			return this.isAssignment && !!this.assignmentDetails?.id && this.active?.assignment_id === this.assignmentDetails.id
@@ -860,6 +923,86 @@ export default {
 			}).catch(error => {
 				console.error('Error fetching assignment details:', error)
 			})
+		},
+
+		exportFileName,
+
+		/**
+		 * @return {Promise<string>} The active conversation as a Markdown document
+		 */
+		async getConversationMarkdown() {
+			const session = this.active
+			const messages = await fetchAllMessages(session.id)
+			return conversationToMarkdown(this.getSessionTitle(session), session.timestamp, messages)
+		},
+
+		async onCopyConversationMarkdown() {
+			try {
+				const markdown = this.getConversationMarkdown()
+				if (typeof ClipboardItem !== 'undefined') {
+					// pass the promise: the clipboard write must start in the click handler
+					await navigator.clipboard.write([new ClipboardItem({
+						'text/plain': markdown.then(text => new Blob([text], { type: 'text/plain' })),
+					})])
+				} else {
+					await navigator.clipboard.writeText(await markdown)
+				}
+				showSuccess(t('assistant', 'Conversation copied to clipboard'))
+			} catch (error) {
+				console.error('Copy conversation error:', error)
+				showError(t('assistant', 'Could not copy the conversation'))
+			}
+		},
+
+		async onDownloadConversation() {
+			const fileName = exportFileName(this.getSessionTitle(this.active))
+			try {
+				downloadTextFile(fileName, await this.getConversationMarkdown())
+			} catch (error) {
+				console.error('Download conversation error:', error)
+				showError(t('assistant', 'Could not export the conversation'))
+			}
+		},
+
+		async onSaveConversationToFiles() {
+			const session = this.active
+			let folder = null
+			const picker = getFilePickerBuilder(t('assistant', 'Choose a folder for the conversation'))
+				.setMultiSelect(false)
+				.allowDirectories(true)
+				.setMimeTypeFilter(['httpd/unix-directory'])
+				.setButtonFactory((selectedNodes, currentPath) => {
+					const target = selectedNodes[0]
+					// without a selection the picker passes the current folder
+					const isCurrentFolder = !target || target.path.replace(/\/+$/, '') === currentPath.replace(/\/+$/, '')
+					return [{
+						label: isCurrentFolder
+							? t('assistant', 'Save here')
+							: t('assistant', 'Save in {folder}', { folder: target.basename }),
+						variant: 'primary',
+						callback: () => {
+							folder = target?.path ?? currentPath
+						},
+					}]
+				})
+				.build()
+			try {
+				await picker.pick()
+			} catch (error) {
+				// the picker was closed
+				return
+			}
+			if (folder === null) {
+				return
+			}
+			try {
+				const markdown = conversationToMarkdown(this.getSessionTitle(session), session.timestamp, await fetchAllMessages(session.id))
+				const path = await writeUniqueFile(folder, exportFileName(this.getSessionTitle(session)), markdown)
+				showSuccess(t('assistant', 'Conversation saved as "{path}"', { path }))
+			} catch (error) {
+				console.error('Save conversation error:', error)
+				showError(t('assistant', 'Could not save the conversation'))
+			}
 		},
 
 		onEditSessionTitleClick() {
