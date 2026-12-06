@@ -76,6 +76,7 @@
 				:disabled="disabled"
 				:placeholder="placeholder"
 				:aria-label="placeholder"
+				:autofocus="initialAttachedFileIds.length > 0"
 				:maxlength="64_000"
 				:multiline="isMobile"
 				dir="auto"
@@ -196,6 +197,10 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		initialAttachedFileIds: {
+			type: Array,
+			default: () => [],
+		},
 	},
 
 	emits: [
@@ -226,7 +231,7 @@ export default {
 			chooseFromNextcloudText: t('assistant', 'Select from Nextcloud'),
 			isRecording: false,
 			isUploading: false,
-			attachedFileIds: [],
+			attachedFileIds: [...this.initialAttachedFileIds],
 			audioChatAvailable: loadState('assistant', 'audio_chat_available', false),
 			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
 			picker: (callback) => getFilePickerBuilder(t('assistant', 'Choose a file'))
@@ -257,7 +262,9 @@ export default {
 						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
 							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
 							: '')
-				: this.placeholderText
+				: this.attachedFileIds.length > 0
+					? n('assistant', 'Ask a question about the attached file…', 'Ask a question about the attached files…', this.attachedFileIds.length)
+					: this.placeholderText
 		},
 		notifyBtnTitle() {
 			return this.isNotifyEnabled
