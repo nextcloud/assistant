@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Assistant\Search;
+
+use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\Session;
+use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCP\DB\Exception;
+use OCP\IL10N;
+use OCP\IURLGenerator;
+use OCP\IUser;
+use OCP\Search\IFilteringProvider;
+use OCP\Search\ISearchQuery;
+use OCP\Search\SearchResult;
+use OCP\Search\SearchResultEntry;
+use Psr\Log\LoggerInterface;
+
+/**
+ * Finds the user's chat conversations by title and message content in the unified search
+ */
+class ConversationSearchProvider implements IFilteringProvider {
+	/** Number of characters of the matching message shown in a result */
+	private const SNIPPET_LENGTH = 120;
+	/** Number of characters shown before the match in a snippet */
+	private const SNIPPET_CONTEXT = 30;
+
+	public function __construct(
+		private SessionMapper $sessionMapper,
+		private MessageMapper $messageMapper,
+		private IURLGenerator $urlGenerator,
+		private IL10N $l10n,
+		private LoggerInterface $logger,
+	) {
+	}
+
+	public function getId(): string {
+		return Application::APP_ID . '_conversations';
+	}
+
+	public function getName(): string {
+		return $this->l10n->t('Assistant conversations');
+	}
+
+	public function getOrder(string $route, array $routeParameters): ?int {
+		if (str_starts_with($route, Application::APP_ID . '.')) {
+			// conversations first when searching from the assistant page
+			return -1;
+		}
+		return 40;
+	}
+
+	public function getSupportedFilters(): array {
+		return ['term', 'since', 'until'];
+	}
+
+	public function getAlternateIds(): array {
+		return [];
+	}
+
+	public function getCustomFilters(): array {
+		return [];
+	}
+
+	public function search(IUser $user, ISearchQuery $query): SearchResult {
+		$term = trim($query->getTerm());
+		if ($term === '') {
+			return SearchResult::complete($this->getName(), []);
+		}
+		$limit = $query->getLimit();
+		$offset = (int)$query->getCursor();
+		$since = $query->getFilter('since')?->get();
+		$until = $query->getFilter('until')?->get();
+		$userId = $user->getUID();
+
+		try {
+			$sessionIds = $this->sessionMapper->searchUserSessionIds(
+				$userId,
+				$term,
+				$since instanceof \DateTimeInterface ? $since->getTimestamp() : null,
+				$until instanceof \DateTimeInterface ? $until->getTimestamp() : null,
+				$limit,
+				$offset,
+			);
+			$sessions = [];
+			foreach ($this->sessionMapper->getUserSessionsByIds($userId, $sessionIds) as $session) {
+				$sessions[$session->getId()] = $session;
+			}
+			$messageContents = $this->messageMapper->getLatestMatchingMessageContents(array_keys($sessions), $term);
+		} catch (Exception $e) {
+			$this->logger->warning('Failed to search the chat conversations', ['exception' => $e]);
+			return SearchResult::complete($this->getName(), []);
+		}
+
+		$iconUrl = $this->urlGenerator->imagePath(Application::APP_ID, 'app-dark.svg');
+		$entries = [];
+		// keep the order of the search query: newest first
+		foreach ($sessionIds as $sessionId) {
+			if (!isset($sessions[$sessionId])) {
+				continue;
+			}
+			$session = $sessions[$sessionId];
+			$subline = isset($messageContents[$sessionId])
+				? $this->getSnippet($messageContents[$sessionId], $term)
+				: (string)$this->l10n->l('date', $session->getTimestamp());
+			$entries[] = new SearchResultEntry(
+				'',
+				$this->getTitle($session),
+				$subline,
+				$this->urlGenerator->linkToRouteAbsolute('assistant.assistant.getAssistantStandalonePage', ['sessionId' => $sessionId]),
+				$iconUrl,
+			);
+		}
+
+		if (count($sessionIds) < $limit) {
+			return SearchResult::complete($this->getName(), $entries);
+		}
+		return SearchResult::paginated($this->getName(), $entries, $offset + count($sessionIds));
+	}
+
+	private function getTitle(Session $session): string {
+		$title = trim($session->getTitle() ?? '');
+		if ($title !== '') {
+			return $title;
+		}
+		return $this->l10n->t('Untitled conversation');
+	}
+
+	/**
+	 * Get a short single-line excerpt of a message around the first occurrence of the term
+	 */
+	private function getSnippet(string $content, string $term): string {
+		// flatten the markdown a bit, the result is shown as plain text on one line
+		$text = preg_replace(['/\*\*|__|`|#|\|/u', '/-{3,}/u', '/\s+/u'], ['', ' ', ' '], $content) ?? $content;
+		$text = trim($text);
+		$position = mb_stripos($text, $term);
+		$start = 0;
+		if ($position !== false && $position > self::SNIPPET_CONTEXT) {
+			$start = $position - self::SNIPPET_CONTEXT;
+			// start at a word boundary
+			$space = mb_strpos($text, ' ', $start);
+			if ($space !== false && $space < $position) {
+				$start = $space + 1;
+			}
+		}
+		$snippet = mb_substr($text, $start, self::SNIPPET_LENGTH);
+		if ($start > 0) {
+			$snippet = '…' . $snippet;
+		}
+		if ($start + self::SNIPPET_LENGTH < mb_strlen($text)) {
+			$snippet = rtrim($snippet) . '…';
+		}
+		return $snippet;
+	}
+}

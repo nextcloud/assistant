@@ -156,6 +156,60 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Find the user's chat sessions (not the ones of assignments) whose title or a visible message
+	 * (not a system message) contains the search term, case-insensitive. Newest sessions first.
+	 *
+	 * @param string $userId
+	 * @param string $term
+	 * @param int|null $since Only sessions created at or after this Unix timestamp
+	 * @param int|null $until Only sessions created at or before this Unix timestamp
+	 * @param int $limit
+	 * @param int $offset
+	 * @return list<int> Session IDs
+	 * @throws \OCP\DB\Exception
+	 */
+	public function searchUserSessionIds(string $userId, string $term, ?int $since, ?int $until, int $limit, int $offset = 0): array {
+		$qb = $this->db->getQueryBuilder();
+		$pattern = '%' . $this->db->escapeLikeParameter($term) . '%';
+		$qb->select('s.id', 's.timestamp')
+			->from($this->getTableName(), 's')
+			->leftJoin('s', 'assistant_chat_msgs', 'm', $qb->expr()->andX(
+				$qb->expr()->eq('m.session_id', 's.id'),
+				$qb->expr()->neq('m.role', $qb->createNamedParameter(Message::ROLE_SYSTEM, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->iLike('m.content', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)),
+			))
+			->where($qb->expr()->eq('s.user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->isNull('s.assignment_id'))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->iLike('s.title', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->isNotNull('m.id'),
+			))
+			->groupBy('s.id', 's.timestamp')
+			->orderBy('s.timestamp', 'DESC')
+			->addOrderBy('s.id', 'DESC')
+			->setMaxResults($limit)
+			->setFirstResult($offset);
+
+		if ($since !== null) {
+			$qb->andWhere($qb->expr()->gte('s.timestamp', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
+		}
+		if ($until !== null) {
+			$qb->andWhere($qb->expr()->lte('s.timestamp', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT)));
+		}
+
+		$sessionIds = [];
+		$result = $qb->executeQuery();
+		try {
+			while ($row = $result->fetch()) {
+				$sessionIds[] = (int)$row['id'];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		return $sessionIds;
+	}
+
+	/**
 	 * @return array<Session>
 	 * @throws \OCP\DB\Exception
 	 */
