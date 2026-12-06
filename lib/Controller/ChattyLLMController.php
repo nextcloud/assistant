@@ -207,20 +207,24 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param ?int $timestamp The session creation date
 	 * @param ?string $title The session title
-	 * @return JSONResponse<Http::STATUS_OK, array{session: AssistantChatSession}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 * @param ?string $chat_mode The mode of the session: "agent" to answer with the Context Agent, "chat" to answer with the chat model, null for the default
+	 * @return JSONResponse<Http::STATUS_OK, array{session: AssistantChatSession}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 *
 	 * 200: Chat session has been successfully created
+	 * 400: Unknown chat mode
 	 * 401: User is either not logged in or not found
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function newSession(?int $timestamp = null, ?string $title = null): JSONResponse {
+	public function newSession(?int $timestamp = null, ?string $title = null, ?string $chat_mode = null): JSONResponse {
 		try {
-			$session = $this->chatService->createChatSession($this->userId, $timestamp, $title);
+			$session = $this->chatService->createChatSession($this->userId, $timestamp, $title, chatMode: $chat_mode);
 			return new JSONResponse([
 				'session' => $session->jsonSerialize(),
 			]);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to create a chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to create a chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -298,18 +302,22 @@ class ChattyLLMController extends OCSController {
 	 * @param integer $sessionId The chat session ID
 	 * @param string|null $title The new chat session title
 	 * @param bool|null $is_remembered The new is_remembered status: Whether to remember the insights from this chat session across all chat session
-	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 * @param string|null $chat_mode The new mode of the session: "agent" to answer with the Context Agent, "chat" to answer with the chat model
+	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 *
 	 * 200: The title has been updated successfully
+	 * 400: Unknown chat mode
 	 * 404: The session was not found
 	 * 401: User is not logged in
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null): JSONResponse {
+	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null, ?string $chat_mode = null): JSONResponse {
 		try {
-			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered);
+			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered, $chat_mode);
 			return new JSONResponse();
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to update the chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to update the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
