@@ -5,15 +5,41 @@
 
 <template>
 	<ul :class="'placeholder-list placeholder-list--' + type">
-		<li v-for="(item, index) in placeholderData" :key="index" class="placeholder-item">
-			<div class="placeholder-item__avatar" :style="{ '--avatar-size': item.avatarSize }">
-				<div class="placeholder-item__avatar-circle" />
+		<li v-if="status" class="placeholder-answer">
+			<div class="placeholder-answer__header">
+				<NcAvatar user="Nextcloud Assistant"
+					:display-name="t('assistant', 'Nextcloud Assistant')"
+					:is-no-user="true"
+					:hide-status="true">
+					<template #icon>
+						<AssistantIcon :size="20" />
+					</template>
+				</NcAvatar>
+				<span class="placeholder-answer__name">{{ t('assistant', 'Nextcloud Assistant') }}</span>
 			</div>
-			<div class="placeholder-item__content" :style="{'--last-line-width': item.width}">
-				<div v-for="idx in item.amount" :key="idx" class="placeholder-item__content-line" />
+			<div class="placeholder-answer__body">
+				<p class="placeholder-answer__status" role="status">
+					{{ status.title }}
+				</p>
+				<p v-if="status.detail" class="placeholder-answer__detail">
+					{{ status.detail }}
+				</p>
+				<div class="placeholder-item__content" :style="{ '--last-line-width': placeholderData[0].width }">
+					<div v-for="idx in 3" :key="idx" class="placeholder-item__content-line" />
+				</div>
 			</div>
-			<div v-if="type === 'messages'" class="placeholder-item__info" />
 		</li>
+		<template v-else>
+			<li v-for="(item, index) in placeholderData" :key="index" class="placeholder-item">
+				<div class="placeholder-item__avatar" :style="{ '--avatar-size': item.avatarSize }">
+					<div class="placeholder-item__avatar-circle" />
+				</div>
+				<div class="placeholder-item__content" :style="{'--last-line-width': item.width}">
+					<div v-for="idx in item.amount" :key="idx" class="placeholder-item__content-line" />
+				</div>
+				<div v-if="type === 'messages'" class="placeholder-item__info" />
+			</li>
+		</template>
 		<NcNoteCard
 			v-if="slowPickup"
 			type="warning">
@@ -23,7 +49,12 @@
 </template>
 
 <script>
+import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+
+import AssistantIcon from '../icons/AssistantIcon.vue'
+
+import { getWaitingStatus } from './waitingStatus.js'
 
 const AVATAR = {
 	SIZE: {
@@ -42,6 +73,8 @@ export default {
 	name: 'LoadingPlaceholder',
 
 	components: {
+		AssistantIcon,
+		NcAvatar,
 		NcNoteCard,
 	},
 
@@ -61,9 +94,30 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		/**
+		 * State of the answer generation of the chat (loading object of the chat):
+		 * shows the answer placeholder with a status text instead of a plain skeleton
+		 */
+		generation: {
+			type: Object,
+			default: null,
+		},
+	},
+
+	data() {
+		return {
+			now: Date.now() / 1000,
+			nowTimer: null,
+		}
 	},
 
 	computed: {
+		status() {
+			if (this.type !== 'messages' || this.generation === null) {
+				return null
+			}
+			return getWaitingStatus(this.generation, this.now)
+		},
 		placeholderData() {
 			const data = []
 			for (let i = 0; i < this.count; i++) {
@@ -76,6 +130,17 @@ export default {
 			}
 			return data
 		},
+	},
+
+	mounted() {
+		// keep the time estimate up to date
+		this.nowTimer = setInterval(() => {
+			this.now = Date.now() / 1000
+		}, 5000)
+	},
+
+	beforeUnmount() {
+		clearInterval(this.nowTimer)
 	},
 }
 </script>
@@ -160,6 +225,61 @@ export default {
 			margin-block: 16px 0;
 			margin-inline: 8px;
 			animation-delay: 0.8s;
+		}
+	}
+}
+
+// Answer placeholder of the chat, laid out like a chat message
+.placeholder-answer {
+	padding: calc(2 * var(--default-grid-baseline));
+
+	&__header {
+		display: flex;
+		align-items: center;
+		gap: calc(2 * var(--default-grid-baseline));
+	}
+
+	&__name {
+		font-weight: bold;
+	}
+
+	&__body {
+		// aligned with the text of the chat messages
+		margin-inline-start: 2.6em;
+	}
+
+	&__status,
+	&__detail {
+		margin: 0;
+	}
+
+	&__status {
+		margin-top: var(--default-grid-baseline);
+	}
+
+	&__detail {
+		color: var(--color-text-maxcontrast);
+		font-size: var(--font-size-small);
+	}
+
+	.placeholder-item__content {
+		display: flex;
+		flex-direction: column;
+		gap: calc(2 * var(--default-grid-baseline));
+		max-width: 600px;
+		padding-block: calc(2 * var(--default-grid-baseline)) var(--default-grid-baseline);
+	}
+
+	.placeholder-item__content .placeholder-item__content-line {
+		width: 100%;
+		height: 12px;
+		margin: 0;
+		border-radius: var(--border-radius-element);
+		// start on the solid part of the gradient, also without animation
+		background-position: 0;
+
+		&:last-child {
+			width: var(--last-line-width);
 		}
 	}
 }

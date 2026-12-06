@@ -140,6 +140,7 @@ import { getFilePickerBuilder, showError } from '@nextcloud/dialogs'
 import { loadState } from '@nextcloud/initial-state'
 import { MAX_ATTACHED_FILES, MAX_TEXT_INPUT_LENGTH } from '../../constants.js'
 import { uploadInputFile } from '../../utils.js'
+import { getWaitingStatus } from './waitingStatus.js'
 
 /*
 maxlength calculation (just a rough estimate):
@@ -190,6 +191,7 @@ export default {
 				messageDelete: false,
 				sessionDelete: false,
 				taskPosition: null,
+				taskTiming: null,
 			}),
 		},
 		isNotifyEnabled: {
@@ -209,8 +211,6 @@ export default {
 	data() {
 		return {
 			placeholderText: t('assistant', 'Type a message…'),
-			thinkingText: t('assistant', 'Processing…'),
-			scheduledText: t('assistant', 'Waiting…'),
 			submitBtnAriaText: t('assistant', 'Submit'),
 			notifyBannerText: t('assistant', 'You can close this page. Do you want to be notified when the reply is ready?'),
 			notifyBtnLabel: t('assistant', 'Get notified'),
@@ -251,12 +251,7 @@ export default {
 		},
 		placeholder() {
 			return this.loading.llmGeneration
-				? this.loading.llmRunning
-					? this.thinkingText
-					: this.scheduledText
-						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
-							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
-							: '')
+				? getWaitingStatus(this.loading).title
 				: this.placeholderText
 		},
 		notifyBtnTitle() {

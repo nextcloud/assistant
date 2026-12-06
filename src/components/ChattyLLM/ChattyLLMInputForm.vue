@@ -475,6 +475,8 @@ export default {
 				sessionsDelete: false,
 				assignmentNotify: false,
 				taskPosition: null,
+				// { scheduledAt, startedAt, completionExpectedAt } of the generation task, null while unknown
+				taskTiming: null,
 			},
 			msgCursor: 0,
 			msgLimit: 20,
@@ -492,6 +494,7 @@ export default {
 			autoplayAudioChat: loadState('assistant', 'autoplay_audio_chat', true),
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
+			chatAreaResizeObserver: null,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
 			agencySuggestions: [
 				{
@@ -622,6 +625,7 @@ export default {
 			this.loading.llmGeneration = false
 			this.loading.llmRunning = false
 			this.loading.taskPosition = null
+			this.loading.taskTiming = null
 			this.syncTitleGenerationLoading()
 			this.streamingMessage = null
 			this.chatContent = ''
@@ -660,6 +664,10 @@ export default {
 				window.removeEventListener('keydown', this.onKeydownEscape, true)
 			}
 		},
+		// the answer placeholder grows when its status text changes
+		'loading.taskTiming': 'keepWaitingAnswerInView',
+		'loading.taskPosition': 'keepWaitingAnswerInView',
+		'loading.llmRunning': 'keepWaitingAnswerInView',
 	},
 
 	beforeUnmount() {
@@ -677,9 +685,15 @@ export default {
 		if (this.pollCheckSessionTimeout) {
 			clearTimeout(this.pollCheckSessionTimeout)
 		}
+		this.chatAreaResizeObserver?.disconnect()
 	},
 
 	async mounted() {
+		// the chat area shrinks when banners appear below it (e.g. the notification offer)
+		if (this.$refs.chatArea && window.ResizeObserver) {
+			this.chatAreaResizeObserver = markRaw(new ResizeObserver(() => this.keepWaitingAnswerInView()))
+			this.chatAreaResizeObserver.observe(this.$refs.chatArea)
+		}
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
@@ -790,6 +804,7 @@ export default {
 					this.loading.llmGeneration = false
 					this.loading.llmRunning = false
 					this.loading.taskPosition = null
+					this.loading.taskTiming = null
 					this.streamingMessage = null
 					this.userScrolled = false
 				}
@@ -823,6 +838,14 @@ export default {
 				document.querySelector('#message-placeholder')?.scrollIntoView()
 			})
 			this.focusOnInputField()
+		},
+		/**
+		 * Keep the placeholder of the answer that is being generated visible, unless the user scrolled away
+		 */
+		keepWaitingAnswerInView() {
+			if (this.loading.llmGeneration && !this.streamingMessage) {
+				this.scrollToBottomWhileStreaming()
+			}
 		},
 		scrollToBottomWhileStreaming() {
 			if (this.active === null) {
@@ -1459,6 +1482,7 @@ export default {
 				this.loading.llmGeneration = true
 				this.loading.llmRunning = false
 				this.loading.taskPosition = null
+				this.loading.taskTiming = null
 				this.userScrolled = false
 				const params = {
 					sessionId,
@@ -1514,6 +1538,7 @@ export default {
 					this.loading.llmGeneration = false
 					this.loading.llmRunning = false
 					this.loading.taskPosition = null
+					this.loading.taskTiming = null
 					this.streamingMessage = null
 					this.userScrolled = false
 				}
@@ -1532,6 +1557,7 @@ export default {
 				this.loading.llmGeneration = true
 				this.loading.llmRunning = false
 				this.loading.taskPosition = null
+				this.loading.taskTiming = null
 				this.userScrolled = false
 				const regenerationResponse = await axios.get(getChatURL('/regenerate'), { params: { messageId, sessionId } })
 				const regenerationResponseData = regenerationResponse.data
@@ -1583,6 +1609,7 @@ export default {
 					this.loading.llmGeneration = false
 					this.loading.llmRunning = false
 					this.loading.taskPosition = null
+					this.loading.taskTiming = null
 					this.streamingMessage = null
 					this.userScrolled = false
 				}
@@ -1774,6 +1801,13 @@ export default {
 						} else {
 							console.debug('checkTaskPolling, task is still scheduled or running')
 							this.slowPickup = error.response.data.slow_pickup
+							if (error.response.data.scheduled_at !== undefined) {
+								this.loading.taskTiming = {
+									scheduledAt: error.response.data.scheduled_at ?? null,
+									startedAt: error.response.data.started_at ?? null,
+									completionExpectedAt: error.response.data.completion_expected_at ?? null,
+								}
+							}
 							if (error.response.data.task_status === TASK_STATUS_INT.running) {
 								this.loading.llmRunning = true
 							} else if (error.response.data.task_status === TASK_STATUS_INT.scheduled) {
