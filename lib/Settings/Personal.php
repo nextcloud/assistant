@@ -66,6 +66,7 @@ class Personal implements ISettings {
 
 		$assistantAvailable = $taskProcessingAvailable && $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1', lazy: true) === '1';
 		$assistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
+		$sidePanelEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'side_panel_enabled', '1') === '1';
 
 		$textToImagePickerAvailable = $textToImageAvailable && $this->appConfig->getValueString(Application::APP_ID, 'text_to_image_picker_enabled', '1', lazy: true) === '1';
 		$textToImagePickerEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'text_to_image_picker_enabled', '1') === '1';
@@ -83,6 +84,7 @@ class Personal implements ISettings {
 			'task_processing_available' => $taskProcessingAvailable,
 			'assistant_available' => $assistantAvailable,
 			'assistant_enabled' => $assistantEnabled,
+			'side_panel_enabled' => $sidePanelEnabled,
 			'text_to_image_picker_available' => $textToImagePickerAvailable,
 			'text_to_image_picker_enabled' => $textToImagePickerEnabled,
 			'text_to_sticker_picker_available' => $textToStickerPickerAvailable,

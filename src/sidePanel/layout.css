@@ -1,0 +1,67 @@
+/**
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+/*
+ * Page layout while the Assistant side panel is open. Part of the main bundle so the
+ * app content gets its final size right away when the panel is restored on page load.
+ */
+
+body.assistant-side-panel-open {
+	/* the stored width, clamped so the app content keeps a usable width */
+	--assistant-panel-effective-width: clamp(320px, var(--assistant-panel-width, 420px), max(320px, calc(100vw - 560px)));
+}
+
+@media only screen and (width >= 1024px) {
+	body.assistant-side-panel-open #content,
+	body.assistant-side-panel-open #content-vue {
+		width: calc(100% - var(--body-container-margin) * 3 - var(--assistant-panel-effective-width));
+	}
+
+	/* the Viewer covers the page: leave the panel visible beside it */
+	body.assistant-side-panel-open #viewer.modal-mask {
+		width: calc(100% - var(--body-container-margin) * 2 - var(--assistant-panel-effective-width)) !important;
+	}
+}
+
+/* no text selection and no iframe stealing the pointer while resizing */
+body.assistant-side-panel-resizing {
+	user-select: none;
+	cursor: col-resize;
+}
+
+body.assistant-side-panel-resizing iframe {
+	pointer-events: none;
+}
+
+#assistant-side-panel {
+	position: fixed;
+	top: var(--header-height);
+	inset-inline-end: var(--body-container-margin);
+	z-index: 1000;
+	box-sizing: border-box;
+	display: flex;
+	width: var(--assistant-panel-effective-width);
+	height: var(--body-height);
+	border-radius: var(--body-container-radius);
+	overflow: hidden;
+	background-color: var(--color-main-background);
+	color: var(--color-main-text);
+}
+
+/* above the Viewer which leaves room for it */
+#assistant-side-panel.assistant-side-panel--above-viewer {
+	z-index: 10000;
+}
+
+/* full width overlay on narrow screens */
+@media only screen and (width < 1024px) {
+	#assistant-side-panel {
+		inset-inline: 0;
+		z-index: 2000;
+		width: 100%;
+		height: calc(100% - var(--header-height));
+		border-radius: var(--border-radius-large) var(--border-radius-large) 0 0;
+	}
+}

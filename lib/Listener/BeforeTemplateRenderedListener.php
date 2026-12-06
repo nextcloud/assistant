@@ -68,6 +68,8 @@ class BeforeTemplateRenderedListener implements IEventListener {
 
 			$lastTargetLanguage = $this->config->getUserValue($this->userId, Application::APP_ID, 'last_target_language', '');
 			$this->initialStateService->provideInitialState('last-target-language', $lastTargetLanguage);
+			$sidePanelEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'side_panel_enabled', '1') === '1';
+			$this->initialStateService->provideInitialState('side_panel_enabled', $sidePanelEnabled);
 			$indexingComplete = $this->appConfig->getValueInt('context_chat', 'last_indexed_time', 0, lazy: true) !== 0;
 			$this->initialStateService->provideInitialState('contextChatIndexingComplete', $indexingComplete);
 			$this->initialStateService->provideInitialState('contextAgentToolSources', $this->assistantService->informationSources);
