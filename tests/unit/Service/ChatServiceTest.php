@@ -9,10 +9,12 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
+use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\UnauthorizedException;
@@ -228,5 +230,65 @@ class ChatServiceTest extends TestCase {
 			$this->assertCount(1, $messages, $name . ' changed the messages');
 			$this->assertSame($otherMessage->getContent(), $messages[0]->getContent(), $name . ' changed a message');
 		}
+	}
+
+	public function testTemporarySessionIsNotListedAndAsksNotToStoreMemories(): void {
+		$temporary = $this->service->createChatSession(self::TEST_USER, isTemporary: true);
+		$this->createdSessionIds[self::TEST_USER][] = $temporary->getId();
+		$normal = $this->createSession(self::TEST_USER);
+
+		$this->assertTrue($this->sessionMapper->getUserSession(self::TEST_USER, $temporary->getId())->getIsTemporary());
+		$listedIds = array_map(static fn (Session $session): int => $session->getId(), $this->service->getSessionsForUser(self::TEST_USER, false));
+		$this->assertContains($normal->getId(), $listedIds);
+		$this->assertNotContains($temporary->getId(), $listedIds);
+		$systemMessage = $this->messageMapper->getFirstNMessages($temporary->getId(), 1, Message::ROLE_SYSTEM);
+		$this->assertStringContainsString(Application::TEMPORARY_CHAT_INSTRUCTIONS, $systemMessage->getContent());
+	}
+
+	public function testTemporarySessionCannotBeRemembered(): void {
+		$temporary = $this->service->createChatSession(self::TEST_USER, isTemporary: true);
+		$this->createdSessionIds[self::TEST_USER][] = $temporary->getId();
+
+		$this->expectException(BadRequestException::class);
+		$this->service->updateSession(self::TEST_USER, $temporary->getId(), isRemembered: true);
+	}
+
+	public function testOnlyNewSessionCanBecomeTemporary(): void {
+		$fresh = $this->service->createChatSession(self::TEST_USER);
+		$this->createdSessionIds[self::TEST_USER][] = $fresh->getId();
+		$this->service->updateSession(self::TEST_USER, $fresh->getId(), isTemporary: true);
+		$this->assertTrue($this->sessionMapper->getUserSession(self::TEST_USER, $fresh->getId())->getIsTemporary());
+		$this->assertStringContainsString(
+			Application::TEMPORARY_CHAT_INSTRUCTIONS,
+			$this->messageMapper->getFirstNMessages($fresh->getId(), 1, Message::ROLE_SYSTEM)->getContent(),
+		);
+
+		$this->service->updateSession(self::TEST_USER, $fresh->getId(), isTemporary: false);
+		$this->assertStringNotContainsString(
+			Application::TEMPORARY_CHAT_INSTRUCTIONS,
+			$this->messageMapper->getFirstNMessages($fresh->getId(), 1, Message::ROLE_SYSTEM)->getContent(),
+		);
+
+		$used = $this->createSession(self::TEST_USER);
+		$this->createMessage($used->getId());
+		$this->expectException(BadRequestException::class);
+		$this->service->updateSession(self::TEST_USER, $used->getId(), isTemporary: true);
+	}
+
+	public function testDeleteTemporarySessionsLeavesOtherSessionsAlone(): void {
+		$temporary = $this->service->createChatSession(self::TEST_USER, isTemporary: true);
+		$this->createdSessionIds[self::TEST_USER][] = $temporary->getId();
+		$normal = $this->createSession(self::TEST_USER);
+		$otherTemporary = $this->service->createChatSession(self::OTHER_USER, isTemporary: true);
+		$this->createdSessionIds[self::OTHER_USER][] = $otherTemporary->getId();
+
+		// too new for the cleanup of old ones
+		$this->assertSame(1, $this->service->deleteTemporarySessions(self::TEST_USER, time() - 3600));
+		$this->assertTrue($this->sessionMapper->exists(self::TEST_USER, $temporary->getId()));
+
+		$this->assertSame(0, $this->service->deleteTemporarySessions(self::TEST_USER));
+		$this->assertFalse($this->sessionMapper->exists(self::TEST_USER, $temporary->getId()));
+		$this->assertTrue($this->sessionMapper->exists(self::TEST_USER, $normal->getId()));
+		$this->assertTrue($this->sessionMapper->exists(self::OTHER_USER, $otherTemporary->getId()));
 	}
 }

@@ -70,5 +70,7 @@ return [
 		['name' => 'chattyLLM#generateTitle', 'url' => '/chat/generate_title', 'verb' => 'GET'],
 		['name' => 'chattyLLM#checkTitleGenerationTask', 'url' => '/chat/check_title_generation', 'verb' => 'GET'],
 		['name' => 'chattyLLM#getAgentFolders', 'url' => '/chat/agent_folders', 'verb' => 'GET'],
+		['name' => 'chattyLLM#getMemories', 'url' => '/chat/memories', 'verb' => 'GET'],
+		['name' => 'chattyLLM#deleteMemory', 'url' => '/chat/memories/{fileId}', 'verb' => 'DELETE'],
 	],
 ];

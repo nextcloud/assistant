@@ -18,6 +18,7 @@ use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\SessionSummaryService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\DB\Exception;
 use OCP\IAppConfig;
 use OCP\IConfig;
@@ -94,6 +95,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(ITimeFactory::class),
 			$l10nFactory,
+			$this->createMock(IJobList::class),
 		);
 	}
 

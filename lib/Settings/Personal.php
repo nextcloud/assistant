@@ -137,7 +137,7 @@ class Personal implements ISettings {
 	/**
 	 * List the Context Agent skills and memories of the current user. A list is null if it could not be loaded.
 	 *
-	 * @return array{skills: ?array{user: list<array{name: string, description: string, fileId: ?int}>, global: list<array{name: string, description: string}>}, skillsFolderId: ?int, memories: ?list<array{path: string, fileId: int}>, memoriesFolderId: ?int}
+	 * @return array{skills: ?array{user: list<array{name: string, description: string, fileId: ?int}>, global: list<array{name: string, description: string}>}, skillsFolderId: ?int, memories: ?list<array{path: string, fileId: int, mtime: int}>, memoriesFolderId: ?int}
 	 */
 	private function getAgentContent(): array {
 		$content = ['skills' => null, 'skillsFolderId' => null, 'memories' => null, 'memoriesFolderId' => null];

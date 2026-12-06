@@ -29,6 +29,7 @@
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
 				:information-source-names="informationSourceNames"
+				:turn-start="messages[idx - 1]?.timestamp ?? null"
 				@regenerate="regenerate(message.id)"
 				@delete="deleteMessage(message.id)" />
 			<ChatMessage v-if="streamingMessage"

@@ -205,6 +205,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param ?int $timestamp The session creation date
 	 * @param ?string $title The session title
+	 * @param bool $isTemporary Whether the session is temporary: it is never remembered, it is left out of the session list and it is deleted when the user creates another session
 	 * @return JSONResponse<Http::STATUS_OK, array{session: AssistantChatSession}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 *
@@ -213,9 +214,13 @@ class ChattyLLMController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function newSession(?int $timestamp = null, ?string $title = null): JSONResponse {
+	public function newSession(?int $timestamp = null, ?string $title = null, bool $isTemporary = false): JSONResponse {
 		try {
-			$session = $this->chatService->createChatSession($this->userId, $timestamp, $title);
+			if ($this->userId !== null) {
+				// a user leaves a temporary session by starting another one
+				$this->chatService->deleteTemporarySessions($this->userId);
+			}
+			$session = $this->chatService->createChatSession($this->userId, $timestamp, $title, $isTemporary);
 			return new JSONResponse([
 				'session' => $session->jsonSerialize(),
 			]);
@@ -262,18 +267,22 @@ class ChattyLLMController extends OCSController {
 	 * @param integer $sessionId The chat session ID
 	 * @param string|null $title The new chat session title
 	 * @param bool|null $is_remembered The new is_remembered status: Whether to remember the insights from this chat session across all chat session
-	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 * @param bool|null $is_temporary Whether the session is temporary. Only a session without messages can become temporary
+	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
 	 *
 	 * 200: The title has been updated successfully
+	 * 400: A temporary session cannot be remembered, or a session with messages cannot become temporary
 	 * 404: The session was not found
 	 * 401: User is not logged in
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null): JSONResponse {
+	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null, ?bool $is_temporary = null): JSONResponse {
 		try {
-			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered);
+			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered, $is_temporary);
 			return new JSONResponse();
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to update the chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to update the chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -828,6 +837,70 @@ class ChattyLLMController extends OCSController {
 		} catch (\Exception|\Throwable $e) {
 			$this->logger->error('Failed to get the agent folders', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to get the agent folders')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Get the agent memories
+	 *
+	 * Get the memory files of the user's Context Agent, optionally only the ones changed in a time range,
+	 * e.g. during a chat turn
+	 *
+	 * @param int|null $since Only return memories changed at or after this Unix timestamp
+	 * @param int|null $until Only return memories changed at or before this Unix timestamp
+	 * @return JSONResponse<Http::STATUS_OK, array{memories: list<array{path: string, fileId: int, mtime: int}>, folderId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The memories have been listed successfully
+	 * 401: Not logged in
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function getMemories(?int $since = null, ?int $until = null): JSONResponse {
+		if ($this->userId === null) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+		try {
+			$memories = array_values(array_filter(
+				$this->agentMemoriesService->listMemories($this->userId),
+				static fn (array $memory): bool => ($since === null || $memory['mtime'] >= $since)
+					&& ($until === null || $memory['mtime'] <= $until),
+			));
+			return new JSONResponse([
+				'memories' => $memories,
+				'folderId' => $this->agentMemoriesService->getMemoriesFolder($this->userId)->getId(),
+			]);
+		} catch (\Exception|\Throwable $e) {
+			$this->logger->error('Failed to list the agent memories', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to list the memories')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Delete an agent memory
+	 *
+	 * Delete a memory file of the user's Context Agent, it goes to the trash bin
+	 *
+	 * @param int $fileId The file ID of the memory
+	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: The memory has been deleted
+	 * 401: Not logged in
+	 * 404: The file is not a memory of the user
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function deleteMemory(int $fileId): JSONResponse {
+		if ($this->userId === null) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+		try {
+			$this->agentMemoriesService->deleteMemory($this->userId, $fileId);
+			return new JSONResponse();
+		} catch (\OCP\Files\NotFoundException) {
+			return new JSONResponse(['error' => $this->l10n->t('Memory not found')], Http::STATUS_NOT_FOUND);
+		} catch (\Exception|\Throwable $e) {
+			$this->logger->error('Failed to delete an agent memory', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the memory')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 	}
 }

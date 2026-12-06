@@ -14,6 +14,7 @@ use OCA\Assistant\Service\AssistantService;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\Node;
+use OCP\Files\NotFoundException;
 use OCP\Files\StorageNotAvailableException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -46,7 +47,9 @@ class AgentMemoriesServiceTest extends TestCase {
 	private function file(string $name): File&MockObject {
 		$file = $this->createMock(File::class);
 		$file->method('getName')->willReturn($name);
-		$file->method('getId')->willReturn($this->nextFileId++);
+		$fileId = $this->nextFileId++;
+		$file->method('getId')->willReturn($fileId);
+		$file->method('getMTime')->willReturn(1000 + $fileId);
 		return $file;
 	}
 
@@ -84,11 +87,11 @@ class AgentMemoriesServiceTest extends TestCase {
 		]));
 
 		$this->assertSame([
-			['path' => 'general_notes.md', 'fileId' => $general->getId()],
-			['path' => 'Personal/reading_list.md', 'fileId' => $reading->getId()],
-			['path' => 'upper_case_extension.MD', 'fileId' => $upperCase->getId()],
-			['path' => 'work/career_plans.md', 'fileId' => $career->getId()],
-			['path' => 'work/projects/alpha_project.markdown', 'fileId' => $alpha->getId()],
+			['path' => 'general_notes.md', 'fileId' => $general->getId(), 'mtime' => 1000 + $general->getId()],
+			['path' => 'Personal/reading_list.md', 'fileId' => $reading->getId(), 'mtime' => 1000 + $reading->getId()],
+			['path' => 'upper_case_extension.MD', 'fileId' => $upperCase->getId(), 'mtime' => 1000 + $upperCase->getId()],
+			['path' => 'work/career_plans.md', 'fileId' => $career->getId(), 'mtime' => 1000 + $career->getId()],
+			['path' => 'work/projects/alpha_project.markdown', 'fileId' => $alpha->getId(), 'mtime' => 1000 + $alpha->getId()],
 		], $this->service->listMemories('alice'));
 	}
 
@@ -107,8 +110,8 @@ class AgentMemoriesServiceTest extends TestCase {
 		$this->logger->expects($this->once())->method('warning');
 
 		$this->assertSame([
-			['path' => 'general_notes.md', 'fileId' => $general->getId()],
-			['path' => 'Personal/reading_list.md', 'fileId' => $reading->getId()],
+			['path' => 'general_notes.md', 'fileId' => $general->getId(), 'mtime' => 1000 + $general->getId()],
+			['path' => 'Personal/reading_list.md', 'fileId' => $reading->getId(), 'mtime' => 1000 + $reading->getId()],
 		], $this->service->listMemories('alice'));
 	}
 
@@ -119,5 +122,36 @@ class AgentMemoriesServiceTest extends TestCase {
 
 		$this->expectException(StorageNotAvailableException::class);
 		$this->service->listMemories('alice');
+	}
+
+	public function testDeleteMemoryDeletesFileInMemoriesFolder(): void {
+		$memory = $this->file('travel.md');
+		$memory->expects($this->once())->method('delete');
+		$folder = $this->folder('Memories');
+		$folder->method('getFirstNodeById')->with($memory->getId())->willReturn($memory);
+		$this->givenMemoriesFolder($folder);
+
+		$this->service->deleteMemory('alice', $memory->getId());
+	}
+
+	public function testDeleteMemoryRefusesFilesOutsideMemoriesFolder(): void {
+		$folder = $this->folder('Memories');
+		// the file is not inside the user's memories folder, e.g. a file of another user
+		$folder->method('getFirstNodeById')->with(42)->willReturn(null);
+		$this->givenMemoriesFolder($folder);
+
+		$this->expectException(NotFoundException::class);
+		$this->service->deleteMemory('alice', 42);
+	}
+
+	public function testDeleteMemoryRefusesNonMemoryFiles(): void {
+		$notes = $this->file('notes.txt');
+		$notes->expects($this->never())->method('delete');
+		$folder = $this->folder('Memories');
+		$folder->method('getFirstNodeById')->with($notes->getId())->willReturn($notes);
+		$this->givenMemoriesFolder($folder);
+
+		$this->expectException(NotFoundException::class);
+		$this->service->deleteMemory('alice', $notes->getId());
 	}
 }
