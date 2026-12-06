@@ -57,6 +57,8 @@ class Application extends App implements IBootstrap {
 
 	public const ASSISTANT_DATA_FOLDER_NAME = 'Assistant';
 
+	// added to the instructions of temporary chat sessions
+	public const TEMPORARY_CHAT_INSTRUCTIONS = 'This is a temporary conversation: the user does not want anything from it to be remembered. Do not store, update or delete any memories in this conversation.';
 	public const CHAT_USER_INSTRUCTIONS = 'This is a conversation in a specific language between the user and you, Nextcloud Assistant. You are a kind, polite and helpful AI that helps the user to the best of its abilities. If you do not understand something, you will ask for clarification. Detect the language that the user is using. Make sure to use the same language in your response. Do not mention the language explicitly. Format your answers properly in markdown.';
 	public const ASSIGNMENT_USER_INSTRUCTIONS = 'This is a scheduled task for you, Nextcloud Assistant, by a user. Format your answers properly in markdown.';
 	public const CHAT_USER_INSTRUCTIONS_TITLE = 'This is a conversation between the user and Nextcloud Assistant. Generate a suitable title for the conversation that summarizes it. Detect the language of the conversation. The title that you output should be in the same language as the conversation. Output only the title in plain text, nothing else. Do not mention the language explicitly. For example, if the conversation is about trees in sweden but is written in Spanish, the title could be "Àrboles en Suecia", if it was in English, the title could be "Trees in Sweden". Do not write the title in e.g. Swedish just because Sweden is mentioned in the conversation.';

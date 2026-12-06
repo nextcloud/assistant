@@ -63,6 +63,13 @@ class Session extends Entity implements \JsonSerializable {
 	 */
 	protected $assignmentId;
 
+	/**
+	 * Temporary sessions are never remembered and get deleted when the user leaves them
+	 *
+	 * @var int
+	 */
+	protected $isTemporary = 0;
+
 	public static $columns = [
 		'id',
 		'user_id',
@@ -73,7 +80,8 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'is_summary_up_to_date',
 		'is_remembered',
-		'assignment_id'
+		'assignment_id',
+		'is_temporary',
 	];
 	public static $fields = [
 		'id',
@@ -85,7 +93,8 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'isSummaryUpToDate',
 		'isRemembered',
-		'assignmentId'
+		'assignmentId',
+		'isTemporary',
 	];
 
 	public function __construct() {
@@ -98,6 +107,7 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('isSummaryUpToDate', Types::SMALLINT);
 		$this->addType('isRemembered', Types::SMALLINT);
 		$this->addType('assignmentId', Types::BIGINT);
+		$this->addType('isTemporary', Types::SMALLINT);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -113,6 +123,7 @@ class Session extends Entity implements \JsonSerializable {
 			'is_summary_up_to_date' => $this->getIsSummaryUpToDate(),
 			'is_remembered' => $this->getIsRemembered(),
 			'assignment_id' => $this->getAssignmentId(),
+			'is_temporary' => $this->getIsTemporary(),
 		];
 	}
 
@@ -130,5 +141,13 @@ class Session extends Entity implements \JsonSerializable {
 
 	public function getIsRemembered(): bool {
 		return $this->getter('isRemembered') === 1;
+	}
+
+	public function setIsTemporary(bool $value): void {
+		$this->setter('isTemporary', [$value ? 1 : 0]);
+	}
+
+	public function getIsTemporary(): bool {
+		return $this->getter('isTemporary') === 1;
 	}
 }

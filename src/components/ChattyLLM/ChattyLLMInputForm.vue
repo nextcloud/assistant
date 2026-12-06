@@ -121,10 +121,83 @@
 						</div>
 					</div>
 				</div>
-				<div v-if="active != null && !isAssignment" class="session-area__top-bar__remember">
+				<div v-if="!isAssignment && (active?.is_temporary || isNewConversation)" class="session-area__top-bar__remember">
+					<NcCheckboxRadioSwitch v-if="isNewConversation"
+						:model-value="isTemporary"
+						type="switch"
+						:loading="loading.temporary"
+						@update:modelValue="onTemporaryChange">
+						{{ t('assistant', 'Temporary conversation') }}
+					</NcCheckboxRadioSwitch>
+					<NcPopover popup-role="dialog" no-focus-trap>
+						<template #trigger>
+							<NcButton :variant="isNewConversation ? 'tertiary' : 'secondary'"
+								:aria-label="t('assistant', 'About temporary conversations')"
+								:title="isNewConversation ? t('assistant', 'About temporary conversations') : undefined">
+								<template #icon>
+									<NcIconSvgWrapper :svg="isNewConversation ? infoSvg : temporarySvg" :size="20" />
+								</template>
+								<template v-if="!isNewConversation">
+									{{ t('assistant', 'Temporary') }}
+								</template>
+							</NcButton>
+						</template>
+						<div class="memory-info" role="region" :aria-label="t('assistant', 'Temporary conversation')">
+							<h3 class="memory-info__title">
+								{{ t('assistant', 'Temporary conversation') }}
+							</h3>
+							<p>{{ t('assistant', 'A temporary conversation is not remembered in your other conversations and the assistant is asked not to save anything from it to its memory.') }}</p>
+							<p>{{ t('assistant', 'It is deleted when you leave it or start another conversation.') }}</p>
+						</div>
+					</NcPopover>
+				</div>
+				<div v-else-if="active != null && !isAssignment" class="session-area__top-bar__remember">
 					<NcCheckboxRadioSwitch v-model="active.is_remembered" type="switch" @update:modelValue="updateSession">
 						{{ t('assistant', 'Remember this') }}
 					</NcCheckboxRadioSwitch>
+					<NcPopover popup-role="dialog">
+						<template #trigger>
+							<NcButton variant="tertiary"
+								:aria-label="t('assistant', 'What does remembering mean?')"
+								:title="t('assistant', 'What does remembering mean?')">
+								<template #icon>
+									<NcIconSvgWrapper :svg="infoSvg" :size="20" />
+								</template>
+							</NcButton>
+						</template>
+						<div class="memory-info" role="region" :aria-label="t('assistant', 'Remember this')">
+							<h3 class="memory-info__title">
+								{{ active.is_remembered ? t('assistant', 'This conversation is remembered') : t('assistant', 'This conversation is not remembered') }}
+							</h3>
+							<p>{{ t('assistant', 'The assistant knows a short summary of each remembered conversation in all your new conversations, so it can refer to them.') }}</p>
+							<template v-if="active.is_remembered">
+								<template v-if="active.summary">
+									<p class="memory-info__label">
+										{{ t('assistant', 'What it remembers from this conversation:') }}
+									</p>
+									<blockquote class="memory-info__summary">
+										{{ active.summary }}
+									</blockquote>
+									<p v-if="!active.is_summary_up_to_date" class="memory-info__label">
+										{{ t('assistant', 'The summary will be updated with the latest messages soon.') }}
+									</p>
+								</template>
+								<p v-else class="memory-info__label">
+									{{ t('assistant', 'The summary is created in the background and will appear here soon.') }}
+								</p>
+							</template>
+							<p v-else class="memory-info__label">
+								{{ t('assistant', 'Turn on "Remember this" to let the assistant use this conversation later.') }}
+							</p>
+							<NcButton variant="secondary"
+								size="small"
+								wide
+								:href="settingsUrl"
+								target="_blank">
+								{{ t('assistant', 'Manage remembered conversations') }}
+							</NcButton>
+						</div>
+					</NcPopover>
 				</div>
 				<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__remember">
 					<NcCheckboxRadioSwitch :model-value="assignmentDetails.notify"
@@ -137,7 +210,16 @@
 				</div>
 				<div v-if="active != null" class="session-area__top-bar__actions">
 					<NcActions v-model:open="titleActionsOpen">
-						<NcActionButton v-if="!isAssignment"
+						<NcActionButton v-if="!isAssignment && isNewConversation"
+							:model-value="isTemporary"
+							type="checkbox"
+							@update:modelValue="onTemporaryChange">
+							<template #icon>
+								<NcIconSvgWrapper :svg="temporarySvg" :size="20" />
+							</template>
+							{{ t('assistant', 'Temporary conversation') }}
+						</NcActionButton>
+						<NcActionButton v-if="!isAssignment && !active.is_temporary"
 							v-model="active.is_remembered"
 							type="checkbox"
 							@update:modelValue="updateSession">
@@ -213,6 +295,13 @@
 						<NcButton variant="primary" @click="openChatToCreateAssignment">
 							{{ t('assistant', 'Create in chat') }}
 						</NcButton>
+					</template>
+				</NoSession>
+				<NoSession v-else-if="!isAssignment && isTemporary && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
+					:name="t('assistant', 'Temporary conversation')"
+					:description="t('assistant', 'This conversation is not remembered and the assistant is asked not to save anything from it to its memory. It is deleted when you leave it.')">
+					<template #icon>
+						<NcIconSvgWrapper :svg="temporarySvg" />
 					</template>
 				</NoSession>
 				<NoSession v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
@@ -322,6 +411,9 @@ import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 
+import HistoryToggleOffSvg from '@material-symbols/svg-700/outlined/history_toggle_off.svg?raw'
+import InfoSvg from '@material-symbols/svg-700/outlined/info.svg?raw'
+
 import AssistantIcon from '../icons/AssistantIcon.vue'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -335,6 +427,8 @@ import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import NcPopover from '@nextcloud/vue/components/NcPopover'
 
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
@@ -343,6 +437,7 @@ import NoSession from './NoSession.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
+import { getRequestToken } from '@nextcloud/auth'
 import { showError } from '@nextcloud/dialogs'
 import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
@@ -402,6 +497,8 @@ export default {
 		NcButton,
 		NcLoadingIcon,
 		NcDialog,
+		NcIconSvgWrapper,
+		NcPopover,
 
 		ConversationBox,
 		EditableTextField,
@@ -439,6 +536,13 @@ export default {
 			chatContent: '',
 			sessions: null,
 			assignmentDetails: null,
+			// whether the next conversation is temporary, while no conversation is open
+			temporaryNext: false,
+			// temporary sessions that are being deleted, so they are deleted only once
+			deletedTemporarySessionIds: new Set(),
+			infoSvg: InfoSvg,
+			temporarySvg: HistoryToggleOffSvg,
+			settingsUrl: generateUrl('/settings/user/ai'),
 			pollCheckSessionTimeout: null,
 			pollPositionTaskId: null,
 			pollPositionSessionId: null,
@@ -474,6 +578,7 @@ export default {
 				messageDelete: false,
 				sessionsDelete: false,
 				assignmentNotify: false,
+				temporary: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
@@ -544,6 +649,25 @@ export default {
 	},
 
 	computed: {
+		/**
+		 * No conversation is open yet, or the open one has no messages yet
+		 */
+		isNewConversation() {
+			if (this.isAssignment || this.loading.newSession) {
+				return false
+			}
+			if (this.active === null) {
+				return true
+			}
+			return !this.loading.initialMessages
+				&& !this.loading.llmGeneration
+				&& (this.messages?.length ?? 0) === 0
+		},
+
+		isTemporary() {
+			return this.active === null ? this.temporaryNext : !!this.active.is_temporary
+		},
+
 		deletionDialogOpen: {
 			get() {
 				return this.sessionIdsToDelete !== null
@@ -609,7 +733,11 @@ export default {
 	},
 
 	watch: {
-		async active() {
+		async active(active, previous) {
+			// leaving a temporary conversation deletes it
+			if (previous?.is_temporary && previous.id !== active?.id) {
+				this.deleteTemporarySession(previous.id)
+			}
 			this.pollMessageGenerationCancel?.()
 			cancelTaskPositionPolling()
 			this.pollPositionTaskId = null
@@ -633,7 +761,10 @@ export default {
 			}
 
 			if (this.active !== null) {
-				this.saveLastSessionId(this.active.id)
+				// a temporary conversation is deleted when the user leaves it, don't open it again
+				if (!this.active.is_temporary) {
+					this.saveLastSessionId(this.active.id)
+				}
 			}
 
 			if (this.active === null || this.loading.newSession) {
@@ -666,6 +797,10 @@ export default {
 		// @nextcloud/notify_push provides no way to unregister a listener: the
 		// push handlers below become no-ops instead of touching a dead component
 		this.isUnmounted = true
+		window.removeEventListener('pagehide', this.onPageHide)
+		if (this.active?.is_temporary) {
+			this.deleteTemporarySession(this.active.id, true)
+		}
 		this.streamingMessage = null
 		this.pollMessageGenerationCancel?.()
 		cancelTaskPositionPolling()
@@ -680,6 +815,7 @@ export default {
 	},
 
 	async mounted() {
+		window.addEventListener('pagehide', this.onPageHide)
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
@@ -1428,6 +1564,7 @@ export default {
 				const newSessionResponse = await axios.put(getChatURL('/new_session'), {
 					timestamp: +new Date() / 1000 | 0,
 					title,
+					isTemporary: this.active === null && this.temporaryNext,
 				})
 				const newSessionResponseData = newSessionResponse.data
 				console.debug('newSession response:', newSessionResponseData)
@@ -1438,6 +1575,7 @@ export default {
 				}
 
 				this.sessions.unshift(session)
+				this.temporaryNext = false
 				this.active = session
 				// newSession loading is reset in the active watcher
 			} catch (error) {
@@ -1845,6 +1983,58 @@ export default {
 			}
 		},
 
+		async onTemporaryChange(isTemporary) {
+			if (this.active === null) {
+				this.temporaryNext = isTemporary
+				return
+			}
+			const session = this.active
+			this.loading.temporary = true
+			try {
+				await axios.put(getChatURL(`/sessions/${session.id}`), { is_temporary: isTemporary })
+				session.is_temporary = isTemporary
+				if (isTemporary) {
+					session.is_remembered = false
+				}
+			} catch (error) {
+				console.error('Error changing the temporary state of the conversation:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error updating the conversation'))
+			} finally {
+				this.loading.temporary = false
+			}
+		},
+
+		/**
+		 * @param {number} sessionId The temporary session to delete
+		 * @param {boolean} keepalive Use a request that survives leaving the page
+		 */
+		deleteTemporarySession(sessionId, keepalive = false) {
+			if (this.deletedTemporarySessionIds.has(sessionId)) {
+				return
+			}
+			this.deletedTemporarySessionIds.add(sessionId)
+			this.sessions = this.sessions?.filter(session => session.id !== sessionId) ?? null
+			this.cancelTitlePolls(sessionId)
+			const url = getChatURL(`/sessions/${sessionId}`)
+			if (keepalive) {
+				fetch(url, {
+					method: 'DELETE',
+					keepalive: true,
+					headers: { requesttoken: getRequestToken() ?? '', 'OCS-APIRequest': 'true' },
+				}).catch(error => console.error('Error deleting the temporary conversation:', error))
+				return
+			}
+			axios.delete(url).catch(error => {
+				console.error('Error deleting the temporary conversation:', error)
+			})
+		},
+
+		onPageHide() {
+			if (this.active?.is_temporary) {
+				this.deleteTemporarySession(this.active.id, true)
+			}
+		},
+
 		async updateSession() {
 			// only send is_remembered: sending the title would cancel a pending automatic title generation
 			// and could overwrite a freshly generated title with a stale one
@@ -2249,6 +2439,9 @@ export default {
 			}
 
 			&__remember {
+				display: flex;
+				align-items: center;
+				gap: var(--default-grid-baseline);
 				white-space: nowrap;
 				@media (max-width: 600px) {
 					display: none;
@@ -2303,6 +2496,42 @@ export default {
 		&__agency-suggestion {
 			flex-shrink: 0;
 		}
+	}
+}
+</style>
+
+<style lang="scss">
+// the popover content is rendered outside of the component
+.memory-info {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--default-grid-baseline) * 2);
+	width: min(calc(var(--default-grid-baseline) * 100), 90vw);
+	padding: calc(var(--default-grid-baseline) * 3);
+
+	p {
+		margin: 0;
+	}
+
+	&__title {
+		margin: 0;
+		font-size: var(--default-font-size);
+		font-weight: bold;
+	}
+
+	&__label {
+		color: var(--color-text-maxcontrast);
+	}
+
+	&__summary {
+		max-height: calc(var(--default-grid-baseline) * 40);
+		margin: 0;
+		padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 3);
+		overflow-y: auto;
+		border-inline-start: 2px solid var(--color-border);
+		border-radius: var(--border-radius-element);
+		background-color: var(--color-background-hover);
+		white-space: pre-wrap;
 	}
 }
 </style>

@@ -33,7 +33,7 @@ class AgentMemoriesService {
 	/**
 	 * List the memory files the Context Agent can see for a user, sorted by path.
 	 *
-	 * @return list<array{path: string, fileId: int}> path is relative to the memories folder
+	 * @return list<array{path: string, fileId: int, mtime: int}> path is relative to the memories folder
 	 * @throws NotFoundException if the memories folder cannot be resolved
 	 * @throws NotPermittedException if the memories folder cannot be created or read
 	 * @throws RuntimeException if the memories path or its parent exists but is not a folder
@@ -46,7 +46,7 @@ class AgentMemoriesService {
 	}
 
 	/**
-	 * @return list<array{path: string, fileId: int}>
+	 * @return list<array{path: string, fileId: int, mtime: int}>
 	 */
 	private function listMemoriesInFolder(Folder $folder, string $prefix, int $depth): array {
 		try {
@@ -69,10 +69,30 @@ class AgentMemoriesService {
 				}
 			} elseif ($node instanceof File
 				&& in_array(strtolower(pathinfo($node->getName(), PATHINFO_EXTENSION)), self::MEMORY_FILE_EXTENSIONS, true)) {
-				$memories[] = ['path' => $path, 'fileId' => $node->getId()];
+				$memories[] = ['path' => $path, 'fileId' => $node->getId(), 'mtime' => $node->getMTime()];
 			}
 		}
 		return $memories;
+	}
+
+	/**
+	 * Delete a memory file of the user. It goes to the trash bin if that is enabled.
+	 * Only files inside the user's memories folder can be deleted.
+	 *
+	 * @throws NotFoundException if the file is not a memory of the user
+	 * @throws NotPermittedException if the file cannot be deleted
+	 * @throws RuntimeException if the memories path or its parent exists but is not a folder
+	 * @throws \OC\User\NoUserException if the user does not exist
+	 */
+	public function deleteMemory(string $userId, int $fileId): void {
+		$folder = $this->getMemoriesFolder($userId);
+		// only finds the file if it is inside the user's memories folder
+		$node = $folder->getFirstNodeById($fileId);
+		if (!$node instanceof File
+			|| !in_array(strtolower(pathinfo($node->getName(), PATHINFO_EXTENSION)), self::MEMORY_FILE_EXTENSIONS, true)) {
+			throw new NotFoundException('Memory not found');
+		}
+		$node->delete();
 	}
 
 	/**

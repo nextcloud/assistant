@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\BackgroundJob\CleanupTemporaryChatSessions;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
@@ -15,6 +16,7 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
 use OCP\IAppConfig;
@@ -49,6 +51,7 @@ class ChatService {
 		private readonly LoggerInterface $logger,
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
+		private readonly IJobList $jobList,
 	) {
 	}
 
@@ -56,7 +59,7 @@ class ChatService {
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, bool $isTemporary = false): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -72,6 +75,10 @@ class ChatService {
 		}
 
 		$userInstructions = $this->getInstructions($userId, $user, 'chat');
+		if ($isTemporary) {
+			// the agent decides on its own when to store memories, it can only be asked not to
+			$userInstructions = self::joinInstructions([$userInstructions, Application::TEMPORARY_CHAT_INSTRUCTIONS]);
+		}
 
 		$session = new Session();
 		$session->setUserId($userId);
@@ -79,10 +86,15 @@ class ChatService {
 		$session->setTimestamp($timestamp);
 		$session->setAgencyConversationToken(null);
 		$session->setAgencyPendingActions(null);
+		$session->setIsTemporary($isTemporary);
 		try {
 			$this->sessionMapper->insert($session);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
+		}
+		if ($isTemporary && !$this->jobList->has(CleanupTemporaryChatSessions::class, ['userId' => $userId])) {
+			// deletes it if the user did not leave it in a way the frontend could notice, e.g. by closing the browser
+			$this->jobList->add(CleanupTemporaryChatSessions::class, ['userId' => $userId]);
 		}
 
 		$systemMsg = new Message();
@@ -102,11 +114,58 @@ class ChatService {
 	}
 
 	/**
+	 * Add or remove the instructions for temporary sessions in the system message of a session
+	 *
+	 * @throws InternalException
+	 */
+	private function setTemporaryInstructions(int $sessionId, bool $isTemporary): void {
+		try {
+			$systemMessage = $this->messageMapper->getFirstNMessages($sessionId, 1, Message::ROLE_SYSTEM);
+		} catch (DoesNotExistException) {
+			return;
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		$content = trim(str_replace(Application::TEMPORARY_CHAT_INSTRUCTIONS, '', $systemMessage->getContent()));
+		if ($isTemporary) {
+			$content = self::joinInstructions([$content, Application::TEMPORARY_CHAT_INSTRUCTIONS]);
+		}
+		$systemMessage->setContent($content);
+		try {
+			$this->messageMapper->update($systemMessage);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
+	 * Delete the temporary sessions of a user, only the ones created before the given time if one is given
+	 *
+	 * @return int the number of temporary sessions that are left
+	 * @throws InternalException
+	 */
+	public function deleteTemporarySessions(string $userId, ?int $createdBefore = null): int {
+		try {
+			$sessionIds = $this->sessionMapper->getTemporaryUserSessionIds($userId, $createdBefore);
+			if ($sessionIds !== []) {
+				$this->deleteSessions($userId, $sessionIds);
+			}
+			return $createdBefore === null ? 0 : count($this->sessionMapper->getTemporaryUserSessionIds($userId));
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		} catch (UnauthorizedException $e) {
+			// cannot happen, the user id is given
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
+	 * @throws BadRequestException
 	 * @throws InternalException
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function updateSession(?string $userId, int $sessionId, ?string $title = null, ?bool $isRemembered = null): Session {
+	public function updateSession(?string $userId, int $sessionId, ?string $title = null, ?bool $isRemembered = null, ?bool $isTemporary = null): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -117,8 +176,31 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if ($title === null && $isRemembered === null) {
+		if ($title === null && $isRemembered === null && $isTemporary === null) {
 			return $session;
+		}
+		if ($isTemporary === true && !$session->getIsTemporary()) {
+			// only a new conversation can become temporary, an existing one would get deleted unexpectedly
+			try {
+				$hasMessages = $this->messageMapper->getMessages($sessionId, 0, 1, Message::ROLE_HUMAN) !== [];
+			} catch (Exception $e) {
+				throw new InternalException(previous: $e);
+			}
+			if ($hasMessages || $session->getAssignmentId() !== null) {
+				throw new BadRequestException($this->l10n->t('Only a new conversation can become temporary'));
+			}
+			$session->setIsTemporary(true);
+			$session->setIsRemembered(false);
+			$this->setTemporaryInstructions($sessionId, true);
+			if (!$this->jobList->has(CleanupTemporaryChatSessions::class, ['userId' => $userId])) {
+				$this->jobList->add(CleanupTemporaryChatSessions::class, ['userId' => $userId]);
+			}
+		} elseif ($isTemporary === false && $session->getIsTemporary()) {
+			$session->setIsTemporary(false);
+			$this->setTemporaryInstructions($sessionId, false);
+		}
+		if ($isRemembered === true && ($session->getIsTemporary() || $isTemporary === true)) {
+			throw new BadRequestException($this->l10n->t('A temporary conversation cannot be remembered'));
 		}
 		if ($title !== null) {
 			// a pending title generation must not overwrite the title the user just set.

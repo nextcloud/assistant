@@ -135,8 +135,32 @@ class SessionMapper extends QBMapper {
 		} else {
 			$qb->andWhere($qb->expr()->isNull('assignment_id'));
 		}
+		// temporary sessions are gone for the user once they left them
+		$qb->andWhere($qb->expr()->eq('is_temporary', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)));
 
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * @return list<int> the ids of the user's temporary sessions, created before the given time if one is given
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getTemporaryUserSessionIds(string $userId, ?int $createdBefore = null): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('is_temporary', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)));
+		if ($createdBefore !== null) {
+			$qb->andWhere($qb->expr()->lt('timestamp', $qb->createPositionalParameter($createdBefore, IQueryBuilder::PARAM_INT)));
+		}
+		$result = $qb->executeQuery();
+		$ids = [];
+		while ($row = $result->fetch()) {
+			$ids[] = (int)$row['id'];
+		}
+		$result->closeCursor();
+		return $ids;
 	}
 
 	/**

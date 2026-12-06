@@ -103,6 +103,10 @@
 			:file-id="a.file_id"
 			:task-id="message.role === 'human' ? undefined : (a.ocp_task_id ?? message.ocp_task_id)"
 			:is-output="isOutput" />
+		<MemoryChip v-if="savedMemory && !streaming"
+			class="message__memory"
+			:since="memoryWindow.since"
+			:until="memoryWindow.until" />
 		<div v-if="fileAttachments.length" class="message__content message__files">
 			<FileDisplay v-for="f in fileAttachments"
 				:key="f.type + '-' + f.file_id"
@@ -126,6 +130,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcChip from '@nextcloud/vue/components/NcChip'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
+import MemoryChip from './MemoryChip.vue'
 import MessageActions from './MessageActions.vue'
 import AudioDisplay from '../fields/AudioDisplay.vue'
 import { ReasoningContentIcon, ToolInformationIcon } from '../icons/aliases.js'
@@ -157,6 +162,7 @@ export default {
 		ReasoningContentIcon,
 		ToolInformationIcon,
 
+		MemoryChip,
 		MessageActions,
 		NcChip,
 	},
@@ -191,6 +197,13 @@ export default {
 			type: Object,
 			default: null,
 		},
+		/**
+		 * Timestamp of the previous message, where the chat turn of this answer started
+		 */
+		turnStart: {
+			type: Number,
+			default: null,
+		},
 	},
 
 	emits: ['delete', 'regenerate'],
@@ -217,6 +230,27 @@ export default {
 			let parsedSources = JSON.parse(this.message.sources)
 			parsedSources = parsedSources.map((source) => this.getSourceString(source))
 			return [...new Set(parsedSources)]
+		},
+		/**
+		 * Whether the agent stored a memory while generating this answer
+		 */
+		savedMemory() {
+			if (this.message.role !== 'assistant' || !this.message.sources) {
+				return false
+			}
+			try {
+				return JSON.parse(this.message.sources).includes('store_memory')
+			} catch (error) {
+				return false
+			}
+		},
+		memoryWindow() {
+			const end = this.message.timestamp ?? 0
+			return {
+				// a little margin for clock differences between the agent and the server
+				since: (this.turnStart ?? end - 10 * 60) - 60,
+				until: end + 60,
+			}
 		},
 		hasAttachments() {
 			return this.message.attachments?.length > 0
@@ -380,6 +414,11 @@ export default {
 		:deep(.widget-default), :deep(.widget-custom) {
 			width: auto !important;
 		}
+	}
+
+	&__memory {
+		margin-top: var(--default-grid-baseline);
+		margin-inline-start: 2.6em;
 	}
 
 	&__files {
