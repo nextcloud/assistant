@@ -43,6 +43,13 @@ return [
 		['name' => 'agentSkillsApi#storeSkill', 'url' => '/api/{apiVersion}/skills', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'agentSkillsApi#loadSkill', 'url' => '/api/{apiVersion}/skills/{skillName}', 'verb' => 'GET', 'requirements' => $requirements],
 
+		['name' => 'promptsApi#listPrompts', 'url' => '/api/{apiVersion}/prompts', 'verb' => 'GET', 'requirements' => $requirements],
+		['name' => 'promptsApi#createPrompt', 'url' => '/api/{apiVersion}/prompts', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'promptsApi#updatePrompt', 'url' => '/api/{apiVersion}/prompts/{promptId}', 'verb' => 'PUT', 'requirements' => $requirements],
+		['name' => 'promptsApi#deletePrompt', 'url' => '/api/{apiVersion}/prompts/{promptId}', 'verb' => 'DELETE', 'requirements' => $requirements],
+		['name' => 'promptsApi#createOrganizationPrompt', 'url' => '/api/{apiVersion}/organization-prompts', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'promptsApi#updateOrganizationPrompt', 'url' => '/api/{apiVersion}/organization-prompts/{promptId}', 'verb' => 'PUT', 'requirements' => $requirements],
+		['name' => 'promptsApi#deleteOrganizationPrompt', 'url' => '/api/{apiVersion}/organization-prompts/{promptId}', 'verb' => 'DELETE', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#listServers', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServer', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#getConnections', 'url' => '/api/{apiVersion}/mcp-servers/connections', 'verb' => 'GET', 'requirements' => $requirements],

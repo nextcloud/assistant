@@ -109,6 +109,12 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     headers: list<string>,
  * }
  *
+ * @psalm-type AssistantPrompt = array{
+ *     id: string,
+ *     title: string,
+ *     text: string,
+ * }
+ *
  * @psalm-type AssistantMcpConnection = array{
  *     name: string,
  *     url: string,

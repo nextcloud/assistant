@@ -68,6 +68,10 @@
 					<PlusIcon v-else :size="20" />
 				</template>
 			</NcActions>
+			<PromptLibraryMenu class="input-area__prompts"
+				:current-text="chatContent"
+				:disabled="disabled"
+				@insert="onInsertPrompt" />
 			<NcRichContenteditable ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
@@ -132,6 +136,7 @@ import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditab
 
 import AudioRecorderWrapper from '../fields/AudioRecorderWrapper.vue'
 import DocumentPreviews from './DocumentPreviews.vue'
+import PromptLibraryMenu from '../PromptLibrary/PromptLibraryMenu.vue'
 
 import isMobile from '../../mixins/isMobile.js'
 import { generateOcsUrl } from '@nextcloud/router'
@@ -167,6 +172,7 @@ export default {
 		NcButton,
 		NcLoadingIcon,
 		NcRichContenteditable,
+		PromptLibraryMenu,
 	},
 
 	mixins: [
@@ -310,6 +316,24 @@ export default {
 		focus() {
 			this.$nextTick(() => {
 				this.$refs.richContenteditable.focus()
+			})
+		},
+		onInsertPrompt(text) {
+			const content = this.chatContent.trimEnd()
+			this.$emit('update:chatContent', content === '' ? text : content + '\n' + text)
+			// after the input shows the new content, continue typing at its end
+			this.$nextTick(() => {
+				const input = this.$refs.richContenteditable.$el.querySelector('[contenteditable]')
+				if (!input) {
+					return
+				}
+				input.focus()
+				const range = document.createRange()
+				range.selectNodeContents(input)
+				range.collapse(false)
+				const selection = window.getSelection()
+				selection.removeAllRanges()
+				selection.addRange(range)
 			})
 		},
 		onNewRecording(blob) {
