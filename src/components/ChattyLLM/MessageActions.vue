@@ -39,6 +39,9 @@
 				<TrashCanOutlineIcon :size="20" />
 			</template>
 		</NcButton>
+		<AnswerActionsMenu v-if="answerContent"
+			:content="answerContent"
+			@update:busy="$emit('update:answer-actions-busy', $event)" />
 	</div>
 </template>
 
@@ -50,10 +53,13 @@ import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 
+import AnswerActionsMenu from './AnswerActionsMenu.vue'
+
 export default {
 	name: 'MessageActions',
 
 	components: {
+		AnswerActionsMenu,
 		ContentCopyIcon,
 		TrashCanOutlineIcon,
 		ReloadIcon,
@@ -74,9 +80,14 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		// content of an assistant answer that can be turned into a document, card, event…
+		answerContent: {
+			type: String,
+			default: '',
+		},
 	},
 
-	emits: ['copy', 'delete', 'regenerate'],
+	emits: ['copy', 'delete', 'regenerate', 'update:answer-actions-busy'],
 }
 </script>
 

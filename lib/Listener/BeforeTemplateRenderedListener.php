@@ -11,6 +11,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AssistantService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -39,6 +40,7 @@ class BeforeTemplateRenderedListener implements IEventListener {
 		private AssistantService $assistantService,
 		private ?string $userId,
 		private IManager $taskProcessingManager,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -83,6 +85,13 @@ class BeforeTemplateRenderedListener implements IEventListener {
 				? (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes()))
 				: (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID, $this->taskProcessingManager->getAvailableTaskTypes()));
 			$this->initialStateService->provideInitialState('multimodal_chat_available', $multimodalChatAvailable);
+
+			// apps that chat answers can be turned into cards and events of
+			$user = $this->userSession->getUser();
+			$this->initialStateService->provideInitialState('answer_action_apps', [
+				'deck' => $this->appManager->isEnabledForUser('deck', $user),
+				'calendar' => $this->appManager->isEnabledForUser('calendar', $user),
+			]);
 		}
 		if (class_exists(\OCA\Viewer\Event\LoadViewer::class)) {
 			$this->eventDispatcher->dispatchTyped(new \OCA\Viewer\Event\LoadViewer());
