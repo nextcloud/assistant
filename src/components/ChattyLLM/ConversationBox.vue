@@ -40,6 +40,7 @@
 			<LoadingPlaceholder v-else-if="loading.llmGeneration"
 				id="message-placeholder"
 				key="message-placeholder"
+				:generation="loading"
 				:slow-pickup="slowPickup" />
 		</div>
 	</div>

@@ -7171,7 +7171,7 @@
             "get": {
                 "operationId": "chattyllm-check-message-generation-task",
                 "summary": "Check the status of a generation task. The value of slow_pickup will be set to true if the task is not being picked up.",
-                "description": "Used by the frontend to poll a generation task status. If the task succeeds, a new message is stored and returned.",
+                "description": "Used by the frontend to poll a generation task status. If the task succeeds, a new message is stored and returned. While the task is scheduled or running, the response contains when it was scheduled and started and when it is expected to be completed (Unix timestamps, null if unknown).",
                 "tags": [
                     "chat_api"
                 ],
@@ -7243,6 +7243,21 @@
                                         },
                                         "slow_pickup": {
                                             "type": "boolean"
+                                        },
+                                        "scheduled_at": {
+                                            "type": "integer",
+                                            "format": "int64",
+                                            "nullable": true
+                                        },
+                                        "started_at": {
+                                            "type": "integer",
+                                            "format": "int64",
+                                            "nullable": true
+                                        },
+                                        "completion_expected_at": {
+                                            "type": "integer",
+                                            "format": "int64",
+                                            "nullable": true
                                         },
                                         "task_output": {
                                             "type": "object",

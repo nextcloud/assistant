@@ -581,10 +581,12 @@ class ChattyLLMController extends OCSController {
 	 * Check the status of a generation task. The value of slow_pickup will be set to true if the task is not being picked up.
 	 *
 	 * Used by the frontend to poll a generation task status. If the task succeeds, a new message is stored and returned.
+	 * While the task is scheduled or running, the response contains when it was scheduled and started
+	 * and when it is expected to be completed (Unix timestamps, null if unknown).
 	 *
 	 * @param int $taskId The message generation task ID
 	 * @param int $sessionId The chat session ID
-	 * @return JSONResponse<Http::STATUS_OK, AssistantChatAgencyMessage, array{}>|JSONResponse<Http::STATUS_EXPECTATION_FAILED, array{task_status: int, slow_pickup: bool, task_output?: array<string, list<numeric|string>|numeric|string>|null}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, task_status?: int, userFacingErrorMessage?: ?string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatAgencyMessage, array{}>|JSONResponse<Http::STATUS_EXPECTATION_FAILED, array{task_status: int, slow_pickup: bool, scheduled_at?: ?int, started_at?: ?int, completion_expected_at?: ?int, task_output?: array<string, list<numeric|string>|numeric|string>|null}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, task_status?: int, userFacingErrorMessage?: ?string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 * @throws \OCP\DB\Exception
 	 *
 	 * 200: The task was successful, a message has been generated
@@ -637,6 +639,10 @@ class ChattyLLMController extends OCSController {
 			$responsePayload = [
 				'task_status' => $task->getstatus(),
 				'slow_pickup' => $slowPickup,
+				// timestamps to tell the user how long the answer may take
+				'scheduled_at' => $task->getScheduledAt(),
+				'started_at' => $task->getStartedAt(),
+				'completion_expected_at' => $task->getCompletionExpectedAt()?->getTimestamp(),
 			];
 			if ($task->getstatus() === Task::STATUS_RUNNING) {
 				$responsePayload['task_output'] = $task->getOutput();
