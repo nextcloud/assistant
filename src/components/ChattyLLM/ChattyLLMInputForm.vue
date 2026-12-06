@@ -14,6 +14,14 @@
 						<PlusIcon :size="20" />
 					</template>
 				</NcAppNavigationNew>
+				<NcAppNavigationNew v-if="isAssignment"
+					:text="t('assistant', 'New scheduled task')"
+					variant="secondary"
+					@click="openAssignmentDialog(false)">
+					<template #icon>
+						<PlusIcon :size="20" />
+					</template>
+				</NcAppNavigationNew>
 				<NcButton v-if="!isAssignment && !deletionMode && (sessions?.length ?? 0) > 0"
 					class="deletion-mode-button"
 					variant="secondary"
@@ -113,6 +121,9 @@
 							@submit-text="onEditSessionTitle" />
 					</div>
 					<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__details">
+						<div v-if="assignmentDetails.paused" class="session-area__top-bar__detail session-area__top-bar__detail--paused">
+							{{ t('assistant', 'Paused') }}
+						</div>
 						<div class="session-area__top-bar__detail">
 							{{ t('assistant', 'Prompt: {prompt}', { prompt: assignmentDetails.prompt }) }}
 						</div>
@@ -156,6 +167,33 @@
 							</template>
 							{{ t('assistant', 'Notify on success') }}
 						</NcActionButton>
+						<NcActionButton v-if="isAssignmentDetailsLoaded"
+							close-after-click
+							@click="openAssignmentDialog(true)">
+							<template #icon>
+								<NcIconSvgWrapper :svg="editSvg" />
+							</template>
+							{{ t('assistant', 'Edit scheduled task') }}
+						</NcActionButton>
+						<NcActionButton v-if="isAssignmentDetailsLoaded"
+							:disabled="loading.assignmentRun || loading.llmGeneration"
+							close-after-click
+							@click="onRunAssignment">
+							<template #icon>
+								<NcLoadingIcon v-if="loading.assignmentRun" :size="20" />
+								<NcIconSvgWrapper v-else :svg="playArrowSvg" />
+							</template>
+							{{ t('assistant', 'Run now') }}
+						</NcActionButton>
+						<NcActionButton v-if="isAssignmentDetailsLoaded"
+							:disabled="loading.assignmentPause"
+							close-after-click
+							@click="onAssignmentPausedChange(!assignmentDetails.paused)">
+							<template #icon>
+								<NcIconSvgWrapper :svg="assignmentDetails.paused ? playCircleSvg : pauseSvg" />
+							</template>
+							{{ assignmentDetails.paused ? t('assistant', 'Resume') : t('assistant', 'Pause') }}
+						</NcActionButton>
 						<NcActionButton :disabled="loading.titleGeneration || editingTitle" @click="onEditSessionTitleClick">
 							<template #icon>
 								<PencilOutlineIcon :size="20" />
@@ -186,33 +224,60 @@
 				</NoSession>
 				<NoSession v-else-if="isAssignment && active != null && (!loading.initialMessages && (messages?.length ?? 0) === 0)"
 					:name="t('assistant', 'No results yet')"
-					:description="t('assistant', 'This task has not run yet. Results will appear here after the next scheduled run.')">
+					:description="assignmentDetails?.paused
+						? t('assistant', 'This task is paused and does not run on its schedule. Resume it or run it now to see results here.')
+						: t('assistant', 'This task has not run yet. Results will appear here after the next scheduled run.')">
 					<template #icon>
 						<TimerOutlineIcon />
+					</template>
+					<template v-if="isAssignmentDetailsLoaded" #action>
+						<NcButton :disabled="loading.assignmentRun" @click="onRunAssignment">
+							<template #icon>
+								<NcLoadingIcon v-if="loading.assignmentRun" :size="20" />
+								<NcIconSvgWrapper v-else :svg="playArrowSvg" />
+							</template>
+							{{ t('assistant', 'Run now') }}
+						</NcButton>
 					</template>
 				</NoSession>
 				<NoSession v-else-if="isAssignment && active === null && (sessions?.length ?? 0) > 0"
 					:name="t('assistant', 'Select a scheduled task')"
-					:description="t('assistant', 'Pick a scheduled task from the list to see its results, or ask chat to create a new one for you.')">
+					:description="t('assistant', 'Pick a scheduled task from the list to see its results, or create a new one.')">
 					<template #icon>
 						<TimerOutlineIcon />
 					</template>
 					<template #action>
-						<NcButton @click="openChatToCreateAssignment">
-							{{ t('assistant', 'Create in chat') }}
-						</NcButton>
+						<div class="session-area__empty-actions">
+							<NcButton @click="openAssignmentDialog(false)">
+								<template #icon>
+									<PlusIcon :size="20" />
+								</template>
+								{{ t('assistant', 'New scheduled task') }}
+							</NcButton>
+							<NcButton variant="tertiary" @click="openChatToCreateAssignment">
+								{{ t('assistant', 'Create in chat') }}
+							</NcButton>
+						</div>
 					</template>
 				</NoSession>
 				<NoSession v-else-if="isAssignment && active == null"
 					:name="t('assistant', 'No scheduled tasks yet')"
-					:description="t('assistant', 'Scheduled tasks run automatically on a recurring schedule. Ask chat to create one for you.')">
+					:description="t('assistant', 'Scheduled tasks run automatically on a recurring schedule, for example a briefing every Monday morning.')">
 					<template #icon>
 						<TimerOutlineIcon />
 					</template>
 					<template #action>
-						<NcButton variant="primary" @click="openChatToCreateAssignment">
-							{{ t('assistant', 'Create in chat') }}
-						</NcButton>
+						<div class="session-area__empty-actions">
+							<NcButton variant="primary" @click="openAssignmentDialog(false)">
+								<template #icon>
+									<PlusIcon :size="20" />
+								</template>
+								{{ t('assistant', 'New scheduled task') }}
+							</NcButton>
+							<NcButton variant="tertiary" @click="openChatToCreateAssignment">
+								{{ t('assistant', 'Create in chat') }}
+							</NcButton>
+						</div>
 					</template>
 				</NoSession>
 				<NoSession v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
@@ -288,6 +353,12 @@
 				@background-notify="onBackgroundNotify"
 				@cancel-generation="cancelGeneration" />
 		</NcAppContent>
+		<AssignmentDialog v-if="isAssignment"
+			v-model:open="assignmentDialogOpen"
+			:assignment="assignmentDialogEdit ? assignmentDetails : null"
+			:assignment-title="assignmentDialogEdit ? getSessionTitle(active) : ''"
+			:schedule-text="assignmentDialogEdit ? rrule : ''"
+			@saved="onAssignmentSaved" />
 		<NcDialog :key="deletionDialogKey"
 			v-model:open="deletionDialogOpen"
 			:name="t('assistant', 'Conversation deletion')"
@@ -322,6 +393,11 @@ import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 
+import EditSvg from '@material-symbols/svg-700/outlined/edit.svg?raw'
+import PauseSvg from '@material-symbols/svg-700/outlined/pause.svg?raw'
+import PlayArrowSvg from '@material-symbols/svg-700/outlined/play_arrow.svg?raw'
+import PlayCircleSvg from '@material-symbols/svg-700/outlined/play_circle.svg?raw'
+
 import AssistantIcon from '../icons/AssistantIcon.vue'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -335,7 +411,9 @@ import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 
+import AssignmentDialog from './AssignmentDialog.vue'
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
@@ -402,7 +480,9 @@ export default {
 		NcButton,
 		NcLoadingIcon,
 		NcDialog,
+		NcIconSvgWrapper,
 
+		AssignmentDialog,
 		ConversationBox,
 		EditableTextField,
 		InputArea,
@@ -439,6 +519,13 @@ export default {
 			chatContent: '',
 			sessions: null,
 			assignmentDetails: null,
+			assignmentDialogOpen: false,
+			// whether the dialog edits the active assignment or creates a new one
+			assignmentDialogEdit: false,
+			editSvg: EditSvg,
+			pauseSvg: PauseSvg,
+			playArrowSvg: PlayArrowSvg,
+			playCircleSvg: PlayCircleSvg,
 			pollCheckSessionTimeout: null,
 			pollPositionTaskId: null,
 			pollPositionSessionId: null,
@@ -474,6 +561,8 @@ export default {
 				messageDelete: false,
 				sessionsDelete: false,
 				assignmentNotify: false,
+				assignmentRun: false,
+				assignmentPause: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
@@ -601,7 +690,15 @@ export default {
 				}
 				console.debug('rrule:', obj)
 				const locale = getLanguage()
-				return formatRecurrenceRule(obj, locale)
+				const recurrence = formatRecurrenceRule(obj, locale)
+				// the form sets the time of day with BYHOUR and BYMINUTE, show it as well
+				const hours = iCalRecur.parts.BYHOUR ?? []
+				const minutes = iCalRecur.parts.BYMINUTE ?? [0]
+				if (hours.length !== 1 || minutes.length !== 1) {
+					return recurrence
+				}
+				const time = moment().locale(locale).hours(hours[0]).minutes(minutes[0]).format('LT')
+				return t('assistant', '{recurrence} at {time}', { recurrence, time })
 			} catch (error) {
 				return raw
 			}
@@ -801,9 +898,9 @@ export default {
 		},
 		focusOnInputField() {
 			this.$nextTick(() => {
-				this.$refs.inputComponent.focus()
+				// scheduled tasks have no input field
 				if (!this.isAssignment) {
-					this.$refs.inputComponent.focus()
+					this.$refs.inputComponent?.focus()
 				}
 			})
 		},
@@ -2026,6 +2123,73 @@ export default {
 		openChatToCreateAssignment() {
 			this.$emit('open-chat')
 		},
+
+		openAssignmentDialog(edit) {
+			this.assignmentDialogEdit = edit
+			this.assignmentDialogOpen = true
+		},
+
+		async onAssignmentSaved({ assignment, title }) {
+			if (this.assignmentDialogEdit) {
+				if (this.assignmentDetails?.id === assignment.id) {
+					this.assignmentDetails = assignment
+				}
+				const session = this.sessions?.find(session => session.id === assignment.session_id)
+				if (session) {
+					session.title = title
+				}
+				if (this.active?.id === assignment.session_id) {
+					this.active.title = title
+				}
+				return
+			}
+			const sessions = await this.fetchSessions()
+			const session = sessions?.find(session => session.id === assignment.session_id)
+			if (session) {
+				this.onSessionSelect(session)
+			}
+		},
+
+		async onRunAssignment() {
+			const assignment = this.assignmentDetails
+			const sessionId = this.active?.id
+			this.loading.assignmentRun = true
+			try {
+				const response = await axios.post(generateOcsUrl(`/apps/assistant/assignments/${assignment.id}/run`))
+				if (this.assignmentDetails?.id === assignment.id) {
+					this.assignmentDetails = response.data.ocs.data.assignment
+				}
+				if (this.active?.id === sessionId) {
+					// show the prompt of the run, then wait for its result
+					await this.fetchMessages()
+					this.scrollToLastMessage()
+					this.checkSession(sessionId, true)
+				}
+			} catch (error) {
+				console.error('Error running the scheduled task:', error)
+				showError(error?.response?.data?.ocs?.data?.error ?? t('assistant', 'Error running the scheduled task'))
+			} finally {
+				this.loading.assignmentRun = false
+			}
+		},
+
+		async onAssignmentPausedChange(paused) {
+			const assignment = this.assignmentDetails
+			this.loading.assignmentPause = true
+			try {
+				const response = await axios.patch(generateOcsUrl(`/apps/assistant/assignments/${assignment.id}`), { paused })
+				if (this.assignmentDetails?.id === assignment.id) {
+					this.assignmentDetails = response.data.ocs.data.assignment
+				}
+			} catch (error) {
+				console.error('Error pausing or resuming the scheduled task:', error)
+				showError(paused
+					? t('assistant', 'Error pausing the scheduled task')
+					: t('assistant', 'Error resuming the scheduled task'))
+			} finally {
+				this.loading.assignmentPause = false
+			}
+		},
 	},
 }
 </script>
@@ -2246,6 +2410,11 @@ export default {
 				max-width: 100%;
 				overflow: hidden;
 				text-overflow: ellipsis;
+
+				&--paused {
+					border-color: var(--color-warning);
+					color: var(--color-warning-text);
+				}
 			}
 
 			&__remember {
@@ -2273,6 +2442,13 @@ export default {
 
 		&__chat-area, &__input-area {
 			padding-left: 1em;
+		}
+
+		&__empty-actions {
+			display: flex;
+			flex-wrap: wrap;
+			justify-content: center;
+			gap: calc(var(--default-grid-baseline) * 2);
 		}
 
 		&__disclaimer {

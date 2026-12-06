@@ -86,7 +86,9 @@ export default (recurrenceRule, locale) => {
 			weekdays: formattedDays,
 		})
 	} else if (recurrenceRule.frequency === 'MONTHLY') {
-		if (recurrenceRule.byMonthDay.length !== 0) {
+		if (recurrenceRule.byMonthDay.length === 1 && Number(recurrenceRule.byMonthDay[0]) === -1) {
+			limitPart = t('assistant', 'on the last day of the month')
+		} else if (recurrenceRule.byMonthDay.length !== 0) {
 			const dayOfMonthList = recurrenceRule.byMonthDay.join(', ')
 
 			limitPart = n('assistant', 'on day {dayOfMonthList}', 'on days {dayOfMonthList}', recurrenceRule.byMonthDay.length, {
