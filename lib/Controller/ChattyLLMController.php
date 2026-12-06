@@ -262,6 +262,8 @@ class ChattyLLMController extends OCSController {
 	 * @param integer $sessionId The chat session ID
 	 * @param string|null $title The new chat session title
 	 * @param bool|null $is_remembered The new is_remembered status: Whether to remember the insights from this chat session across all chat session
+	 * @param bool|null $is_pinned The new is_pinned status: Whether to show this chat session at the top of the session list
+	 * @param bool|null $is_archived The new is_archived status: Whether to hide this chat session from the main session list, archiving also unpins it
 	 * @return JSONResponse<Http::STATUS_OK, list{}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 *
 	 * 200: The title has been updated successfully
@@ -270,9 +272,9 @@ class ChattyLLMController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null): JSONResponse {
+	public function updateChatSession(int $sessionId, ?string $title = null, ?bool $is_remembered = null, ?bool $is_pinned = null, ?bool $is_archived = null): JSONResponse {
 		try {
-			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered);
+			$this->chatService->updateSession($this->userId, $sessionId, $title, $is_remembered, $is_pinned, $is_archived);
 			return new JSONResponse();
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to update the chat session', ['exception' => $e]);

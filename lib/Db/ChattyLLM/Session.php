@@ -63,6 +63,20 @@ class Session extends Entity implements \JsonSerializable {
 	 */
 	protected $assignmentId;
 
+	/**
+	 * Whether the session is shown at the top of the session list
+	 *
+	 * @var int
+	 */
+	protected $isPinned;
+
+	/**
+	 * Whether the session is hidden from the main session list
+	 *
+	 * @var int
+	 */
+	protected $isArchived;
+
 	public static $columns = [
 		'id',
 		'user_id',
@@ -73,7 +87,9 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'is_summary_up_to_date',
 		'is_remembered',
-		'assignment_id'
+		'assignment_id',
+		'is_pinned',
+		'is_archived',
 	];
 	public static $fields = [
 		'id',
@@ -85,7 +101,9 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'isSummaryUpToDate',
 		'isRemembered',
-		'assignmentId'
+		'assignmentId',
+		'isPinned',
+		'isArchived',
 	];
 
 	public function __construct() {
@@ -98,6 +116,8 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('isSummaryUpToDate', Types::SMALLINT);
 		$this->addType('isRemembered', Types::SMALLINT);
 		$this->addType('assignmentId', Types::BIGINT);
+		$this->addType('isPinned', Types::SMALLINT);
+		$this->addType('isArchived', Types::SMALLINT);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -113,6 +133,8 @@ class Session extends Entity implements \JsonSerializable {
 			'is_summary_up_to_date' => $this->getIsSummaryUpToDate(),
 			'is_remembered' => $this->getIsRemembered(),
 			'assignment_id' => $this->getAssignmentId(),
+			'is_pinned' => $this->getIsPinned(),
+			'is_archived' => $this->getIsArchived(),
 		];
 	}
 
@@ -130,5 +152,21 @@ class Session extends Entity implements \JsonSerializable {
 
 	public function getIsRemembered(): bool {
 		return $this->getter('isRemembered') === 1;
+	}
+
+	public function setIsPinned(bool $value): void {
+		$this->setter('isPinned', [$value ? 1 : 0]);
+	}
+
+	public function getIsPinned(): bool {
+		return $this->getter('isPinned') === 1;
+	}
+
+	public function setIsArchived(bool $value): void {
+		$this->setter('isArchived', [$value ? 1 : 0]);
+	}
+
+	public function getIsArchived(): bool {
+		return $this->getter('isArchived') === 1;
 	}
 }

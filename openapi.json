@@ -175,7 +175,9 @@
                     "summary",
                     "is_remembered",
                     "is_summary_up_to_date",
-                    "assignment_id"
+                    "assignment_id",
+                    "is_pinned",
+                    "is_archived"
                 ],
                 "properties": {
                     "id": {
@@ -216,6 +218,12 @@
                         "type": "integer",
                         "format": "int64",
                         "nullable": true
+                    },
+                    "is_pinned": {
+                        "type": "boolean"
+                    },
+                    "is_archived": {
+                        "type": "boolean"
                     }
                 }
             },
@@ -5244,6 +5252,18 @@
                                         "nullable": true,
                                         "default": null,
                                         "description": "The new is_remembered status: Whether to remember the insights from this chat session across all chat session"
+                                    },
+                                    "is_pinned": {
+                                        "type": "boolean",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "The new is_pinned status: Whether to show this chat session at the top of the session list"
+                                    },
+                                    "is_archived": {
+                                        "type": "boolean",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "The new is_archived status: Whether to hide this chat session from the main session list, archiving also unpins it"
                                     }
                                 }
                             }
