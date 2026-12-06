@@ -19,6 +19,8 @@
 		<div class="task-input-output-form">
 			<ChattyLLMInputForm v-if="['chatty-llm', 'assignments'].includes(mySelectedTaskTypeId)"
 				:is-assignment="mySelectedTaskTypeId === 'assignments'"
+				:initial-chat-content="pendingChatInput"
+				:send-initial-chat-content="sendChatInput"
 				class="chatty-inputs"
 				@open-chat="onOpenChatFromAssignment" />
 			<div v-else class="container chatty-inputs">
@@ -331,6 +333,14 @@ export default {
 			type: [Number, null],
 			default: null,
 		},
+		chatInput: {
+			type: String,
+			default: '',
+		},
+		sendChatInput: {
+			type: Boolean,
+			default: false,
+		},
 	},
 	emits: [
 		'sync-submit',
@@ -358,6 +368,8 @@ export default {
 			loadingTaskTypes: false,
 			historyLoading: false,
 			showAdvanced: false,
+			// message for a new conversation, only used once
+			pendingChatInput: this.chatInput,
 		}
 	},
 	computed: {
@@ -630,6 +642,7 @@ export default {
 		},
 		onTaskTypeUserChange() {
 			this.$emit('new-task')
+			this.pendingChatInput = ''
 
 			const lastInput = this.myInputs?.input
 				|| this.myInputs?.source_input // used in context write

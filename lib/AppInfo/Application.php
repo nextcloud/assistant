@@ -8,6 +8,7 @@
 namespace OCA\Assistant\AppInfo;
 
 use OCA\Assistant\Capabilities;
+use OCA\Assistant\Dashboard\AssistantWidget;
 use OCA\Assistant\Listener\BeforeTemplateRenderedListener;
 use OCA\Assistant\Listener\ChattyLLMTaskListener;
 use OCA\Assistant\Listener\CSPListener;
@@ -108,6 +109,8 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(TaskFailedEvent::class, NewFileMenuTaskFailedListener::class);
 
 		$context->registerNotifierService(Notifier::class);
+
+		$context->registerDashboardWidget(AssistantWidget::class);
 
 		$context->registerEventListener(AddContentSecurityPolicyEvent::class, CSPListener::class);
 

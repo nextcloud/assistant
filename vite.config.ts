@@ -20,6 +20,7 @@ export default createAppConfig({
 	assistantPage: 'src/assistantPage.js',
 	fileActions: 'src/files/fileActions.js',
 	filesNewMenu: 'src/filesNewMenu.js',
+	dashboard: 'src/dashboard.js',
 }, {
 	config: {
 		css: {

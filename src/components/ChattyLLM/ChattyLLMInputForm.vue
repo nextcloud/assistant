@@ -282,6 +282,7 @@
 				v-model:chat-content="chatContent"
 				class="session-area__input-area"
 				:loading="loading"
+				:focus-initially="initialChatContent !== ''"
 				:is-notify-enabled="isNotifyEnabled"
 				@submit="handleSubmit"
 				@submit-audio="handleSubmitAudio"
@@ -415,6 +416,20 @@ export default {
 		isAssignment: {
 			type: Boolean,
 			required: true,
+		},
+		/**
+		 * Message for a new conversation, the last conversation is not restored if it is set
+		 */
+		initialChatContent: {
+			type: String,
+			default: '',
+		},
+		/**
+		 * Send the initial message right away instead of only putting it in the input
+		 */
+		sendInitialChatContent: {
+			type: Boolean,
+			default: false,
 		},
 	},
 
@@ -680,6 +695,14 @@ export default {
 	},
 
 	async mounted() {
+		if (!this.isAssignment && this.initialChatContent !== '') {
+			await this.fetchSessions()
+			this.chatContent = this.initialChatContent
+			if (this.sendInitialChatContent) {
+				await this.handleSubmit([])
+			}
+			return
+		}
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
@@ -801,7 +824,7 @@ export default {
 		},
 		focusOnInputField() {
 			this.$nextTick(() => {
-				this.$refs.inputComponent.focus()
+				// scheduled tasks have no input
 				if (!this.isAssignment) {
 					this.$refs.inputComponent.focus()
 				}
