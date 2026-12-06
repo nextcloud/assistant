@@ -118,6 +118,7 @@
 					</div>
 				</NcNoteCard>
 			</div>
+			<AdminUsageOverview />
 			<div class="data-folder">
 				<h4>
 					{{ t('assistant', 'Data folder') }}
@@ -313,6 +314,7 @@
 import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.vue'
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 
+import AdminUsageOverview from './AdminUsageOverview.vue'
 import AssistantIcon from './icons/AssistantIcon.vue'
 
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
@@ -336,6 +338,7 @@ export default {
 	name: 'AdminSettings',
 
 	components: {
+		AdminUsageOverview,
 		AssistantIcon,
 		FolderPlusOutlineIcon,
 		NcAvatar,

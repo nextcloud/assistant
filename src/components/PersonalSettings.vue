@@ -48,16 +48,9 @@
 			<NcNoteCard v-if="noProvidersAvailable" type="warning">
 				{{ t('assistant', 'No suitable providers are available. They must first be enabled by your administrator.') }}
 			</NcNoteCard>
-			<div v-else>
-				<h3>{{ t('assistant', 'Configured backends') }}</h3>
-				<p>{{ t('assistant', 'The following services are used as backends for Nextcloud Assistant:') }}</p>
-				<div v-for="(taskNames, providerName) in providers" :key="providerName">
-					<h5>
-						{{ providerName }}
-					</h5>
-					{{ taskNames.join(', ') }}
-				</div>
-			</div>
+			<DataProcessingSettings v-else
+				:features="dataProcessing"
+				:recent-tasks="recentTasks" />
 			<div v-if="state.assistant_available && state.chat_personal_instructions_enabled" class="chat-instructions">
 				<h3>{{ t('assistant', 'Custom instructions') }}</h3>
 				<p>{{ t('assistant', 'Tell the assistant how to respond to you, for example which tone to use or what to know about you. These instructions are added to the instructions set by your administrator. Changes apply to new conversations and to the next run of your scheduled tasks.') }}</p>
@@ -196,6 +189,7 @@
 
 <script>
 import AssistantIcon from './icons/AssistantIcon.vue'
+import DataProcessingSettings from './DataProcessingSettings.vue'
 import McpServersSettings from './McpServersSettings.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -221,6 +215,7 @@ export default {
 
 	components: {
 		AssistantIcon,
+		DataProcessingSettings,
 		McpServersSettings,
 		NcButton,
 		NcFormGroup,
@@ -239,7 +234,8 @@ export default {
 	data() {
 		return {
 			state: loadState('assistant', 'config'),
-			providers: loadState('assistant', 'availableProviders'),
+			dataProcessing: loadState('assistant', 'dataProcessing', []),
+			recentTasks: loadState('assistant', 'recentTasks', null),
 			rememberedConversations: loadState('assistant', 'rememberedSessions'),
 			agentContent: loadState('assistant', 'agentContent', false),
 			mcpServers: loadState('assistant', 'mcpServers', false),
