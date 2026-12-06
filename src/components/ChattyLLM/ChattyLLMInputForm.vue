@@ -245,7 +245,9 @@
 					</template>
 				</NoSession>
 				<WelcomeScreen v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
+					:key="showFileSuggestions ? 'file' : 'default'"
 					:agency-available="agencyAvailable"
+					:file-attached="showFileSuggestions"
 					@select="onSuggestionSelect" />
 				<div v-else
 					class="session-area__chat-area__active-session"
@@ -303,6 +305,7 @@
 				v-model:chat-content="chatContent"
 				class="session-area__input-area"
 				:loading="loading"
+				:initial-attached-file-ids="initialAttachedFileIds"
 				:is-notify-enabled="isNotifyEnabled"
 				@submit="handleSubmit"
 				@submit-audio="handleSubmitAudio"
@@ -445,6 +448,14 @@ export default {
 		isAssignment: {
 			type: Boolean,
 			required: true,
+		},
+		/**
+		 * Files to attach to the first message of a new conversation,
+		 * the last conversation is not restored if there are some
+		 */
+		initialAttachedFileIds: {
+			type: Array,
+			default: () => [],
 		},
 	},
 
@@ -615,6 +626,12 @@ export default {
 				&& this.displayedSessions.length > 0
 				&& this.displayedSessions.every(session => this.selectedSessionIds.includes(session.id))
 		},
+		showFileSuggestions() {
+			return !this.isAssignment
+				&& this.initialAttachedFileIds.length > 0
+				&& this.active === null
+				&& !this.loading.newSession
+		},
 		isAssignmentDetailsLoaded() {
 			return this.isAssignment && !!this.assignmentDetails?.id && this.active?.assignment_id === this.assignmentDetails.id
 		},
@@ -747,6 +764,11 @@ export default {
 	},
 
 	async mounted() {
+		if (!this.isAssignment && this.initialAttachedFileIds.length > 0) {
+			// asking about specific files starts a new conversation
+			await this.fetchSessions()
+			return
+		}
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},

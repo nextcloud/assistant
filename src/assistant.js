@@ -82,6 +82,7 @@ listen('taskprocessing:task_update', (type, body) => {
  * @param {boolean} params.closeOnResult If true, the modal will be closed when getting a sync result
  * @param {Array} params.actionButtons List of extra buttons to show in the assistant result form (only if closeOnResult is false)
  * @param {HTMLElement} params.mountPoint The DOM element in which the assistant modal will be mounted
+ * @param {Array<number>} params.chatAttachmentFileIds IDs of files to attach to the first message of a new chat conversation (only with the 'chatty-llm' task type)
  * @return {Promise<unknown>}
  */
 export async function openAssistantForm({
@@ -96,6 +97,7 @@ export async function openAssistantForm({
 	customId = '',
 	identifier = '',
 	mountPoint = null,
+	chatAttachmentFileIds = [],
 }) {
 	const { default: AssistantTextProcessingModal } = await import('./components/AssistantTextProcessingModal.vue')
 
@@ -143,6 +145,7 @@ export async function openAssistantForm({
 				showSyncTaskRunning: false,
 				actionButtons,
 				taskTypeIdList,
+				chatAttachmentFileIds,
 				/*
 				// events emitted by the root component can be listened to this way
 				// this is a handler for the 'load-task' event
