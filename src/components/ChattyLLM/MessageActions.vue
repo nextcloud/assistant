@@ -4,6 +4,9 @@
 -->
 <template>
 	<div class="message-actions">
+		<NcDateTime class="message-actions__time"
+			:timestamp="timestamp * 1000"
+			:ignore-seconds="true" />
 		<NcButton
 			variant="tertiary"
 			:aria-label="t('assistant', 'Copy message')"
@@ -48,6 +51,7 @@ import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 
 export default {
@@ -58,10 +62,16 @@ export default {
 		TrashCanOutlineIcon,
 		ReloadIcon,
 		NcButton,
+		NcDateTime,
 		NcLoadingIcon,
 	},
 
 	props: {
+		// unix timestamp of the message in seconds
+		timestamp: {
+			type: Number,
+			required: true,
+		},
 		showRegenerate: {
 			type: Boolean,
 			default: false,
@@ -92,5 +102,13 @@ export default {
 	height: var(--default-clickable-area);
 	z-index: 1;
 	float: right;
+	align-items: center;
+
+	&__time {
+		padding-inline: calc(var(--default-grid-baseline) * 2) var(--default-grid-baseline);
+		color: var(--color-text-maxcontrast);
+		font-size: var(--font-size-small, 13px);
+		white-space: nowrap;
+	}
 }
 </style>
