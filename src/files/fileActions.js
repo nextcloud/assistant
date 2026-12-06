@@ -10,12 +10,66 @@ import CreationSvgIcon from '@mdi/svg/svg/creation.svg?raw'
 import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?raw'
 import TTSSymbol from '@material-symbols/svg-700/outlined/text_to_speech.svg?raw'
 import STTSymbol from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
+import AskSymbol from '@material-symbols/svg-700/outlined/contact_support.svg?raw'
 import { VALID_AUDIO_MIME_TYPES, VALID_TEXT_MIME_TYPES, VALID_VIDEO_MIME_TYPES } from '../constants.js'
 
 const actionIgnoreLists = [
 	'trashbin',
 	'files.public',
 ]
+
+/**
+ * Load the toast functions of @nextcloud/dialogs with their styles
+ *
+ * @return {Promise<object>} The toast functions
+ */
+function loadDialogs() {
+	return import('./dialogs.js')
+}
+
+/**
+ * Show a success toast for a submitted file action task, with a link to the task result page
+ *
+ * @param {string} message The toast message
+ * @param {number|undefined} taskId The ID of the scheduled task
+ */
+async function showTaskSubmittedToast(message, taskId) {
+	const { showSuccess } = await loadDialogs()
+	if (!taskId) {
+		showSuccess(message)
+		return
+	}
+	const { generateUrl } = await import('@nextcloud/router')
+	const content = document.createElement('span')
+	content.append(message + ' ')
+	const link = document.createElement('a')
+	link.href = generateUrl('/apps/assistant/task/view/{taskId}', { taskId })
+	link.textContent = t('assistant', 'Open result')
+	link.style.textDecoration = 'underline'
+	content.append(link)
+	showSuccess(content)
+}
+
+/**
+ * Schedule a file action task and tell the user how to find the result
+ *
+ * @param {object} node The file node
+ * @param {string} taskTypeId The task type to run on the file
+ * @param {string} message The toast message shown when the task was submitted
+ */
+async function runFileAction(node, taskTypeId, message) {
+	const { default: axios } = await import('@nextcloud/axios')
+	const { generateOcsUrl } = await import('@nextcloud/router')
+	const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/' + taskTypeId, { fileId: node.fileid })
+	try {
+		const response = await axios.post(url)
+		await showTaskSubmittedToast(message, response.data?.ocs?.data?.taskId)
+	} catch (error) {
+		console.error(error)
+		const { showError } = await loadDialogs()
+		showError(t('assistant', 'Failed to launch the AI file action'))
+	}
+}
 
 function registerGroupAction(mimeTypes) {
 	const groupAction = {
@@ -56,22 +110,12 @@ function registerSummarizeAction() {
 		iconSvgInline: () => SummarizeSymbol,
 		order: 0,
 		async exec({ nodes }) {
-			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
-			const { showError, showSuccess } = await import('@nextcloud/dialogs')
-			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2text:summary', { fileId: node.fileid })
-			try {
-				await axios.post(url)
-				showSuccess(
-					t('assistant', 'Summarization AI task submitted.') + '\n'
-					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with text -> Summarize" menu.'),
-				)
-			} catch (error) {
-				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
-			}
+			await runFileAction(
+				nodes[0],
+				'core:text2text:summary',
+				t('assistant', 'Summarization AI task submitted.') + ' '
+				+ t('assistant', 'You will be notified when it is ready.'),
+			)
 			return null
 		},
 	}
@@ -95,22 +139,12 @@ function registerTtsAction() {
 		iconSvgInline: () => TTSSymbol,
 		order: 0,
 		async exec({ nodes }) {
-			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
-			const { showError, showSuccess } = await import('@nextcloud/dialogs')
-			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2speech', { fileId: node.fileid })
-			try {
-				await axios.post(url)
-				showSuccess(
-					t('assistant', 'Text-to-Speech AI task submitted.') + '\n'
-					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Generate speech" menu.'),
-				)
-			} catch (error) {
-				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
-			}
+			await runFileAction(
+				nodes[0],
+				'core:text2speech',
+				t('assistant', 'Text-to-Speech AI task submitted.') + ' '
+				+ t('assistant', 'You will be notified when it is ready.'),
+			)
 			return null
 		},
 	}
@@ -134,22 +168,12 @@ function registerSttAction() {
 		iconSvgInline: () => STTSymbol,
 		order: 0,
 		async exec({ nodes }) {
-			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
-			const { showError, showSuccess } = await import('@nextcloud/dialogs')
-			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text', { fileId: node.fileid })
-			try {
-				await axios.post(url)
-				showSuccess(
-					t('assistant', 'Transcription AI task submitted.') + '\n'
-					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Transcribe audio" menu.'),
-				)
-			} catch (error) {
-				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
-			}
+			await runFileAction(
+				nodes[0],
+				'core:audio2text',
+				t('assistant', 'Transcription AI task submitted.') + ' '
+				+ t('assistant', 'You will be notified when it is ready.'),
+			)
 			return null
 		},
 	}
@@ -173,37 +197,62 @@ function registerSttSubtitlesAction() {
 		iconSvgInline: () => STTSymbol,
 		order: 0,
 		async exec({ nodes }) {
-			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
-			const { showError, showSuccess } = await import('@nextcloud/dialogs')
-			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text:subtitles', { fileId: node.fileid })
-			try {
-				await axios.post(url)
-				showSuccess(
-					t('assistant', 'AI subtitles task submitted.') + '\n'
-					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Generate subtitles" menu.'),
-				)
-			} catch (error) {
-				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
-			}
+			await runFileAction(
+				nodes[0],
+				'core:audio2text:subtitles',
+				t('assistant', 'AI subtitles task submitted.') + ' '
+				+ t('assistant', 'You will be notified when it is ready.'),
+			)
 			return null
 		},
 	}
 	registerFileAction(sttSubtitlesAction)
 }
 
+function registerAskAction() {
+	const askAction = {
+		id: 'assistant-ask',
+		parent: 'assistant-group',
+		displayName: ({ nodes }) => {
+			return t('assistant', 'Ask Assistant about this file')
+		},
+		enabled({ nodes, view }) {
+			return !actionIgnoreLists.includes(view.id)
+				&& nodes.length === 1
+				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
+				&& nodes.every(({ type }) => type === FileType.File)
+				&& nodes.every(({ mime }) => VALID_TEXT_MIME_TYPES.includes(mime))
+				&& !!window.OCA?.Assistant?.openAssistantForm
+		},
+		iconSvgInline: () => AskSymbol,
+		order: -1,
+		async exec({ nodes }) {
+			// a new conversation with the file attached to the message being written
+			// not awaited: the promise only settles when the assistant is closed
+			window.OCA.Assistant.openAssistantForm({
+				appId: 'assistant',
+				taskType: 'chatty-llm',
+				chatAttachmentFileIds: [nodes[0].fileid],
+			}).catch((error) => {
+				console.debug('[assistant] ask about file', error)
+			})
+			return null
+		},
+	}
+	registerFileAction(askAction)
+}
+
 const assistantEnabled = loadState('assistant', 'assistant-enabled', false)
 const summarizeAvailable = loadState('assistant', 'summarize-available', false)
 const sttAvailable = loadState('assistant', 'stt-available', false)
 const ttsAvailable = loadState('assistant', 'tts-available', false)
+// the chat can only take the file as an attachment with a multimodal provider
+const askAvailable = loadState('assistant', 'multimodal_chat_available', false)
 
 if (assistantEnabled) {
-	if (summarizeAvailable || sttAvailable || ttsAvailable) {
+	if (summarizeAvailable || sttAvailable || ttsAvailable || askAvailable) {
 		const groupMimeTypes = []
-		if (summarizeAvailable || ttsAvailable) {
+		if (summarizeAvailable || ttsAvailable || askAvailable) {
 			groupMimeTypes.push(...VALID_TEXT_MIME_TYPES)
 		}
 		if (sttAvailable) {
@@ -220,5 +269,8 @@ if (assistantEnabled) {
 	}
 	if (ttsAvailable) {
 		registerTtsAction()
+	}
+	if (askAvailable) {
+		registerAskAction()
 	}
 }

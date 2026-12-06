@@ -2926,7 +2926,8 @@
                                                     "type": "object",
                                                     "required": [
                                                         "version",
-                                                        "tooltip"
+                                                        "tooltip",
+                                                        "taskId"
                                                     ],
                                                     "properties": {
                                                         "version": {
@@ -2935,6 +2936,10 @@
                                                         },
                                                         "tooltip": {
                                                             "type": "string"
+                                                        },
+                                                        "taskId": {
+                                                            "type": "integer",
+                                                            "format": "int64"
                                                         }
                                                     }
                                                 }

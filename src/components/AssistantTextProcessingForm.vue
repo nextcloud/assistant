@@ -19,6 +19,7 @@
 		<div class="task-input-output-form">
 			<ChattyLLMInputForm v-if="['chatty-llm', 'assignments'].includes(mySelectedTaskTypeId)"
 				:is-assignment="mySelectedTaskTypeId === 'assignments'"
+				:initial-attached-file-ids="pendingChatAttachmentFileIds"
 				class="chatty-inputs"
 				@open-chat="onOpenChatFromAssignment" />
 			<div v-else class="container chatty-inputs">
@@ -331,6 +332,10 @@ export default {
 			type: [Number, null],
 			default: null,
 		},
+		chatAttachmentFileIds: {
+			type: Array,
+			default: () => [],
+		},
 	},
 	emits: [
 		'sync-submit',
@@ -358,6 +363,8 @@ export default {
 			loadingTaskTypes: false,
 			historyLoading: false,
 			showAdvanced: false,
+			// files to attach to a new conversation, only once
+			pendingChatAttachmentFileIds: this.chatAttachmentFileIds,
 		}
 	},
 	computed: {
@@ -630,6 +637,7 @@ export default {
 		},
 		onTaskTypeUserChange() {
 			this.$emit('new-task')
+			this.pendingChatAttachmentFileIds = []
 
 			const lastInput = this.myInputs?.input
 				|| this.myInputs?.source_input // used in context write
