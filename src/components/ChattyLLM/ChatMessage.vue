@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div v-if="message.content || message.reasoning || streamedMessageContent || parsedSources.length || hasAttachments"
+	<div v-if="message.content || message.reasoning || streamedMessageContent || toolIds.length || hasAttachments"
 		class="message"
 		@mouseover="showMessageActions = true"
 		@mouseleave="showMessageActions = false">
@@ -51,45 +51,22 @@
 							</div>
 						</template>
 					</NcPopover>
-					<NcPopover v-if="parsedSources.length && !streaming">
-						<template #trigger>
-							<NcButton
-								:aria-label="t('assistant', 'Information sources & actions')"
-								:title="t('assistant', 'Information sources & actions')">
-								<template #icon>
-									<ToolInformationIcon :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<template #default>
-							<div class="toolinfo_popover_inner">
-								<h6>{{ t('assistant', 'Information sources & actions') }}</h6>
-								<ul>
-									<li v-for="source in parsedSources" :key="source">
-										{{ source }}
-									</li>
-								</ul>
-							</div>
-						</template>
-					</NcPopover>
 				</div>
 			</div>
 			<NcDateTime class="message__header__timestamp" :timestamp="new Date((message?.timestamp ?? 0) * 1000)" :ignore-seconds="true" />
 		</div>
-		<div v-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
+		<div v-if="streaming && !streamedMessageContent && !toolIds.length" class="message__streamed-reasoning">
 			<NcChip :text="t('assistant', 'Reasoning…')"
 				no-close
-				:variant="!parsedSources.length ? 'primary' : 'secondary'"
+				variant="primary"
 				style="display: block; margin-bottom: 0.5em;" />
 		</div>
-		<div v-if="streaming" class="message__streamed-sources">
-			<NcChip v-for="(source, index) in parsedSources"
-				:key="source"
-				:text="source"
-				no-close
-				:variant="index === parsedSources.length - 1 ? 'primary' : 'secondary'"
-				style="display: block; margin-bottom: 0.5em;" />
-		</div>
+		<ToolSteps v-if="toolIds.length"
+			class="message__tool-steps"
+			:sources="toolIds"
+			:information-source-names="informationSourceNames"
+			:streaming="streaming"
+			:in-progress="streaming && !streamedMessageContent" />
 		<NcRichText class="message__content"
 			:text="streaming ? streamedMessageContent : message.content"
 			:use-extended-markdown="true"
@@ -128,7 +105,8 @@ import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import MessageActions from './MessageActions.vue'
 import AudioDisplay from '../fields/AudioDisplay.vue'
-import { ReasoningContentIcon, ToolInformationIcon } from '../icons/aliases.js'
+import ToolSteps from './ToolSteps.vue'
+import { ReasoningContentIcon } from '../icons/aliases.js'
 
 import { getCurrentUser } from '@nextcloud/auth'
 import { showSuccess } from '@nextcloud/dialogs'
@@ -155,10 +133,10 @@ export default {
 		NcPopover,
 		NcButton,
 		ReasoningContentIcon,
-		ToolInformationIcon,
 
 		MessageActions,
 		NcChip,
+		ToolSteps,
 	},
 
 	props: {
@@ -210,13 +188,11 @@ export default {
 	},
 
 	computed: {
-		parsedSources() {
+		toolIds() {
 			if (!this.message.sources || ['', '[]'].includes(this.message.sources)) {
 				return []
 			}
-			let parsedSources = JSON.parse(this.message.sources)
-			parsedSources = parsedSources.map((source) => this.getSourceString(source))
-			return [...new Set(parsedSources)]
+			return [...new Set(JSON.parse(this.message.sources))]
 		},
 		hasAttachments() {
 			return this.message.attachments?.length > 0
@@ -283,12 +259,6 @@ export default {
 						console.error('Failed to extract references', error)
 					})
 			}
-		},
-		getSourceString(source) {
-			if (source.startsWith('mcp_')) {
-				return t('assistant', 'MCP server: {tool_id}', { tool_id: source.substring('mcp_'.length) })
-			}
-			return this.informationSourceNames[source] ? this.informationSourceNames[source] : source
 		},
 		toViewerPath(path) {
 			// `/userId/files/foo` -> `/foo` (Viewer expects a user-files-relative path)
@@ -364,7 +334,7 @@ export default {
 		}
 	}
 
-	&__streamed-sources,
+	&__tool-steps,
 	&__streamed-reasoning {
 		margin-left: 2.6em;
 	}
@@ -392,9 +362,11 @@ export default {
 </style>
 
 <style lang="scss">
-.toolinfo_popover_inner,
 .reasoningcontent_popover_inner {
 	margin: 12px;
+	max-width: 500px;
+	max-height: 400px;
+	overflow-y: auto;
 	h6 {
 		margin: 2px;
 	}
@@ -402,11 +374,5 @@ export default {
 		list-style-type: disc;
 		padding-left: 18px;
 	}
-}
-
-.reasoningcontent_popover_inner {
-	max-width: 500px;
-	max-height: 400px;
-	overflow-y: auto;
 }
 </style>
