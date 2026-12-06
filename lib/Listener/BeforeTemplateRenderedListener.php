@@ -11,6 +11,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AssistantService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -30,6 +31,23 @@ use OCP\Util;
  */
 class BeforeTemplateRenderedListener implements IEventListener {
 
+	/**
+	 * Apps that the Context Agent has tools for, used to pick the chat suggestions
+	 */
+	private const SUGGESTION_APPS = ['calendar', 'deck', 'mail', 'spreed', 'tables'];
+
+	/**
+	 * Task types that the Context Agent can use, used to pick the chat suggestions
+	 */
+	private const SUGGESTION_TASK_TYPES = [
+		'core:text2image',
+		'core:audio2text',
+		'context_chat:context_chat',
+		'richdocuments:text_to_text_document',
+		'richdocuments:slide_deck_generation',
+		'slideprepper:slide_deck_generation',
+	];
+
 	public function __construct(
 		private IUserSession $userSession,
 		private IConfig $config,
@@ -39,6 +57,7 @@ class BeforeTemplateRenderedListener implements IEventListener {
 		private AssistantService $assistantService,
 		private ?string $userId,
 		private IManager $taskProcessingManager,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -83,6 +102,19 @@ class BeforeTemplateRenderedListener implements IEventListener {
 				? (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes()))
 				: (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID, $this->taskProcessingManager->getAvailableTaskTypes()));
 			$this->initialStateService->provideInitialState('multimodal_chat_available', $multimodalChatAvailable);
+
+			// lets the chat welcome screen only suggest what the user can actually do
+			$user = $this->userSession->getUser();
+			$this->initialStateService->provideInitialState('chat_suggestion_context', [
+				'apps' => array_values(array_filter(
+					self::SUGGESTION_APPS,
+					fn (string $appId) => $this->appManager->isEnabledForUser($appId, $user),
+				)),
+				'taskTypes' => array_values(array_intersect(
+					self::SUGGESTION_TASK_TYPES,
+					array_keys($this->taskProcessingManager->getAvailableTaskTypes()),
+				)),
+			]);
 		}
 		if (class_exists(\OCA\Viewer\Event\LoadViewer::class)) {
 			$this->eventDispatcher->dispatchTyped(new \OCA\Viewer\Event\LoadViewer());
