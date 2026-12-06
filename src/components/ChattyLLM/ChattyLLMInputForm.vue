@@ -100,7 +100,20 @@
 				</div>
 			</template>
 		</NcAppNavigation>
-		<NcAppContent class="session-area">
+		<NcAppContent class="session-area"
+			@dragenter="onDragEnter"
+			@dragover="onDragOver"
+			@dragleave="onDragLeave"
+			@drop="onDrop">
+			<div v-if="dropZoneVisible" class="session-area__drop-zone">
+				<NcIconSvgWrapper :svg="uploadFileSvg" :size="48" />
+				<span class="session-area__drop-zone__title">
+					{{ t('assistant', 'Drop files here to attach them') }}
+				</span>
+				<span class="session-area__drop-zone__subtitle">
+					{{ t('assistant', 'They are sent with your next message') }}
+				</span>
+			</div>
 			<div class="session-area__top-bar">
 				<div class="session-area__top-bar__main">
 					<div class="session-area__top-bar__title">
@@ -322,11 +335,14 @@ import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 
+import UploadFileSvg from '@material-symbols/svg-700/outlined/upload_file.svg?raw'
+
 import AssistantIcon from '../icons/AssistantIcon.vue'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcActions from '@nextcloud/vue/components/NcActions'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
@@ -394,6 +410,7 @@ export default {
 		NcActionButton,
 		NcCheckboxRadioSwitch,
 		NcActions,
+		NcIconSvgWrapper,
 		NcAppContent,
 		NcAppNavigation,
 		NcAppNavigationItem,
@@ -492,6 +509,10 @@ export default {
 			autoplayAudioChat: loadState('assistant', 'autoplay_audio_chat', true),
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
+			uploadFileSvg: UploadFileSvg,
+			// number of entered elements while files are dragged over the chat
+			dragDepth: 0,
+			dropZoneVisible: false,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
 			agencySuggestions: [
 				{
@@ -685,6 +706,48 @@ export default {
 	},
 
 	methods: {
+		isFileDrag(event) {
+			return !this.isAssignment && Array.from(event.dataTransfer?.types ?? []).includes('Files')
+		},
+		canDropFiles() {
+			return this.$refs.inputComponent?.canAttachFiles ?? false
+		},
+		onDragEnter(event) {
+			if (!this.isFileDrag(event)) {
+				return
+			}
+			event.preventDefault()
+			this.dragDepth++
+			this.dropZoneVisible = this.canDropFiles()
+		},
+		onDragOver(event) {
+			if (!this.isFileDrag(event)) {
+				return
+			}
+			// also prevent the browser from opening a file dropped while attaching is not possible
+			event.preventDefault()
+			event.dataTransfer.dropEffect = this.canDropFiles() ? 'copy' : 'none'
+		},
+		onDragLeave(event) {
+			if (!this.isFileDrag(event)) {
+				return
+			}
+			this.dragDepth = Math.max(0, this.dragDepth - 1)
+			if (this.dragDepth === 0) {
+				this.dropZoneVisible = false
+			}
+		},
+		onDrop(event) {
+			if (!this.isFileDrag(event)) {
+				return
+			}
+			event.preventDefault()
+			this.dragDepth = 0
+			this.dropZoneVisible = false
+			if (this.canDropFiles()) {
+				this.$refs.inputComponent.attachFiles(event.dataTransfer.files)
+			}
+		},
 		async openAgentFolder(folder) {
 			// open the window synchronously so popup blockers don't interfere
 			const win = window.open('', '_blank')
@@ -2190,6 +2253,7 @@ export default {
 	}
 
 	.session-area {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		justify-content: space-between;
@@ -2289,6 +2353,31 @@ export default {
 			position: sticky;
 			bottom: 0;
 			flex-shrink: 0;
+		}
+
+		&__drop-zone {
+			position: absolute;
+			inset: 0;
+			// above the content and the navigation toggle
+			z-index: 2000;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: calc(2 * var(--default-grid-baseline));
+			padding: calc(4 * var(--default-grid-baseline));
+			border: 2px dashed var(--color-primary-element);
+			border-radius: var(--border-radius-container);
+			background-color: var(--color-primary-element-light);
+			color: var(--color-primary-element-light-text);
+			text-align: center;
+			// the drag events keep going to the chat below
+			pointer-events: none;
+
+			&__title {
+				font-size: 20px;
+				font-weight: bold;
+			}
 		}
 
 		&__agency-suggestions {

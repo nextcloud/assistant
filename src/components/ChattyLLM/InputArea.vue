@@ -32,9 +32,15 @@
 				</NcButton>
 			</span>
 		</div>
-		<DocumentPreviews v-if="multimodalChatAvailable && attachedFileIds.length > 0"
-			:file-ids="attachedFileIds"
+		<DocumentPreviews v-if="multimodalChatAvailable && (attachedFileIds.length > 0 || pendingUploads.length > 0)"
+			:files="attachedFiles"
+			:uploads="pendingUploads"
 			@delete="onDeleteAttachedFile" />
+		<p v-if="multimodalChatAvailable && attachedFileIds.length > maxAttachedFiles"
+			class="input-area__limit"
+			role="alert">
+			{{ n('assistant', 'You can attach up to %n file to a message', 'You can attach up to %n files to a message', maxAttachedFiles) }}
+		</p>
 		<div class="input-area__row">
 			<input v-if="multimodalChatAvailable"
 				ref="fileInput"
@@ -227,6 +233,11 @@ export default {
 			isRecording: false,
 			isUploading: false,
 			attachedFileIds: [],
+			// file ID -> file name, for the files whose name is known locally
+			attachedFileNames: {},
+			// { key, name } of the files that are being uploaded
+			pendingUploads: [],
+			maxAttachedFiles: MAX_ATTACHED_FILES,
 			audioChatAvailable: loadState('assistant', 'audio_chat_available', false),
 			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
 			picker: (callback) => getFilePickerBuilder(t('assistant', 'Choose a file'))
@@ -245,6 +256,15 @@ export default {
 	computed: {
 		disabled() {
 			return this.loading.llmGeneration || this.loading.olderMessages || this.loading.initialMessages || this.loading.newHumanMessage || this.loading.newSession
+		},
+		attachedFiles() {
+			return this.attachedFileIds.map(id => ({ id, name: this.attachedFileNames[id] ?? null }))
+		},
+		/**
+		 * Whether files can be attached right now (by the attach menu, by drag and drop or by pasting)
+		 */
+		canAttachFiles() {
+			return this.multimodalChatAvailable && !this.disabled
 		},
 		chatContentTooLong() {
 			return this.chatContent.length > MAX_TEXT_INPUT_LENGTH || this.attachedFileIds.length > MAX_ATTACHED_FILES
@@ -331,6 +351,7 @@ export default {
 			if (!this.chatContentTooLong && !this.isUploading) {
 				this.$emit('submit', this.attachedFileIds)
 				this.attachedFileIds = []
+				this.attachedFileNames = {}
 			}
 		},
 		onUploadFromDevice() {
@@ -342,22 +363,54 @@ export default {
 					this.$refs.fileInput.value = ''
 				})
 		},
+		/**
+		 * Attach files that were dropped on the chat or pasted
+		 *
+		 * @param {FileList|File[]} files the files to attach
+		 * @return {boolean} false if files can't be attached right now
+		 */
+		attachFiles(files) {
+			if (!this.canAttachFiles || !files || files.length === 0) {
+				return false
+			}
+			this.uploadFiles(files)
+			this.focus()
+			return true
+		},
 		uploadFiles(files) {
 			if (!files || files.length === 0) {
 				return Promise.resolve()
 			}
 			this.isUploading = true
-			return Promise.all(Array.from(files).map(f => uploadInputFile(f)))
-				.then((responses) => {
-					const fileIds = responses.map(response => response.data.ocs.data.fileId)
-					this.attachedFileIds = [...this.attachedFileIds, ...fileIds]
-				})
-				.catch((error) => {
-					showError(t('assistant', 'Could not upload the file'))
-					console.error(error)
+			const uploads = Array.from(files).map((file, index) => ({
+				key: Date.now() + '-' + index + '-' + file.name,
+				name: file.name,
+				file,
+			}))
+			this.pendingUploads = [...this.pendingUploads, ...uploads.map(({ key, name }) => ({ key, name }))]
+			// a failing file does not drop the others
+			return Promise.allSettled(uploads.map(upload => uploadInputFile(upload.file)))
+				.then((results) => {
+					const uploaded = results
+						.map((result, index) => ({ result, name: uploads[index].name }))
+						.filter(({ result }) => result.status === 'fulfilled')
+						.map(({ result, name }) => ({ fileId: result.value.data.ocs.data.fileId, name }))
+					this.attachedFileNames = {
+						...this.attachedFileNames,
+						...Object.fromEntries(uploaded.map(({ fileId, name }) => [fileId, name])),
+					}
+					// keep the order in which the files were given
+					this.attachedFileIds = [...this.attachedFileIds, ...uploaded.map(({ fileId }) => fileId)]
+					const failed = results.filter(result => result.status === 'rejected')
+					if (failed.length > 0) {
+						showError(t('assistant', 'Could not upload the file'))
+						failed.forEach(result => console.error(result.reason))
+					}
 				})
 				.finally(() => {
-					this.isUploading = false
+					const keys = uploads.map(upload => upload.key)
+					this.pendingUploads = this.pendingUploads.filter(pending => !keys.includes(pending.key))
+					this.isUploading = this.pendingUploads.length > 0
 				})
 		},
 		async onChooseFromNextcloud() {
@@ -370,6 +423,10 @@ export default {
 					return
 				}
 				const fileIds = nodes.map(node => node.fileid)
+				this.attachedFileNames = {
+					...this.attachedFileNames,
+					...Object.fromEntries(nodes.map(node => [node.fileid, node.basename])),
+				}
 				this.attachedFileIds = Array.from(new Set([...this.attachedFileIds, ...fileIds]))
 			}
 		},
@@ -425,6 +482,11 @@ export default {
 		:deep(&__thinking > div) {
 			animation: none;
 		}
+	}
+
+	&__limit {
+		margin: 0;
+		color: var(--color-error-text);
 	}
 
 	&__button-box {
