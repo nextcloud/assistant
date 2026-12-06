@@ -253,6 +253,7 @@
 					:title="t('assistant', 'Number of messages to consider for chat completions (excluding the user instructions, which is always considered)')"
 					@update:model-value="delayedValueUpdate(state.chat_last_n_messages, 'chat_last_n_messages')" />
 			</div>
+			<PromptLibrarySettings :organization="true" />
 			<div v-if="state.context_agent_available" class="global-skills">
 				<h4>
 					{{ t('assistant', 'Global Agent Skills') }}
@@ -314,6 +315,7 @@ import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.v
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 
 import AssistantIcon from './icons/AssistantIcon.vue'
+import PromptLibrarySettings from './PromptLibrary/PromptLibrarySettings.vue'
 
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -337,6 +339,7 @@ export default {
 
 	components: {
 		AssistantIcon,
+		PromptLibrarySettings,
 		FolderPlusOutlineIcon,
 		NcAvatar,
 		NcButton,

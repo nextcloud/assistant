@@ -10,6 +10,7 @@ namespace OCA\Assistant\Controller;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\PromptLibraryService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -56,6 +57,10 @@ class ConfigController extends Controller {
 		if (array_key_exists(McpServersService::USER_CONFIG_KEY, $values)) {
 			return new DataResponse('MCP servers cannot be set here', Http::STATUS_BAD_REQUEST);
 		}
+		// managed by PromptLibraryService, which validates them
+		if (array_key_exists(PromptLibraryService::USER_CONFIG_KEY, $values)) {
+			return new DataResponse('Prompts cannot be set here', Http::STATUS_BAD_REQUEST);
+		}
 		foreach ($values as $key => $value) {
 			$this->config->setUserValue($this->userId, Application::APP_ID, $key, $value);
 		}
@@ -82,6 +87,10 @@ class ConfigController extends Controller {
 	 * @return DataResponse
 	 */
 	public function setAdminConfig(array $values): DataResponse {
+		// managed by PromptLibraryService, which validates them
+		if (array_key_exists(PromptLibraryService::ADMIN_CONFIG_KEY, $values)) {
+			return new DataResponse('Prompts cannot be set here', Http::STATUS_BAD_REQUEST);
+		}
 		$changes = [];
 		foreach ($values as $key => $value) {
 			// do not lazy store assistant_enabled as it is needed for capabilities

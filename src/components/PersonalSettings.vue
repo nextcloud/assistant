@@ -83,6 +83,7 @@
 					resize="vertical"
 					@update:model-value="delayedValueUpdate(state.assignment_personal_instructions, 'assignment_personal_instructions')" />
 			</div>
+			<PromptLibrarySettings v-if="state.assistant_available" />
 			<div class="data-folder">
 				<h3>{{ t('assistant', 'Data folder') }}</h3>
 				<p>{{ t('assistant', 'Where the assistant stores content it generates for you. Leave empty to use the name your administrator has set. Changing it does not move files that are already there.') }}</p>
@@ -197,6 +198,7 @@
 <script>
 import AssistantIcon from './icons/AssistantIcon.vue'
 import McpServersSettings from './McpServersSettings.vue'
+import PromptLibrarySettings from './PromptLibrary/PromptLibrarySettings.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
@@ -222,6 +224,7 @@ export default {
 	components: {
 		AssistantIcon,
 		McpServersSettings,
+		PromptLibrarySettings,
 		NcButton,
 		NcFormGroup,
 		NcFormBox,
