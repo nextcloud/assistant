@@ -153,39 +153,27 @@ class AgentMapper extends QBMapper {
 	 */
 	public function canUserAccess(int $agentId, string $userId, array $groupIds): bool {
 		$qb = $this->db->getQueryBuilder();
-		$accessConditions = $qb->expr()->orX();
-		$accessConditions->add($qb->expr()->andX(
-			$qb->expr()->eq('type', $qb->createNamedParameter('user', IQueryBuilder::PARAM_STR)),
-			$qb->expr()->eq('target', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)),
-		));
-		if ($groupIds !== []) {
-			$accessConditions->add($qb->expr()->andX(
-				$qb->expr()->eq('type', $qb->createNamedParameter('group', IQueryBuilder::PARAM_STR)),
-				$qb->expr()->in('target', $qb->createNamedParameter($groupIds, IQueryBuilder::PARAM_STR_ARRAY)),
-			));
-		}
-
-		$qb->select('id')
+		$qb->select('type', 'target')
 			->from('assistant_agents_acl')
-			->where($qb->expr()->eq('agent_id', $qb->createNamedParameter($agentId, IQueryBuilder::PARAM_INT)))
-			->andWhere($accessConditions)
-			->setMaxResults(1);
+			->where($qb->expr()->eq('agent_id', $qb->createNamedParameter($agentId, IQueryBuilder::PARAM_INT)));
 		$result = $qb->executeQuery();
-		$hasAccess = $result->fetchOne() !== false;
+
+		$hasEntries = false;
+		while (($row = $result->fetchAssociative()) !== false) {
+			$hasEntries = true;
+			if ((string)$row['type'] === 'user' && (string)$row['target'] === $userId) {
+				break;
+			}
+			if ((string)$row['type'] === 'group' && in_array((string)$row['target'], $groupIds, true)) {
+				break;
+			}
+		}
+		$matched = $row !== false;
 		$result->closeCursor();
-		if ($hasAccess) {
+		if ($matched) {
 			return true;
 		}
-
 		// an agent with an empty access list is accessible to every user
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('id')
-			->from('assistant_agents_acl')
-			->where($qb->expr()->eq('agent_id', $qb->createNamedParameter($agentId, IQueryBuilder::PARAM_INT)))
-			->setMaxResults(1);
-		$result = $qb->executeQuery();
-		$hasRestrictions = $result->fetchOne() !== false;
-		$result->closeCursor();
-		return !$hasRestrictions;
+		return !$hasEntries;
 	}
 }
