@@ -10,6 +10,7 @@
 		<MessageActions v-show="showMessageActions"
 			class="message__actions"
 			:show-chat-about="showChatAbout"
+			:chat-about-loading="chatAboutLoading"
 			:show-regenerate="showRegenerate"
 			:delete-loading="deleteLoading"
 			:regenerate-loading="regenerateLoading"
@@ -170,6 +171,10 @@ export default {
 			required: true,
 		},
 		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
+		chatAboutLoading: {
 			type: Boolean,
 			default: false,
 		},

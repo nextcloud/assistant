@@ -9,15 +9,20 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
+use OC\TaskProcessing\Db\Task as TaskEntity;
+use OC\TaskProcessing\Db\TaskMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\IDateTimeZone;
 use OCP\IUserManager;
 use OCP\Server;
+use OCP\TaskProcessing\Task;
 use Test\TestCase;
 
 /**
@@ -41,6 +46,8 @@ class ChatServiceTest extends TestCase {
 	private array $createdUsers = [];
 	/** @var array<string, list<int>> session IDs created by this test, per user ID */
 	private array $createdSessionIds = [];
+	/** @var list<TaskEntity> tasks created by this test, deleted again in tearDown */
+	private array $createdTasks = [];
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -61,6 +68,9 @@ class ChatServiceTest extends TestCase {
 
 	protected function tearDown(): void {
 		// only remove what this test created, the instance is not always in a clean state in CI
+		foreach ($this->createdTasks as $task) {
+			Server::get(TaskMapper::class)->delete($task);
+		}
 		foreach ($this->createdSessionIds as $uid => $sessionIds) {
 			$this->service->deleteSessions($uid, $sessionIds);
 		}
@@ -74,24 +84,187 @@ class ChatServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function createSession(string $userId): Session {
+	private function createSession(string $userId, ?string $title = null): Session {
 		$session = new Session();
 		$session->setUserId($userId);
+		$session->setTitle($title);
 		$session->setTimestamp(time());
 		$session = $this->sessionMapper->insert($session);
 		$this->createdSessionIds[$userId][] = $session->getId();
 		return $session;
 	}
 
-	private function createMessage(int $sessionId): Message {
+	private function createMessage(int $sessionId, string $content = 'test message'): Message {
 		$message = new Message();
 		$message->setSessionId($sessionId);
 		$message->setRole(Message::ROLE_HUMAN);
 		$message->setAttachments('[]');
-		$message->setContent('test message');
+		$message->setContent($content);
 		$message->setSources('[]');
 		$message->setTimestamp(time());
 		return $this->messageMapper->insert($message);
+	}
+
+	private function createTask(string $userId, array $output): int {
+		$task = new Task('core:contextagent:interaction', ['input' => 'prompt'], 'assistant:chatty-llm', $userId);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$task->setOutput($output);
+		$taskEntity = Server::get(TaskMapper::class)->insert(TaskEntity::fromPublicTask($task));
+		$this->createdTasks[] = $taskEntity;
+		return $taskEntity->getId();
+	}
+
+	private function createAssistantMessage(int $sessionId, ?int $taskId): Message {
+		$message = new Message();
+		$message->setSessionId($sessionId);
+		$message->setRole(Message::ROLE_ASSISTANT);
+		$message->setContent('if (a > b) return "<tag>&";');
+		$message->setAttachments(json_encode([['type' => 'File', 'file_id' => 123, 'ocp_task_id' => $taskId]]));
+		$message->setSources('["news"]');
+		$message->setReasoning('thoughts');
+		$message->setOcpTaskId($taskId);
+		$message->setTimestamp(time());
+		return $this->messageMapper->insert($message);
+	}
+
+	/**
+	 * @return list<Message> All messages of the session, the system message first
+	 */
+	private function getAllMessages(int $sessionId): array {
+		return $this->messageMapper->getMessages($sessionId, 0, 100);
+	}
+
+	public function testCreateSessionFromMessage(): void {
+		$sourceSession = $this->createSession(self::TEST_USER, 'Daily news');
+		$taskId = $this->createTask(self::TEST_USER, ['output' => 'answer', 'conversation_token' => 'signed-token']);
+		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), $taskId);
+
+		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$session = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertNotSame($sourceSession->getId(), $session->getId());
+		$this->assertSame('Daily news', $session->getTitle());
+		$this->assertNull($session->getAssignmentId());
+		$this->assertSame('signed-token', $session->getAgencyConversationToken());
+
+		$messages = $this->getAllMessages($session->getId());
+		$this->assertCount(2, $messages);
+		$this->assertSame(Message::ROLE_SYSTEM, $messages[0]->getRole());
+		$message = $messages[1];
+		$this->assertSame(Message::ROLE_ASSISTANT, $message->getRole());
+		$this->assertSame($sourceMessage->getContent(), $message->getContent());
+		$this->assertSame($sourceMessage->getAttachments(), $message->getAttachments());
+		$this->assertSame($sourceMessage->getSources(), $message->getSources());
+		$this->assertSame($sourceMessage->getReasoning(), $message->getReasoning());
+		$this->assertSame($taskId, $message->getOcpTaskId());
+
+		$this->assertCount(1, $this->getAllMessages($sourceSession->getId()), 'the source session must not change');
+	}
+
+	public function testCreateSessionFromMessageDescribesTheScheduledTaskRun(): void {
+		$runSession = $this->createSession(self::TEST_USER, 'Daily news digest');
+		$runSession->setAssignmentId(1);
+		$this->sessionMapper->update($runSession);
+		$this->createMessage($runSession->getId(), 'Summarize the news of last week');
+		$longPrompt = str_repeat('a', 2500);
+		$this->createMessage($runSession->getId(), $longPrompt);
+		$runOutput = $this->createAssistantMessage($runSession->getId(), null);
+		$this->createMessage($runSession->getId(), 'Summarize the news of next week');
+
+		$session = $this->service->createSessionFromMessage(self::TEST_USER, $runSession->getId(), $runOutput->getId());
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$instructions = $this->getAllMessages($session->getId())[0]->getContent();
+		$runTime = (new \DateTimeImmutable('@' . $runOutput->getTimestamp()))
+			->setTimezone(Server::get(IDateTimeZone::class)->getTimeZone($runOutput->getTimestamp(), self::TEST_USER))
+			->format('l, Y-m-d H:i T');
+		$this->assertStringContainsString('run of the scheduled task "Daily news digest" on ' . $runTime . '.', $instructions);
+		$this->assertStringContainsString(str_repeat('a', 2000) . '…', $instructions);
+		$this->assertStringNotContainsString(str_repeat('a', 2001), $instructions);
+		$this->assertStringNotContainsString('last week', $instructions);
+		$this->assertStringNotContainsString('next week', $instructions);
+	}
+
+	public function testCreateSessionFromMessageOfAChatDoesNotDescribeARun(): void {
+		$sourceSession = $this->createSession(self::TEST_USER, 'Chat');
+		$this->createMessage($sourceSession->getId(), 'hi');
+		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null);
+		$plainSession = $this->service->createChatSession(self::TEST_USER);
+		$this->createdSessionIds[self::TEST_USER][] = $plainSession->getId();
+
+		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$this->assertSame(
+			$this->getAllMessages($plainSession->getId())[0]->getContent(),
+			$this->getAllMessages($session->getId())[0]->getContent(),
+		);
+	}
+
+	public function testCreateSessionFromMessageWithoutAgentConversation(): void {
+		$sourceSession = $this->createSession(self::TEST_USER);
+		$withoutTask = $this->createAssistantMessage($sourceSession->getId(), null);
+		$withDeletedTask = $this->createAssistantMessage($sourceSession->getId(), 999999999);
+		$withoutToken = $this->createAssistantMessage($sourceSession->getId(), $this->createTask(self::TEST_USER, ['output' => 'answer']));
+		$ofOtherUser = $this->createAssistantMessage($sourceSession->getId(), $this->createTask(self::OTHER_USER, ['conversation_token' => 'not-yours']));
+		$withPendingActions = $this->createAssistantMessage($sourceSession->getId(), $this->createTask(self::TEST_USER, ['conversation_token' => 'waiting-token', 'actions' => '[{"name":"send_email"}]']));
+
+		foreach ([$withoutTask, $withDeletedTask, $withoutToken, $ofOtherUser, $withPendingActions] as $sourceMessage) {
+			$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
+			$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+			$session = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+			$this->assertNull($session->getAgencyConversationToken());
+			$this->assertSame($sourceMessage->getContent(), $this->getAllMessages($session->getId())[1]->getContent());
+		}
+	}
+
+	public function testCreateSessionFromMessageRefusesOtherMessages(): void {
+		$sourceSession = $this->createSession(self::TEST_USER);
+		$humanMessage = $this->createMessage($sourceSession->getId());
+		$otherSession = $this->createSession(self::TEST_USER);
+		$messageOfOtherSession = $this->createAssistantMessage($otherSession->getId(), null);
+		$sessionCount = count($this->sessionMapper->getUserSessions(self::TEST_USER, false));
+
+		try {
+			$this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $humanMessage->getId());
+			$this->fail('A human message must not start a conversation');
+		} catch (BadRequestException) {
+		}
+		try {
+			$this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $messageOfOtherSession->getId());
+			$this->fail('A message must be found in the given session only');
+		} catch (NotFoundException) {
+		}
+		$this->assertCount($sessionCount, $this->sessionMapper->getUserSessions(self::TEST_USER, false));
+	}
+
+	public function testCreateSessionFromMessageWithoutUser(): void {
+		$this->expectException(UnauthorizedException::class);
+		$this->service->createSessionFromMessage(null, 1, 1);
+	}
+
+	public function testRegenerateMessageRefusesMessagesWithoutUserMessage(): void {
+		$sourceSession = $this->createSession(self::TEST_USER);
+		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null);
+		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+		$copiedMessage = $this->getAllMessages($session->getId())[1];
+		$humanMessage = $this->createMessage($session->getId());
+
+		foreach ([$copiedMessage, $humanMessage] as $message) {
+			try {
+				$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $message->getId());
+				$this->fail('Message ' . $message->getId() . ' must not be regenerated');
+			} catch (BadRequestException) {
+			}
+		}
+		$this->assertCount(3, $this->getAllMessages($session->getId()));
+	}
+
+	public function testRegenerateMessageWithoutUser(): void {
+		$this->expectException(UnauthorizedException::class);
+		$this->service->regenerateMessage(null, 1, 1);
 	}
 
 	public function testDeleteSessions(): void {
@@ -190,11 +363,13 @@ class ChatServiceTest extends TestCase {
 		$messageId = $otherMessage->getId();
 
 		$calls = [
+			'createSessionFromMessage' => fn () => $this->service->createSessionFromMessage(self::TEST_USER, $sessionId, $messageId),
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
 			'deleteSessionMessage' => fn () => $this->service->deleteSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'getSessionMessage' => fn () => $this->service->getSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'getSessionMessages' => fn () => $this->service->getSessionMessages(self::TEST_USER, $sessionId),
+			'regenerateMessage' => fn () => $this->service->regenerateMessage(self::TEST_USER, $sessionId, $messageId),
 			'scheduleAssignmentMessageGeneration' => fn () => $this->service->scheduleAssignmentMessageGeneration(self::TEST_USER, $sessionId),
 			'scheduleMessageGeneration' => fn () => $this->service->scheduleMessageGeneration(self::TEST_USER, $sessionId),
 			'scheduleTitleGeneration' => fn () => $this->service->scheduleTitleGeneration(self::TEST_USER, $sessionId),

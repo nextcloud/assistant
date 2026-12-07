@@ -25,7 +25,8 @@
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
 				:show-chat-about="showChatAbout && canChatAbout(message)"
-				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1)"
+				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
+				:chat-about-loading="message.id === chatAboutMessageId"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
@@ -104,6 +105,10 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		chatAboutMessageId: {
+			type: Number,
+			default: null,
+		},
 	},
 
 	emits: ['chat-about', 'delete', 'regenerate'],
@@ -113,8 +118,13 @@ export default {
 			regenerateFromId: null,
 			deleteMessageId: null,
 			informationSourceNames: loadState('assistant', 'contextAgentToolSources', {}),
-			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
 		}
+	},
+
+	computed: {
+		hasHumanMessage() {
+			return this.messages?.some(message => message.role === 'human') ?? false
+		},
 	},
 
 	watch: {
@@ -133,12 +143,12 @@ export default {
 	methods: {
 		/**
 		 * @param {object} message A chat message
-		 * @return {boolean} Whether the message has text or files a new chat can start from
+		 * @return {boolean} Whether the message is a task output with text or files a new chat can start from
 		 */
 		canChatAbout(message) {
 			return message.role === 'assistant'
-				&& (!!message.content?.trim()
-					|| (this.multimodalChatAvailable && (message.attachments ?? []).some(a => a.type === SHAPE_TYPE_NAMES.File)))
+				&& !!message.ocp_task_id
+				&& (!!message.content?.trim() || (message.attachments ?? []).some(a => a.type === SHAPE_TYPE_NAMES.File))
 		},
 		deleteMessage(messageId) {
 			console.debug('Convo box deleteMessage id:', messageId)

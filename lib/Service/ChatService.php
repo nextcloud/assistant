@@ -19,6 +19,7 @@ use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IDateTimeZone;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IUser;
@@ -35,6 +36,8 @@ class ChatService {
 	public const EMPTY_CONVERSATION_TOKEN = '{}';
 	/** Maximum length of a session title, without the ellipsis, the title column is limited to 256 characters */
 	public const MAX_TITLE_LENGTH = 140;
+	/** Maximum length of a scheduled task prompt quoted in the instructions of a conversation about one of its runs */
+	private const MAX_RUN_PROMPT_LENGTH = 2000;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -49,14 +52,16 @@ class ChatService {
 		private readonly LoggerInterface $logger,
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
+		private readonly IDateTimeZone $dateTimeZone,
 	) {
 	}
 
 	/**
+	 * @param string $context Instructions about this conversation, added after the admin's instructions
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = ''): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -71,7 +76,7 @@ class ChatService {
 			$timestamp = intdiv($timestamp, 1000);
 		}
 
-		$userInstructions = $this->getInstructions($userId, $user, 'chat');
+		$userInstructions = $this->getInstructions($userId, $user, 'chat', $context);
 
 		$session = new Session();
 		$session->setUserId($userId);
@@ -389,6 +394,135 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
+	}
+
+	/**
+	 * Create a chat session that starts with a copy of an assistant message of another session,
+	 * e.g. to talk about the output of a scheduled task run.
+	 * The Context Agent continues the conversation of the task that generated the message.
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function createSessionFromMessage(?string $userId, int $sessionId, int $messageId): Session {
+		$sourceMessage = $this->getSessionMessage($userId, $sessionId, $messageId);
+		if ($sourceMessage->getRole() !== Message::ROLE_ASSISTANT) {
+			throw new BadRequestException($this->l10n->t('Only an assistant message can start a conversation'));
+		}
+		try {
+			$sourceSession = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		$conversationToken = $this->getTaskConversationToken($userId, $sourceMessage->getOcpTaskId());
+		$context = $sourceSession->getAssignmentId() !== null
+			? $this->getRunContext($userId, $sourceSession, $sourceMessage)
+			: '';
+
+		try {
+			$this->db->beginTransaction();
+			$session = $this->createChatSession($userId, null, $sourceSession->getTitle(), $context);
+			$session->setAgencyConversationToken($conversationToken);
+			$this->sessionMapper->update($session);
+
+			$message = new Message();
+			$message->setSessionId($session->getId());
+			$message->setRole(Message::ROLE_ASSISTANT);
+			$message->setContent($sourceMessage->getContent());
+			$message->setTimestamp($session->getTimestamp());
+			$message->setOcpTaskId($sourceMessage->getOcpTaskId());
+			$message->setSources($sourceMessage->getSources() ?? '[]');
+			$message->setAttachments($sourceMessage->getAttachments() ?? '[]');
+			$message->setReasoning($sourceMessage->getReasoning());
+			$this->messageMapper->insert($message);
+			$this->db->commit();
+		} catch (\Throwable $e) {
+			if ($this->db->inTransaction()) {
+				$this->db->rollBack();
+			}
+			throw $e instanceof Exception ? new InternalException(previous: $e) : $e;
+		}
+		return $session;
+	}
+
+	/**
+	 * Describe the scheduled task run a conversation is about, for the model
+	 *
+	 * @throws InternalException
+	 */
+	private function getRunContext(?string $userId, Session $runSession, Message $runOutput): string {
+		try {
+			$prompt = trim($this->messageMapper->getLastHumanMessageBefore($runSession->getId(), $runOutput->getId())->getContent());
+		} catch (DoesNotExistException) {
+			$prompt = '';
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if (mb_strlen($prompt) > self::MAX_RUN_PROMPT_LENGTH) {
+			$prompt = mb_substr($prompt, 0, self::MAX_RUN_PROMPT_LENGTH) . '…';
+		}
+		$runTimestamp = (int)$runOutput->getTimestamp();
+		$runTime = (new \DateTimeImmutable('@' . $runTimestamp))
+			->setTimezone($this->dateTimeZone->getTimeZone($runTimestamp, $userId))
+			->format('l, Y-m-d H:i T');
+		$title = trim($runSession->getTitle() ?? '');
+
+		return self::joinInstructions([
+			($title !== '' ? 'This conversation is about a run of the scheduled task "' . $title . '"' : 'This conversation is about a run of a scheduled task')
+				. ' on ' . $runTime . '. The first message of the conversation is the output of that run.'
+				. ' The user wants to talk about this output, for example ask questions about it or have it changed.',
+			$prompt !== '' ? "The prompt of the scheduled task was:\n\n" . $prompt : '',
+		]);
+	}
+
+	/**
+	 * Get the Context Agent conversation a task ended with, null if there is none or the task is gone.
+	 * A conversation that waits for the user to confirm actions is left out:
+	 * the confirmation belongs to the session of the task.
+	 */
+	private function getTaskConversationToken(?string $userId, ?int $taskId): ?string {
+		if ($taskId === null) {
+			return null;
+		}
+		try {
+			$task = $this->taskProcessingManager->getUserTask($taskId, $userId);
+		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
+			$this->logger->info('Could not get the task of a chat message, the new conversation starts without its context', ['exception' => $e, 'taskId' => $taskId]);
+			return null;
+		}
+		$output = $task->getOutput() ?? [];
+		if (!empty($output['actions'])) {
+			return null;
+		}
+		$conversationToken = $output['conversation_token'] ?? null;
+		return is_string($conversationToken) && $conversationToken !== '' ? $conversationToken : null;
+	}
+
+	/**
+	 * Delete an assistant message and schedule the generation of a new answer to the user message before it
+	 *
+	 * @return int The ID of the generation task
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function regenerateMessage(?string $userId, int $sessionId, int $messageId): int {
+		$message = $this->getSessionMessage($userId, $sessionId, $messageId);
+		try {
+			$hasUserMessage = $this->messageMapper->hasHumanMessagesBefore($sessionId, $message->getId());
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($message->getRole() !== Message::ROLE_ASSISTANT || !$hasUserMessage) {
+			throw new BadRequestException($this->l10n->t('This message cannot be regenerated'));
+		}
+		$this->deleteSessionMessage($userId, $sessionId, $messageId);
+		return $this->scheduleMessageGeneration($userId, $sessionId);
 	}
 
 	/**
@@ -727,7 +861,7 @@ class ChatService {
 	 *
 	 * @param 'chat'|'assignment' $scope
 	 */
-	private function getInstructions(string $userId, ?IUser $user, string $scope): string {
+	private function getInstructions(string $userId, ?IUser $user, string $scope, string $context = ''): string {
 		if ($scope === 'chat') {
 			$adminScopeInstructions = ($this->appConfig->getValueString(Application::APP_ID, 'chat_user_instructions', Application::CHAT_USER_INSTRUCTIONS, lazy: true) ?: Application::CHAT_USER_INSTRUCTIONS);
 		} else {
@@ -750,6 +884,7 @@ class ChatService {
 
 		return self::joinInstructions([
 			$adminInstructions,
+			$context,
 			$personalInstructions !== '' ? Application::PERSONAL_INSTRUCTIONS_PREAMBLE . "\n\n" . $personalInstructions : '',
 			$scope === 'assignment' ? $this->getUserLanguageInstructions($user) : '',
 		]);

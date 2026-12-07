@@ -135,6 +135,26 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Get the last human message that was created before the given message
+	 *
+	 * @throws DoesNotExistException
+	 * @throws Exception
+	 * @throws MultipleObjectsReturnedException
+	 */
+	public function getLastHumanMessageBefore(int $sessionId, int $messageId): Message {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Message::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter(Message::ROLE_HUMAN, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->lt('id', $qb->createPositionalParameter($messageId, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'DESC')
+			->setMaxResults(1);
+
+		return $this->findEntity($qb);
+	}
+
+	/**
 	 * @param int $sessionId
 	 * @param integer $messageId
 	 * @return Message

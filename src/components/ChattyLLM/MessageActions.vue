@@ -17,8 +17,12 @@
 			variant="tertiary"
 			:aria-label="t('assistant', 'Chat about this')"
 			:title="t('assistant', 'Chat about this')"
+			:disabled="chatAboutLoading"
 			@click="$emit('chat-about', $event)">
-			<template #icon>
+			<template v-if="chatAboutLoading" #icon>
+				<NcLoadingIcon :size="20" />
+			</template>
+			<template v-else #icon>
 				<ChatQuestionOutlineIcon :size="20" />
 			</template>
 		</NcButton>
@@ -74,6 +78,10 @@ export default {
 
 	props: {
 		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
+		chatAboutLoading: {
 			type: Boolean,
 			default: false,
 		},

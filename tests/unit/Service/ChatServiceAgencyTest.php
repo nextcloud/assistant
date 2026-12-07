@@ -21,6 +21,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IDateTimeZone;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IUserManager;
@@ -94,6 +95,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(ITimeFactory::class),
 			$l10nFactory,
+			$this->createMock(IDateTimeZone::class),
 		);
 	}
 
