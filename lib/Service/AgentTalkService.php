@@ -710,7 +710,14 @@ class AgentTalkService {
 		}
 		// the ⏹️ stop button of the explanation must not survive as a dead
 		// button on the message it is edited into
-		$this->deleteReaction($room, (string)$session->getUserId(), (int)$explanationComment->getId(), self::REACTION_STOP);
+		$messageId = (int)$explanationComment->getId();
+		$this->deleteReaction($room, (string)$session->getUserId(), $messageId, self::REACTION_STOP);
+		// a ⏹️ added by the requester while the generation was completing
+		// (too late to stop it) must not survive as a dead button either
+		$requesterUserId = (string)$session->getRequesterUserId();
+		if ($requesterUserId !== '') {
+			$this->deleteReaction($room, $requesterUserId, $messageId, self::REACTION_STOP);
+		}
 		try {
 			/** @var \OCA\Talk\Service\ParticipantService $participantService */
 			$participantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
