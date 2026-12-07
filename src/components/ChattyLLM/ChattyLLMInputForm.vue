@@ -352,7 +352,6 @@ import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
-import { getClient, getRootPath } from '@nextcloud/files/dav'
 import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
@@ -1000,7 +999,45 @@ export default {
 		},
 
 		async exportSessionToFolder(session, folderPath) {
+			this.loading.sessionExport = true
+			try {
+				const messagePages = []
+				let cursor = 0
+				while (true) {
+					const response = await axios.get(getChatURL('/messages'), {
+						params: {
+							sessionId: session.id,
+							cursor,
+							limit: this.msgLimit,
+							filterByRole: this.isAssignment ? Roles.ASSISTANT : undefined,
+						},
+					})
+					messagePages.unshift(response.data)
+					if (response.data.length < this.msgLimit) {
+						break
+					}
+					cursor += this.msgLimit
+				}
 
+				const title = this.getSessionTitle(session).trim()
+				const lines = ['# ' + title, '']
+				for (const message of messagePages.flat()) {
+					const author = message.role === Roles.HUMAN ? t('assistant', 'User') : t('assistant', 'Assistant')
+					lines.push('## ' + author + ' (' + moment(message.timestamp * 1000).format('LLL') + ')', '', message.content, '')
+				}
+
+				const exportResponse = await axios.post(getChatURL('/export_session'), {
+					folderPath,
+					title,
+					content: lines.join('\n'),
+				})
+				showSuccess(t('assistant', 'Chat session exported to {path}', { path: exportResponse.data.path }))
+			} catch (error) {
+				console.error('exportSessionToFolder error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
+			} finally {
+				this.loading.sessionExport = false
+			}
 		},
 
 		onLoadOlderMessages() {
