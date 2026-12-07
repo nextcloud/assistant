@@ -178,6 +178,7 @@ export default {
 			isUploading: false,
 			isRecording: false,
 			isDraggedOver: false,
+			inputMimeType: null,
 		}
 	},
 
@@ -189,7 +190,14 @@ export default {
 			if (this.field.type === SHAPE_TYPE_NAMES.Image) {
 				return ImageDisplay
 			} else if (this.field.type === SHAPE_TYPE_NAMES.Audio) {
-				return AudioDisplay
+				if (this.isOutput) {
+					return AudioDisplay
+				}
+				if (this.inputMimeType === null) {
+					return null
+				}
+				// some audio task types also accept video files, which an audio player cannot play
+				return this.inputMimeType.startsWith('audio/') ? AudioDisplay : FileDisplay
 			} else if (this.field.type === SHAPE_TYPE_NAMES.File) {
 				return FileDisplay
 			/*
@@ -218,12 +226,35 @@ export default {
 	},
 
 	watch: {
-	},
-
-	mounted() {
+		value: {
+			handler() {
+				this.updateInputMimeType()
+			},
+			immediate: true,
+		},
 	},
 
 	methods: {
+		updateInputMimeType() {
+			this.inputMimeType = null
+			if (this.value === null || this.isOutput || this.field.type !== SHAPE_TYPE_NAMES.Audio) {
+				return
+			}
+			const fileId = this.value
+			const url = generateOcsUrl('apps/assistant/api/v1/file/{fileId}/info', { fileId })
+			axios.get(url)
+				.then((response) => {
+					if (this.value === fileId) {
+						this.inputMimeType = response.data.ocs.data.mimetype
+					}
+				})
+				.catch((error) => {
+					console.error(error)
+					if (this.value === fileId) {
+						this.inputMimeType = ''
+					}
+				})
+		},
 		onNewRecording(blob) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/input-file')
 			const formData = new FormData()

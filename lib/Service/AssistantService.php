@@ -727,6 +727,7 @@ class AssistantService {
 				'path' => $file->getPath(),
 				'owner' => $owner->getUID(),
 				'size' => $file->getSize(),
+				'mimetype' => $file->getMimeType(),
 			];
 		}
 		return null;

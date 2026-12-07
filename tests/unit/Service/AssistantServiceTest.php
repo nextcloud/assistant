@@ -18,10 +18,12 @@ use OCP\DB\Exception as DBException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\Files\IUserFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
+use OCP\IUser;
 use OCP\Share\IManager as IShareManager;
 use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
@@ -317,4 +319,30 @@ class AssistantServiceTest extends TestCase {
 			$taskTypes[0]['inputShape']['input'],
 		);
 	}
+
+	/**
+	 * The file info carries the MIME type, so the input preview can be chosen by it.
+	 */
+	public function testGetUserFileInfo(): void {
+		$owner = $this->createMock(IUser::class);
+		$owner->method('getUID')->willReturn(self::USER_ID);
+		$file = $this->createMock(File::class);
+		$file->method('getName')->willReturn('meeting.mkv');
+		$file->method('getPath')->willReturn('/' . self::USER_ID . '/files/meeting.mkv');
+		$file->method('getOwner')->willReturn($owner);
+		$file->method('getSize')->willReturn(2048);
+		$file->method('getMimeType')->willReturn('video/x-matroska');
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('getFirstNodeById')->with(self::FILE_ID)->willReturn($file);
+		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+
+		$this->assertSame([
+			'name' => 'meeting.mkv',
+			'path' => '/' . self::USER_ID . '/files/meeting.mkv',
+			'owner' => self::USER_ID,
+			'size' => 2048,
+			'mimetype' => 'video/x-matroska',
+		], $this->service->getUserFileInfo(self::USER_ID, self::FILE_ID));
+	}
+
 }

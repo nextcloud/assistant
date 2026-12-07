@@ -1910,7 +1910,8 @@
                                                         "name",
                                                         "path",
                                                         "owner",
-                                                        "size"
+                                                        "size",
+                                                        "mimetype"
                                                     ],
                                                     "properties": {
                                                         "name": {
@@ -1925,6 +1926,9 @@
                                                         "size": {
                                                             "type": "integer",
                                                             "format": "int64"
+                                                        },
+                                                        "mimetype": {
+                                                            "type": "string"
                                                         }
                                                     }
                                                 }
