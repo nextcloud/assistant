@@ -253,7 +253,7 @@ class ChatService {
 	/**
 	 * Count the user's messages matching the query in each session
 	 *
-	 * @return array<int, int> Session ID => number of matching messages, only sessions with matches
+	 * @return array<int, array{count: int, last_match_id: int}> Session ID => number of matching messages and ID of the newest one, only sessions with matches
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 * @throws UnauthorizedException

@@ -373,7 +373,7 @@ class ChattyLLMController extends OCSController {
 	/**
 	 * Search chat messages
 	 *
-	 * Count the messages of each of the current user's chat sessions matching the search query
+	 * Count the messages of each of the current user's chat sessions matching the search query, and get the newest matching message
 	 *
 	 * @param string $query Text to search for in the message contents (case-insensitive)
 	 * @param bool $isAssignment Whether to search only the sessions for assignments (true) or not (false) defaults to false
@@ -387,10 +387,10 @@ class ChattyLLMController extends OCSController {
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function searchMessages(string $query, bool $isAssignment = false): JSONResponse {
 		try {
-			$counts = $this->chatService->searchMessages($this->userId, $query, $isAssignment);
+			$sessionMatches = $this->chatService->searchMessages($this->userId, $query, $isAssignment);
 			$matches = [];
-			foreach ($counts as $sessionId => $count) {
-				$matches[] = ['session_id' => $sessionId, 'count' => $count];
+			foreach ($sessionMatches as $sessionId => $sessionMatch) {
+				$matches[] = ['session_id' => $sessionId, 'count' => $sessionMatch['count'], 'last_match_id' => $sessionMatch['last_match_id']];
 			}
 			return new JSONResponse($matches);
 		} catch (BadRequestException $e) {

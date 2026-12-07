@@ -236,9 +236,21 @@ class ChatServiceTest extends TestCase {
 	 * @return array<int, int> Session ID => number of matching messages, sorted by session ID
 	 */
 	private function searchCounts(string $userId, string $query, bool $isAssignment = false): array {
-		$counts = $this->service->searchMessages($userId, $query, $isAssignment);
+		$counts = array_map(static fn (array $match): int => $match['count'], $this->service->searchMessages($userId, $query, $isAssignment));
 		ksort($counts);
 		return $counts;
+	}
+
+	public function testSearchMessagesReturnsTheNewestMatch(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'first banana');
+		$newestMatch = $this->createMessage($session->getId(), 'second banana');
+		$this->createMessage($session->getId(), 'no match after it');
+
+		$this->assertSame(
+			[$session->getId() => ['count' => 2, 'last_match_id' => $newestMatch->getId()]],
+			$this->service->searchMessages(self::TEST_USER, 'banana', false),
+		);
 	}
 
 	public function testSearchMessages(): void {

@@ -167,7 +167,8 @@
                 "type": "object",
                 "required": [
                     "session_id",
-                    "count"
+                    "count",
+                    "last_match_id"
                 ],
                 "properties": {
                     "session_id": {
@@ -175,6 +176,10 @@
                         "format": "int64"
                     },
                     "count": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "last_match_id": {
                         "type": "integer",
                         "format": "int64"
                     }
@@ -6031,7 +6036,7 @@
             "get": {
                 "operationId": "chattyllm-search-messages",
                 "summary": "Search chat messages",
-                "description": "Count the messages of each of the current user's chat sessions matching the search query",
+                "description": "Count the messages of each of the current user's chat sessions matching the search query, and get the newest matching message",
                 "tags": [
                     "chat_api"
                 ],

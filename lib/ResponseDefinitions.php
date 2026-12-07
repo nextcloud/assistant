@@ -82,6 +82,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  * @psalm-type AssistantChatSearchMatch = array{
  *     session_id: int,
  *     count: int,
+ *     last_match_id: int,
  * }
  *
  * @psalm-type AssistantChatSessionCheck = array{

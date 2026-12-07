@@ -116,13 +116,14 @@ class MessageMapper extends QBMapper {
 	 * @param string $userId
 	 * @param string $query
 	 * @param bool $isAssignment Whether to search in the sessions for assignments (true) or not (false)
-	 * @return array<int, int> Session ID => number of matching messages, only sessions with matches
+	 * @return array<int, array{count: int, last_match_id: int}> Session ID => number of matching messages and ID of the newest one, only sessions with matches
 	 * @throws \OCP\DB\Exception
 	 */
 	public function countUserMessageMatches(string $userId, string $query, bool $isAssignment): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('m.session_id')
 			->selectAlias($qb->func()->count('m.id'), 'match_count')
+			->selectAlias($qb->func()->max('m.id'), 'last_match_id')
 			->from($this->getTableName(), 'm')
 			->innerJoin('m', 'assistant_chat_sns', 's', $qb->expr()->eq('m.session_id', 's.id'))
 			->where($qb->expr()->eq('s.user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
@@ -141,7 +142,10 @@ class MessageMapper extends QBMapper {
 		$result = $qb->executeQuery();
 		try {
 			while ($row = $result->fetch()) {
-				$counts[(int)$row['session_id']] = (int)$row['match_count'];
+				$counts[(int)$row['session_id']] = [
+					'count' => (int)$row['match_count'],
+					'last_match_id' => (int)$row['last_match_id'],
+				];
 			}
 		} finally {
 			$result->closeCursor();

@@ -628,6 +628,14 @@ export default {
 			}
 			return counts
 		},
+		// session id => id of the newest matching message
+		searchLastMatchIds() {
+			const ids = {}
+			for (const match of this.searchResults ?? []) {
+				ids[match.session_id] = match.last_match_id
+			}
+			return ids
+		},
 		displayedSessions() {
 			if (this.sessions === null || !this.isSearching) {
 				return this.sessions
@@ -712,8 +720,18 @@ export default {
 				return
 			}
 
+			const session = this.active
 			await this.fetchMessages()
-			this.scrollToLastMessage()
+			// another session was opened, or this one was closed, while the messages were loading
+			if (this.active !== session) {
+				return
+			}
+			const lastMatchId = this.isSearching ? this.searchLastMatchIds[this.active.id] : undefined
+			if (lastMatchId === undefined) {
+				this.scrollToLastMessage()
+			} else {
+				await this.scrollToMessage(lastMatchId)
+			}
 
 			// start polling in case a message is currently being generated
 			this.checkSession(this.active.id, this.isAssignment)
@@ -909,6 +927,34 @@ export default {
 				document.querySelector('#message' + lastIdx)?.scrollIntoView()
 				document.querySelector('#message-streaming')?.scrollIntoView()
 				document.querySelector('#message-placeholder')?.scrollIntoView()
+			})
+			this.focusOnInputField()
+		},
+		/**
+		 * Load older messages until the given one is loaded, then scroll to it.
+		 * Scrolls to the last message if it cannot be loaded.
+		 *
+		 * @param {number} messageId The message to show
+		 */
+		async scrollToMessage(messageId) {
+			const sessionId = this.active.id
+			const isLoaded = () => this.messages?.some(message => message.id === messageId)
+			while (!isLoaded() && !this.allMessagesLoaded && this.active?.id === sessionId) {
+				this.msgCursor += this.msgLimit
+				if (!await this.fetchMessages(true)) {
+					break
+				}
+			}
+			if (this.active?.id !== sessionId) {
+				return
+			}
+			if (!isLoaded()) {
+				this.scrollToLastMessage()
+				return
+			}
+			this.$nextTick(() => {
+				const index = this.messages.findIndex(message => message.id === messageId)
+				document.querySelector('#message' + index)?.scrollIntoView({ block: 'center' })
 			})
 			this.focusOnInputField()
 		},
@@ -1497,10 +1543,14 @@ export default {
 			}
 		},
 
+		/**
+		 * @param {boolean} older Whether to load the next page of older messages instead of the first page
+		 * @return {Promise<boolean>} Whether the messages were loaded, false if the request failed or got cancelled
+		 */
 		async fetchMessages(older = false) {
 			if (this.active === null) {
 				console.debug('no active session')
-				return
+				return false
 			}
 
 			try {
@@ -1542,10 +1592,11 @@ export default {
 				this.loading.olderMessages = false
 				this.loading.initialMessages = false
 				this.messagesAxiosController = null
+				return true
 			} catch (error) {
 				if (isCancel(error)) {
 					console.debug('fetchMessages cancelled')
-					return
+					return false
 				}
 
 				this.loading.initialMessages = false
@@ -1554,6 +1605,7 @@ export default {
 				this.messagesAxiosController = null
 				console.error('fetchMessages error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error fetching messages'))
+				return false
 			}
 		},
 
