@@ -9,7 +9,6 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Controller;
 
-use OCA\Assistant\Db\Agent;
 use OCA\Assistant\Service\AgentsService;
 use OCA\Assistant\Service\AgentStatusService;
 use OCA\Assistant\Service\AgentUserException;
@@ -33,39 +32,11 @@ class AgentsApiController extends OCSController {
 		IRequest $request,
 		private IL10N $l10n,
 		private AgentsService $agentsService,
-		private AgentStatusService $agentStatusService,
 		private IUserManager $userManager,
 		private IUserSession $userSession,
 		private IGroupManager $groupManager,
 	) {
 		parent::__construct($appName, $request);
-	}
-
-	/**
-	 * @return list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, access_users: list<string>, access_groups: list<string>}>
-	 */
-	private function serializeAgents(): array {
-		$agents = $this->agentsService->getAllAgents();
-		$result = [];
-		foreach ($agents as $agent) {
-			$result[] = $this->serializeAgent($agent);
-		}
-		return $result;
-	}
-
-	private function serializeAgent(Agent $agent): array {
-		$user = $this->userManager->get($agent->getUserId());
-		$access = $this->agentsService->getAgentAccess((int)$agent->getId());
-		return [
-			'id' => (int)$agent->getId(),
-			'user_id' => $agent->getUserId(),
-			'display_name' => $user?->getDisplayName() ?: $agent->getUserId(),
-			'personality' => $agent->getPersonality(),
-			'scope' => $agent->getScope(),
-			'status' => $this->agentStatusService->getStatus($agent->getUserId()),
-			'access_users' => $access['users'],
-			'access_groups' => $access['groups'],
-		];
 	}
 
 	private function checkAdmin(): bool {
@@ -108,7 +79,7 @@ class AgentsApiController extends OCSController {
 		if (!$this->checkAdmin()) {
 			return new DataResponse(['error' => $this->l10n->t('Only administrators can manage agents')], Http::STATUS_FORBIDDEN);
 		}
-		return new DataResponse(['agents' => $this->serializeAgents()]);
+		return new DataResponse(['agents' => $this->agentsService->serializeAgents()]);
 	}
 
 	/**
@@ -157,7 +128,7 @@ class AgentsApiController extends OCSController {
 		try {
 			// an empty status means "use the default status message"
 			$agent = $this->agentsService->createAgent($name, $userId, $personality, $scope, $accessUsers, $accessGroups, $status !== '' ? $status : null);
-			return new DataResponse(['agent' => $this->serializeAgent($agent)], Http::STATUS_CREATED);
+			return new DataResponse(['agent' => $this->agentsService->serializeAgent($agent)], Http::STATUS_CREATED);
 		} catch (AgentUserException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $e) {
@@ -205,7 +176,7 @@ class AgentsApiController extends OCSController {
 		}
 		try {
 			$agent = $this->agentsService->updateAgent($id, $personality, $scope, $accessUsers, $accessGroups, $status);
-			return new DataResponse(['agent' => $this->serializeAgent($agent)]);
+			return new DataResponse(['agent' => $this->agentsService->serializeAgent($agent)]);
 		} catch (AgentUserException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $e) {

@@ -17,7 +17,6 @@ use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\DB\Exception;
 use OCP\IAppConfig;
-use OCP\IUserManager;
 use OCP\Settings\ISettings;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
@@ -34,7 +33,6 @@ class Admin implements ISettings {
 		private AgentSkillsService $agentSkillsService,
 		private AgentsService $agentsService,
 		private AgentStatusService $agentStatusService,
-		private IUserManager $userManager,
 		private McpServersService $mcpServersService,
 		private LoggerInterface $logger,
 	) {
@@ -80,20 +78,7 @@ class Admin implements ISettings {
 
 		$agents = [];
 		try {
-			foreach ($this->agentsService->getAllAgents() as $agent) {
-				$user = $this->userManager->get($agent->getUserId());
-				$access = $this->agentsService->getAgentAccess((int)$agent->getId());
-				$agents[] = [
-					'id' => (int)$agent->getId(),
-					'user_id' => $agent->getUserId(),
-					'display_name' => $user?->getDisplayName() ?: $agent->getUserId(),
-					'personality' => $agent->getPersonality(),
-					'scope' => $agent->getScope(),
-					'status' => $this->agentStatusService->getStatus($agent->getUserId()),
-					'access_users' => $access['users'],
-					'access_groups' => $access['groups'],
-				];
-			}
+			$agents = $this->agentsService->serializeAgents();
 		} catch (Exception $e) {
 			$this->logger->warning('Could not load the agents', ['exception' => $e]);
 		}

@@ -249,6 +249,39 @@ class AgentsService {
 	}
 
 	/**
+	 * The representation of an agent sent to the admin settings and the agents API
+	 *
+	 * @return array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, access_users: list<string>, access_groups: list<string>}
+	 * @throws Exception
+	 */
+	public function serializeAgent(Agent $agent): array {
+		$user = $this->userManager->get($agent->getUserId());
+		$access = $this->getAgentAccess((int)$agent->getId());
+		return [
+			'id' => (int)$agent->getId(),
+			'user_id' => $agent->getUserId(),
+			'display_name' => $user?->getDisplayName() ?: $agent->getUserId(),
+			'personality' => $agent->getPersonality(),
+			'scope' => $agent->getScope(),
+			'status' => $this->agentStatusService->getStatus($agent->getUserId()),
+			'access_users' => $access['users'],
+			'access_groups' => $access['groups'],
+		];
+	}
+
+	/**
+	 * @return list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, access_users: list<string>, access_groups: list<string>}>
+	 * @throws Exception
+	 */
+	public function serializeAgents(): array {
+		$result = [];
+		foreach ($this->getAllAgents() as $agent) {
+			$result[] = $this->serializeAgent($agent);
+		}
+		return $result;
+	}
+
+	/**
 	 * Whether the user may access the agent:
 	 * an empty access list means every user has access,
 	 * otherwise the user must be listed by id or belong to a listed group.
