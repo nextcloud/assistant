@@ -169,6 +169,13 @@
 							</template>
 							{{ t('assistant', 'Regenerate title') }}
 						</NcActionButton>
+						<NcActionButton :disabled="loading.sessionExport" @click="onExportSession">
+							<template #icon>
+								<FileExportOutlineIcon v-if="!loading.sessionExport" :size="20" />
+								<NcLoadingIcon v-else :size="20" />
+							</template>
+							{{ t('assistant', 'Export chat session') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -318,6 +325,7 @@ import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
+import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -343,7 +351,8 @@ import NoSession from './NoSession.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
-import { showError } from '@nextcloud/dialogs'
+import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
+import { getClient, getRootPath } from '@nextcloud/files/dav'
 import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
@@ -383,6 +392,7 @@ export default {
 		AutoFixIcon,
 		TrashCanOutlineIcon,
 		DeleteSweepOutlineIcon,
+		FileExportOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -474,6 +484,7 @@ export default {
 				messageDelete: false,
 				sessionsDelete: false,
 				assignmentNotify: false,
+				sessionExport: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
