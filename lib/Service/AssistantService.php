@@ -543,11 +543,10 @@ class AssistantService {
 			$taskTypeArray['category'] = $this->getCategory($typeId);
 			$taskTypeArray['preferredProviderName'] = $preferredProviderName;
 
+			$taskTypeArray['name'] = $this->getTaskTypeName($typeId) ?? $taskTypeArray['name'];
 			if ($typeId === TextToText::ID) {
-				$taskTypeArray['name'] = $this->l10n->t('Generate text');
 				$taskTypeArray['description'] = $this->l10n->t('Send a request to the Assistant, for example: write a first draft of a presentation, give me suggestions for a presentation, write a draft reply to my colleague.');
 			} elseif ($typeId === AudioToText::ID) {
-				$taskTypeArray['name'] = $this->l10n->t('Transcribe media');
 				$taskTypeArray['description'] = $this->l10n->t('Transcribe the things said in an audio or video file');
 				if (isset($taskTypeArray['inputShape']['input'])) {
 					$taskTypeArray['inputShape']['input'] = new ShapeDescriptor(
@@ -560,6 +559,20 @@ class AssistantService {
 			$types[] = $taskTypeArray;
 		}
 		return $types;
+	}
+
+	/**
+	 * Get the name the Assistant shows for a task type
+	 *
+	 * @param string $typeId
+	 * @return string|null null if the task type is unknown
+	 */
+	public function getTaskTypeName(string $typeId): ?string {
+		return match ($typeId) {
+			TextToText::ID => $this->l10n->t('Generate text'),
+			AudioToText::ID => $this->l10n->t('Transcribe media'),
+			default => $this->taskProcessingManager->getAvailableTaskTypes()[$typeId]['name'] ?? null,
+		};
 	}
 
 	/**

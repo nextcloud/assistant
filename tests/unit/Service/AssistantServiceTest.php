@@ -321,6 +321,24 @@ class AssistantServiceTest extends TestCase {
 	}
 
 	/**
+	 * Task type names used outside the task type list, e.g. in link previews,
+	 * match the ones in the list.
+	 */
+	public function testGetTaskTypeNameUsesAssistantName(): void {
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([
+				AudioToText::ID => ['name' => 'Transcribe audio'],
+				'test:tasktype' => ['name' => 'Test task type'],
+			]);
+		$service = $this->createService();
+
+		$this->assertSame('Transcribe media', $service->getTaskTypeName(AudioToText::ID));
+		$this->assertSame('Test task type', $service->getTaskTypeName('test:tasktype'));
+		$this->assertNull($service->getTaskTypeName('unknown:tasktype'));
+	}
+
+	/**
 	 * The file info carries the MIME type, so the input preview can be chosen by it.
 	 */
 	public function testGetUserFileInfo(): void {
