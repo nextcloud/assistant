@@ -794,14 +794,13 @@ class AgentTalkService {
 	 * is the accepted trade-off when the explanation cannot be edited into
 	 * the answer (stop, failure).
 	 *
-	 * The cleared explanation tracking is persisted right away, so callers
-	 * do not have to care about it.
-	 */
-	/**
-	 * The delete fallback must not delete a message that is not the pending
+	 * The fallback must not delete a message that is not the pending
 	 * explanation anymore: when the tracked message was already edited into
 	 * a notice or another message, deleting it would leave a tombstone in
 	 * the place of that message.
+	 *
+	 * The cleared explanation tracking is persisted right away, so callers
+	 * do not have to care about it.
 	 */
 	private function deleteGenerationExplanation(Session $session): void {
 		$commentId = $session->getAgentExplanationMessageId();
