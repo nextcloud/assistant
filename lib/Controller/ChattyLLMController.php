@@ -45,7 +45,6 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
-	private AgencyActionService $agencyActionService;
 
 	public function __construct(
 		string $appName,
@@ -61,10 +60,9 @@ class ChattyLLMController extends OCSController {
 		private ChatService $chatService,
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
-		AgencyActionService $agencyActionService,
+		private AgencyActionService $agencyActionService,
 	) {
 		parent::__construct($appName, $request);
-		$this->agencyActionService = $agencyActionService;
 	}
 
 	private function improveAgencyActionNames(array $actions): array {
