@@ -10,10 +10,13 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\Db\AgentMapper;
+use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgentsService;
 use OCA\Assistant\Service\AgentStatusService;
 use OCA\Assistant\Service\AgentUserException;
 use OCA\Assistant\Service\AgentUserService;
+use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\SessionSummaryService;
 use OCP\DB\Exception;
 use OCP\IGroupManager;
 use OCP\IL10N;
@@ -33,6 +36,9 @@ class AgentsServiceTest extends TestCase {
 	private LoggerInterface&MockObject $logger;
 	private IL10N&MockObject $l10n;
 	private AgentsService $service;
+	private ChatService&MockObject $chatService;
+	private SessionMapper&MockObject $sessionMapper;
+	private SessionSummaryService&MockObject $sessionSummaryService;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -41,6 +47,9 @@ class AgentsServiceTest extends TestCase {
 		$this->agentStatusService = $this->createMock(AgentStatusService::class);
 		$this->agentStatusService->method('getDefaultStatusMessage')
 			->willReturn('Default status');
+		$this->chatService = $this->createMock(ChatService::class);
+		$this->sessionMapper = $this->createMock(SessionMapper::class);
+		$this->sessionSummaryService = $this->createMock(SessionSummaryService::class);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->groupManager = $this->createMock(IGroupManager::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
@@ -53,6 +62,9 @@ class AgentsServiceTest extends TestCase {
 			$this->agentMapper,
 			$this->agentUserService,
 			$this->agentStatusService,
+			$this->chatService,
+			$this->sessionMapper,
+			$this->sessionSummaryService,
 			$this->userManager,
 			$this->groupManager,
 			$this->logger,
@@ -198,10 +210,41 @@ class AgentsServiceTest extends TestCase {
 			status: str_repeat('a', AgentStatusService::MAX_STATUS_MESSAGE_LENGTH + 1));
 	}
 
+	public function testDeleteAgentDeletesTheChatSessionsOfTheAgent(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$this->agentMapper->method('getById')->willReturn($agent);
+		$this->agentMapper->expects($this->once())->method('deleteAgent')->with($agent);
+		$this->sessionMapper->method('getAllUserSessions')->willReturnCallback(
+			static function () {
+				$session = new \OCA\Assistant\Db\ChattyLLM\Session();
+				$session->setId(3);
+				yield $session;
+			}
+		);
+		$this->chatService->expects($this->once())->method('deleteSessions')->with('agent1', [3]);
+		$this->sessionSummaryService->expects($this->once())->method('deleteSummaryJobsForUser')->with('agent1');
+		$this->userManager->expects($this->never())->method('get');
+
+		$this->service->deleteAgent(5, false);
+	}
+
+	public function testDeleteAgentSucceedsWhenTheChatDataDeletionFails(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$this->agentMapper->method('getById')->willReturn($agent);
+		$this->agentMapper->expects($this->once())->method('deleteAgent');
+		$this->sessionMapper->method('getAllUserSessions')
+			->willThrowException(new \OCP\DB\Exception('db down'));
+		$this->chatService->expects($this->never())->method('deleteSessions');
+		$this->sessionSummaryService->expects($this->once())->method('deleteSummaryJobsForUser');
+
+		$this->service->deleteAgent(5, false);
+	}
+
 	public function testDeleteAgentWithoutUserDeletion(): void {
 		$agent = $this->createAgentEntity(5, 'agent1');
 		$this->agentMapper->method('getById')->willReturn($agent);
 		$this->agentMapper->expects($this->once())->method('deleteAgent')->with($agent);
+		$this->sessionMapper->method('getAllUserSessions')->willReturnCallback(static fn (): \Generator => yield from []);
 		$this->userManager->expects($this->never())->method('get');
 
 		$this->service->deleteAgent(5, false);
@@ -220,6 +263,7 @@ class AgentsServiceTest extends TestCase {
 		$agent = $this->createAgentEntity(5, 'agent1');
 		$this->agentMapper->method('getById')->willReturn($agent);
 		$this->agentMapper->expects($this->once())->method('deleteAgent')->with($agent);
+		$this->sessionMapper->method('getAllUserSessions')->willReturnCallback(static fn (): \Generator => yield from []);
 
 		$user = $this->createMock(IUser::class);
 		$user->expects($this->once())->method('delete');
@@ -233,6 +277,7 @@ class AgentsServiceTest extends TestCase {
 		$this->agentMapper->method('getById')->willReturn($agent);
 		$this->agentMapper->expects($this->once())->method('deleteAgent')
 			->willThrowException(new \OCP\DB\Exception('db down'));
+		$this->sessionMapper->expects($this->never())->method('getAllUserSessions');
 		$this->userManager->expects($this->never())->method('get');
 
 		$this->expectException(\OCP\DB\Exception::class);

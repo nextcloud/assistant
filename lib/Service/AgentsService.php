@@ -11,6 +11,7 @@ namespace OCA\Assistant\Service;
 
 use OCA\Assistant\Db\Agent;
 use OCA\Assistant\Db\AgentMapper;
+use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\DB\Exception;
@@ -35,6 +36,9 @@ class AgentsService {
 		private AgentMapper $agentMapper,
 		private AgentUserService $agentUserService,
 		private AgentStatusService $agentStatusService,
+		private ChatService $chatService,
+		private SessionMapper $sessionMapper,
+		private SessionSummaryService $sessionSummaryService,
 		private IUserManager $userManager,
 		private IGroupManager $groupManager,
 		private LoggerInterface $logger,
@@ -200,12 +204,49 @@ class AgentsService {
 			return;
 		}
 		$this->agentMapper->deleteAgent($agent);
+		$this->deleteAgentChatData($agent->getUserId());
 
 		if ($deleteUser) {
 			$user = $this->userManager->get($agent->getUserId());
 			if ($user !== null) {
 				$user->delete();
 			}
+		}
+	}
+
+	/**
+	 * Delete the chat data of an agent user: its sessions, messages and the
+	 * assignments ordered through it. Without the agent row, new messages
+	 * never trigger the agent again, but the existing sessions would keep
+	 * delivering run results in Talk and block the user id of a future agent.
+	 *
+	 * Best effort: a failure is logged, the agent deletion still succeeds.
+	 *
+	 * @param string $agentUserId
+	 * @return void
+	 */
+	private function deleteAgentChatData(string $agentUserId): void {
+		try {
+			$sessionIds = [];
+			foreach ($this->sessionMapper->getAllUserSessions($agentUserId) as $session) {
+				$sessionIds[] = (int)$session->getId();
+			}
+			if ($sessionIds !== []) {
+				$this->chatService->deleteSessions($agentUserId, $sessionIds);
+			}
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to delete the chat data of a deleted agent', [
+				'agentUserId' => $agentUserId,
+				'exception' => $e,
+			]);
+		}
+		try {
+			$this->sessionSummaryService->deleteSummaryJobsForUser($agentUserId);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to delete the summary jobs of a deleted agent', [
+				'agentUserId' => $agentUserId,
+				'exception' => $e,
+			]);
 		}
 	}
 
