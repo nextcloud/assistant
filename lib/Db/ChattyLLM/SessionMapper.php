@@ -83,6 +83,22 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getUserSessionIdsForAssignment(string $userId, int $assignmentId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('assignment_id', $qb->createPositionalParameter($assignmentId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+		$result = $qb->executeQuery();
+		$sessionIds = array_map('intval', $result->fetchFirstColumn());
+		$result->closeCursor();
+		return $sessionIds;
+	}
+
+	/**
 	 * @param list<int> $assignmentIds
 	 * @return array<int, int> session ids by assignment id
 	 * @throws \OCP\DB\Exception

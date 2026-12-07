@@ -8703,6 +8703,7 @@
             "delete": {
                 "operationId": "assignments_api-delete-user-assignment",
                 "summary": "Delete a user's assignment",
+                "description": "Its chat session is deleted with it, including the results of its runs.",
                 "tags": [
                     "assignments"
                 ],
