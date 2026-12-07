@@ -25,6 +25,10 @@ use OCP\TaskProcessing\TaskTypes\TextToImage;
 use OCP\TaskProcessing\TaskTypes\TextToText;
 use Psr\Log\LoggerInterface;
 
+/**
+ * @psalm-import-type AssistantMcpServer from \OCA\Assistant\ResponseDefinitions
+ * @psalm-import-type AssistantMcpPreset from \OCA\Assistant\ResponseDefinitions
+ */
 class Personal implements ISettings {
 
 	public function __construct(
@@ -162,7 +166,7 @@ class Personal implements ISettings {
 	 * Servers stay listed after the administrator disallows them or the Context Agent
 	 * is gone, so they can be removed.
 	 *
-	 * @return false|array{enabled: bool, agentAvailable: bool, servers: list<array{id: string, name: string, url: string, enabled: bool, headers: list<string>}>, maxServers: int}
+	 * @return false|array{enabled: bool, agentAvailable: bool, onlyPresets: bool, presets: list<AssistantMcpPreset>, servers: list<AssistantMcpServer>, maxServers: int}
 	 */
 	private function getMcpServers(): false|array {
 		$enabled = $this->mcpServersService->isEnabled();
@@ -174,6 +178,8 @@ class Personal implements ISettings {
 		return [
 			'enabled' => $enabled,
 			'agentAvailable' => $agentAvailable,
+			'onlyPresets' => $this->mcpServersService->onlyPresets(),
+			'presets' => $this->mcpServersService->listPresets(),
 			'servers' => $servers,
 			'maxServers' => McpServersService::MAX_SERVERS,
 		];

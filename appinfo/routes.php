@@ -45,6 +45,9 @@ return [
 
 		['name' => 'mcpServersApi#listServers', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServer', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'mcpServersApi#createServerFromPreset', 'url' => '/api/{apiVersion}/mcp-servers/from-preset', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'mcpServersApi#createPreset', 'url' => '/api/{apiVersion}/mcp-presets', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'mcpServersApi#deletePreset', 'url' => '/api/{apiVersion}/mcp-presets/{presetId}', 'verb' => 'DELETE', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#getConnections', 'url' => '/api/{apiVersion}/mcp-servers/connections', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#updateServer', 'url' => '/api/{apiVersion}/mcp-servers/{serverId}', 'verb' => 'PUT', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#deleteServer', 'url' => '/api/{apiVersion}/mcp-servers/{serverId}', 'verb' => 'DELETE', 'requirements' => $requirements],
