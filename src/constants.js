@@ -82,6 +82,12 @@ export const VALID_VIDEO_MIME_TYPES = [
 	'video/*',
 ]
 
+export const PLAYLIST_MIME_TYPES = [
+	'audio/mpegurl',
+	'audio/x-mpegurl',
+	'audio/x-scpls',
+]
+
 export const VALID_AUDIO_AND_VIDEO_MIME_TYPES = [
 	...VALID_AUDIO_MIME_TYPES,
 	...VALID_VIDEO_MIME_TYPES,

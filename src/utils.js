@@ -6,6 +6,8 @@
 import { generateOcsUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 
+import { PLAYLIST_MIME_TYPES } from './constants.js'
+
 const uploadEndpointUrl = generateOcsUrl('/apps/assistant/api/v1/input-file')
 
 let mytimer = 0
@@ -31,12 +33,14 @@ export function parseSpecialSymbols(text) {
 }
 
 /**
+ * Playlists are text files, so a wildcard like 'audio/*' does not cover them.
+ *
  * @param {string} mime The MIME type to check
  * @param {string[]} acceptedTypes Accepted MIME types, which may use a wildcard subtype like 'video/*'
  */
 export function isMimeTypeAccepted(mime, acceptedTypes) {
 	return acceptedTypes.some((accepted) => accepted === mime
-		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1))))
+		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1)) && !PLAYLIST_MIME_TYPES.includes(mime)))
 }
 
 export function uploadInputFile(file) {
