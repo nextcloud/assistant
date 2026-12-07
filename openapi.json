@@ -4073,6 +4073,7 @@
                                                                     "personality",
                                                                     "scope",
                                                                     "status",
+                                                                    "custom_status",
                                                                     "access_users",
                                                                     "access_groups"
                                                                 ],
@@ -4097,6 +4098,10 @@
                                                                     },
                                                                     "status": {
                                                                         "type": "string"
+                                                                    },
+                                                                    "custom_status": {
+                                                                        "type": "string",
+                                                                        "nullable": true
                                                                     },
                                                                     "access_users": {
                                                                         "type": "array",
@@ -4343,6 +4348,7 @@
                                                                 "personality",
                                                                 "scope",
                                                                 "status",
+                                                                "custom_status",
                                                                 "access_users",
                                                                 "access_groups"
                                                             ],
@@ -4367,6 +4373,10 @@
                                                                 },
                                                                 "status": {
                                                                     "type": "string"
+                                                                },
+                                                                "custom_status": {
+                                                                    "type": "string",
+                                                                    "nullable": true
                                                                 },
                                                                 "access_users": {
                                                                     "type": "array",
@@ -4695,6 +4705,7 @@
                                                                 "personality",
                                                                 "scope",
                                                                 "status",
+                                                                "custom_status",
                                                                 "access_users",
                                                                 "access_groups"
                                                             ],
@@ -4719,6 +4730,10 @@
                                                                 },
                                                                 "status": {
                                                                     "type": "string"
+                                                                },
+                                                                "custom_status": {
+                                                                    "type": "string",
+                                                                    "nullable": true
                                                                 },
                                                                 "access_users": {
                                                                     "type": "array",

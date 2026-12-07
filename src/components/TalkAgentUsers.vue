@@ -67,7 +67,7 @@
 				<NcTextField v-model="newAgent.status"
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
-					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. The agent user always shows as online.')" />
+					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. Leave it empty to use the default status message. The agent user always shows as online.')" />
 				<NcRichContenteditable v-model="newAgent.personality"
 					class="text-field"
 					:auto-complete="() => {}"
@@ -120,7 +120,7 @@
 				<NcTextField v-model="editingAgentData.status"
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
-					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. The agent user always shows as online.')" />
+					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. Leave it empty to use the default status message. The agent user always shows as online.')" />
 				<NcTextField v-model="editingAgentData.scope"
 					:label="t('assistant', 'Scope (optional)')" />
 				<NcSelectUsers
@@ -247,13 +247,6 @@ export default {
 			type: Array,
 			default: () => [],
 		},
-		/**
-		 * The default status message, already translated in the instance default language
-		 */
-		defaultStatus: {
-			type: String,
-			default: '',
-		},
 	},
 
 	emits: ['agent-created', 'agent-updated', 'agent-deleted'],
@@ -266,7 +259,7 @@ export default {
 			saving: false,
 			deletingAgent: null,
 			alsoDeleteUser: false,
-			newAgent: { name: '', userId: '', personality: '', scope: '', status: this.defaultStatus, access: [] },
+			newAgent: { name: '', userId: '', personality: '', scope: '', status: '', access: [] },
 			editingAgentData: { id: null, display_name: '', personality: '', scope: '', status: '', access: [] },
 			accessOptions: [],
 			searchingAccess: false,
@@ -343,7 +336,9 @@ export default {
 				display_name: agent.display_name,
 				personality: agent.personality ?? '',
 				scope: agent.scope ?? '',
-				status: agent.status ?? '',
+				// only the custom message is editable, the effective status
+				// falls back to the default one when this is empty
+				status: agent.custom_status ?? '',
 				access: [
 					...(agent.access_users ?? []).map((userId) => makeUserAccessEntry(userId)),
 					...(agent.access_groups ?? []).map((groupId) => makeGroupAccessEntry(groupId)),
@@ -416,7 +411,7 @@ export default {
 		},
 		resetCreateModal() {
 			this.showCreateModal = false
-			this.newAgent = { name: '', userId: '', personality: '', scope: '', status: this.defaultStatus, access: [] }
+			this.newAgent = { name: '', userId: '', personality: '', scope: '', status: '', access: [] }
 		},
 		async saveAgent() {
 			this.saving = true

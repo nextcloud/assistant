@@ -251,7 +251,7 @@ class AgentsService {
 	/**
 	 * The representation of an agent sent to the admin settings and the agents API
 	 *
-	 * @return array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, access_users: list<string>, access_groups: list<string>}
+	 * @return array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}
 	 * @throws Exception
 	 */
 	public function serializeAgent(Agent $agent): array {
@@ -264,13 +264,14 @@ class AgentsService {
 			'personality' => $agent->getPersonality(),
 			'scope' => $agent->getScope(),
 			'status' => $this->agentStatusService->getStatus($agent->getUserId()),
+			'custom_status' => $this->agentStatusService->getCustomMessage($agent->getUserId()),
 			'access_users' => $access['users'],
 			'access_groups' => $access['groups'],
 		];
 	}
 
 	/**
-	 * @return list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, access_users: list<string>, access_groups: list<string>}>
+	 * @return list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}>
 	 * @throws Exception
 	 */
 	public function serializeAgents(): array {
