@@ -176,6 +176,10 @@ class SessionMapper extends QBMapper {
 	 * stored on the agent session when they were scheduled, so the token
 	 * identifies the session they run in.
 	 *
+	 * The token column is a TEXT one that cannot be fully indexed; the lookup
+	 * still scans only the sessions of the given agent user through the
+	 * user_id index, which are few.
+	 *
 	 * @param string $userId The agent user id (owner of the session)
 	 * @param string $conversationToken The agency conversation token of the session
 	 * @return Session
