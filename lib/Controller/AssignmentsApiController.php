@@ -160,6 +160,7 @@ class AssignmentsApiController extends OCSController {
 	 * @param string|null $recurrence The recurrence rule for the assignment, in RRULE format
 	 * @param string|null $timezone The timezone for this assignment, omit to leave the current value in place. the value should be either the timezone name or a timezone offset, e.g. "Europe/Berlin" or "+0100" for UTC+1
 	 * @param bool|null $notify Whether to notify the user when a run finishes successfully, omit to leave the current value in place. Failed runs and runs waiting for an approval always notify
+	 * @param bool|null $paused Whether the assignment is paused, omit to leave the current value in place. A paused assignment does not run on its schedule, runs missed while it was paused are skipped when it is resumed
 	 *
 	 * @return DataResponse<Http::STATUS_OK, array{assignment: AssistantAssignment}, array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
 	 *
@@ -171,7 +172,7 @@ class AssignmentsApiController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['assignments'])]
 	#[Http\Attribute\ApiRoute(verb: 'PATCH', url: '/assignments/{id}')]
-	public function updateUserAssignment(int $id, ?string $prompt, ?string $recurrence, ?int $startsAt, ?string $timezone, ?bool $notify = null): DataResponse {
+	public function updateUserAssignment(int $id, ?string $prompt, ?string $recurrence, ?int $startsAt, ?string $timezone, ?bool $notify = null, ?bool $paused = null): DataResponse {
 		if ($this->userId !== null) {
 			try {
 				$assignment = $this->assignmentMapper->find($this->userId, $id);
@@ -183,6 +184,15 @@ class AssignmentsApiController extends OCSController {
 				}
 				if ($notify !== null) {
 					$assignment->setNotify($notify);
+				}
+				if ($paused !== null) {
+					$now = $this->timeFactory->now()->getTimestamp();
+					// a resumed assignment continues with its next run: the runs it missed while
+					// it was paused are not caught up. A one-time assignment still runs once
+					if (!$paused && $assignment->getPaused() && trim($assignment->getRecurrence()) !== '' && $assignment->getLastRunAt() < $now) {
+						$assignment->setLastRunAt($now);
+					}
+					$assignment->setPaused($paused);
 				}
 				if ($timezone !== null) {
 					try {
@@ -216,6 +226,47 @@ class AssignmentsApiController extends OCSController {
 			}
 		}
 		return new DataResponse('', Http::STATUS_FORBIDDEN);
+	}
+
+	/**
+	 * Run a user's assignment now
+	 *
+	 * Runs the assignment once, independent of its schedule. Its next scheduled run stays the same.
+	 * The result appears in the assignment's chat session.
+	 *
+	 * @param int $id The id of the assignment to run
+	 * @return DataResponse<Http::STATUS_OK, array{assignment: AssistantAssignment}, array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>|DataResponse<Http::STATUS_CONFLICT, array{error: string}, array{}>
+	 *
+	 * 200: Assignment run scheduled
+	 * 403: User not logged in
+	 * 404: Assignment not found
+	 * 409: The last run is still waiting for an approval
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['assignments'])]
+	#[Http\Attribute\ApiRoute(verb: 'POST', url: '/assignments/{id}/run')]
+	public function runUserAssignment(int $id): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse('', Http::STATUS_FORBIDDEN);
+		}
+		try {
+			// both lookups only find the assignment and its session if they belong to the user
+			$this->assignmentMapper->find($this->userId, $id);
+			$session = $this->sessionMapper->getUserSessionForAssignment($this->userId, $id);
+			if ($session->getAgencyPendingActions() !== null) {
+				return new DataResponse(['error' => 'The last run is still waiting for an approval'], Http::STATUS_CONFLICT);
+			}
+			$this->assignmentsService->scheduleAssignmentRun($this->userId, $id);
+			$assignment = $this->assignmentMapper->find($this->userId, $id);
+			return new DataResponse(['assignment' => self::serializeAssignment($assignment, $session->getId())]);
+		} catch (Exception $e) {
+			$this->logger->error('Error while running the assignment for user ' . $this->userId, ['exception' => $e]);
+			return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (DoesNotExistException|MultipleObjectsReturnedException) {
+			return new DataResponse('', Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException) {
+			return new DataResponse('', Http::STATUS_FORBIDDEN);
+		}
 	}
 
 	/**

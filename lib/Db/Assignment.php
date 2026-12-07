@@ -31,6 +31,8 @@ use function OCP\Log\logger;
  * @method \string getTimezone()
  * @method \bool getNotify()
  * @method \void setNotify(bool $notify)
+ * @method \bool getPaused()
+ * @method \void setPaused(bool $paused)
  */
 class Assignment extends Entity implements \JsonSerializable {
 	private const MAX_COUNT = 10000;
@@ -52,8 +54,14 @@ class Assignment extends Entity implements \JsonSerializable {
 
 	/** @var string */
 	protected $timezone;
+	/**
+	 * No default value: the setter only marks a field as changed if the value changes,
+	 * an insert would leave out a "false" and the column default (true) would apply
+	 * @var bool
+	 */
+	protected $notify;
 	/** @var bool */
-	protected $notify = false;
+	protected $paused;
 
 	public static $columns = [
 		'id',
@@ -66,6 +74,7 @@ class Assignment extends Entity implements \JsonSerializable {
 		'last_run_at',
 		'timezone',
 		'notify',
+		'paused',
 	];
 	public static $fields = [
 		'id',
@@ -78,6 +87,7 @@ class Assignment extends Entity implements \JsonSerializable {
 		'lastRunAt',
 		'timezone',
 		'notify',
+		'paused',
 	];
 
 	public function __construct() {
@@ -90,6 +100,7 @@ class Assignment extends Entity implements \JsonSerializable {
 		$this->addType('lastRunAt', Types::BIGINT);
 		$this->addType('timezone', Types::STRING);
 		$this->addType('notify', Types::BOOLEAN);
+		$this->addType('paused', Types::BOOLEAN);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -105,6 +116,7 @@ class Assignment extends Entity implements \JsonSerializable {
 			'last_run_at' => $this->getLastRunAt(),
 			'timezone' => $this->getTimezone(),
 			'notify' => (bool)$this->getNotify(),
+			'paused' => (bool)$this->getPaused(),
 		];
 	}
 
@@ -321,6 +333,9 @@ class Assignment extends Entity implements \JsonSerializable {
 	 * Evaluates the recurrence rule and checks if a run is due
 	 */
 	public function isDueToRun(\DateTimeImmutable $now): bool {
+		if ($this->getPaused()) {
+			return false;
+		}
 		if (trim($this->getRecurrence()) === '') {
 			// runs once, at the start
 			return $this->getLastRunAt() === 0 && $this->getStartsAt() <= $now->getTimestamp();

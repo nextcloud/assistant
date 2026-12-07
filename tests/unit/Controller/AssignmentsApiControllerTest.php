@@ -12,11 +12,13 @@ namespace OCA\Assistant\Tests\Unit\Controller;
 use OCA\Assistant\Controller\AssignmentsApiController;
 use OCA\Assistant\Db\Assignment;
 use OCA\Assistant\Db\AssignmentMapper;
+use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
@@ -191,5 +193,86 @@ class AssignmentsApiControllerTest extends TestCase {
 
 		self::assertSame(Http::STATUS_OK, $response->getStatus());
 		self::assertTrue($response->getData()['assignment']['notify']);
+	}
+
+	public function testNotifyFalseIsWrittenOnInsert(): void {
+		$assignment = new Assignment();
+		$assignment->setNotify(false);
+
+		// the column defaults to true, so an unchanged false would be left out of the insert
+		self::assertArrayHasKey('notify', $assignment->getUpdatedFields());
+	}
+
+	public function testPausedAssignmentIsNotDue(): void {
+		$assignment = self::assignment(1);
+		$now = (new \DateTimeImmutable())->setTimestamp(self::STARTS_AT + 86400 * 2);
+		self::assertTrue($assignment->isDueToRun($now));
+
+		$assignment->setPaused(true);
+
+		self::assertFalse($assignment->isDueToRun($now));
+	}
+
+	public function testUpdatePauses(): void {
+		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn(self::assignment(1));
+		$this->assignmentMapper->expects(self::once())->method('update')
+			->with(self::callback(static fn (Assignment $assignment): bool => $assignment->getPaused() === true && $assignment->getLastRunAt() === 0))
+			->willReturnArgument(0);
+		$this->sessionMapper->method('getSessionIdsForAssignments')->willReturn([1 => 10]);
+
+		$response = $this->controller->updateUserAssignment(1, null, null, null, null, null, true);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertTrue($response->getData()['assignment']['paused']);
+	}
+
+	public function testResumeSkipsMissedRuns(): void {
+		$assignment = self::assignment(1);
+		$assignment->setPaused(true);
+		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn($assignment);
+		$this->assignmentMapper->expects(self::once())->method('update')
+			->with(self::callback(static fn (Assignment $assignment): bool => $assignment->getPaused() === false && $assignment->getLastRunAt() === self::STARTS_AT))
+			->willReturnArgument(0);
+		$this->sessionMapper->method('getSessionIdsForAssignments')->willReturn([1 => 10]);
+
+		$response = $this->controller->updateUserAssignment(1, null, null, null, null, null, false);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertFalse($response->getData()['assignment']['paused']);
+	}
+
+	public function testRunSchedulesRun(): void {
+		$session = new Session();
+		$session->setId(10);
+		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn(self::assignment(1));
+		$this->sessionMapper->method('getUserSessionForAssignment')->with('alice', 1)->willReturn($session);
+		$this->assignmentsService->expects(self::once())->method('scheduleAssignmentRun')->with('alice', 1);
+
+		$response = $this->controller->runUserAssignment(1);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		self::assertSame(10, $response->getData()['assignment']['session_id']);
+	}
+
+	public function testRunOfOtherUsersAssignmentIsNotFound(): void {
+		$this->assignmentMapper->method('find')->with('alice', 1)->willThrowException(new DoesNotExistException(''));
+		$this->assignmentsService->expects(self::never())->method('scheduleAssignmentRun');
+
+		$response = $this->controller->runUserAssignment(1);
+
+		self::assertSame(Http::STATUS_NOT_FOUND, $response->getStatus());
+	}
+
+	public function testRunWithPendingApprovalConflicts(): void {
+		$session = new Session();
+		$session->setId(10);
+		$session->setAgencyPendingActions('{}');
+		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn(self::assignment(1));
+		$this->sessionMapper->method('getUserSessionForAssignment')->with('alice', 1)->willReturn($session);
+		$this->assignmentsService->expects(self::never())->method('scheduleAssignmentRun');
+
+		$response = $this->controller->runUserAssignment(1);
+
+		self::assertSame(Http::STATUS_CONFLICT, $response->getStatus());
 	}
 }
