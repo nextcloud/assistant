@@ -973,6 +973,36 @@ export default {
 			await this.newMessage(role, content, timestamp, this.active.id, attachments)
 		},
 
+		async onExportSession() {
+			const session = this.active
+			const picker = getFilePickerBuilder(t('assistant', 'Choose a folder to export the chat session to'))
+				.setMultiSelect(false)
+				.allowDirectories(true)
+				.setMimeTypeFilter(['httpd/unix-directory'])
+				.addButton({
+					id: 'export-chat-session',
+					label: t('assistant', 'Export'),
+					variant: 'primary',
+					callback: (nodes) => {
+						if (!nodes || nodes.length === 0 || !nodes[0].path) {
+							showError(t('assistant', 'No folder selected'))
+							return
+						}
+						this.exportSessionToFolder(session, nodes[0].path)
+					},
+				})
+				.build()
+			try {
+				await picker.pick()
+			} catch (error) {
+				console.debug('export folder picker closed:', error)
+			}
+		},
+
+		async exportSessionToFolder(session, folderPath) {
+
+		},
+
 		onLoadOlderMessages() {
 			if (this.loading.initialMessages || this.loading.olderMessages || this.allMessagesLoaded) {
 				return
