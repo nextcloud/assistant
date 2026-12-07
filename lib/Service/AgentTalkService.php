@@ -1235,6 +1235,9 @@ class AgentTalkService {
 				$this->postGroupRoomPointer($session, $room, $pointerComment, $groupExplanationRoom);
 			} catch (\Throwable $e) {
 				$this->logger->error('Failed to post the answer pointer message in the origin Talk room', ['exception' => $e]);
+				// the answer is posted but the group room must not be left with
+				// a stale "generating an answer" message and its dead ⏹️ button
+				$this->deleteGenerationExplanation($session);
 			}
 		}
 
