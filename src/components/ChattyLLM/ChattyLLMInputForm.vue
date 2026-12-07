@@ -1615,6 +1615,8 @@ export default {
 
 				this.sessions.unshift(session)
 				this.active = session
+				// a new conversation has no messages, so an active search would hide it from the list
+				this.searchQuery = ''
 				// newSession loading is reset in the active watcher
 			} catch (error) {
 				this.loading.newSession = false
