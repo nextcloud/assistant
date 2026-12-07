@@ -952,13 +952,24 @@ class AgentTalkService {
 		$agentName = $this->getAgentDisplayName($agent);
 		$sessionTitle = $agentName . self::THREAD_TITLE_SEPARATOR . $contextRoomName;
 
-		$session = $this->chatService->createChatSession(
-			$agent->getUserId(),
-			timestamp: null,
-			title: $sessionTitle,
-			systemPrompt: $agent->getPersonality(),
-			requesterUserId: $humanUserId,
-		);
+		try {
+			$session = $this->chatService->createChatSession(
+				$agent->getUserId(),
+				timestamp: null,
+				title: $sessionTitle,
+				systemPrompt: $agent->getPersonality(),
+				requesterUserId: $humanUserId,
+			);
+		} catch (InternalException $e) {
+			// a concurrent request can have created the session for this
+			// agent/room context first (unique index on the requester and
+			// origin room): use it instead of failing the interaction
+			try {
+				return $this->sessionMapper->getAgentSession($agent->getUserId(), $humanUserId, $originRoomToken);
+			} catch (DoesNotExistException|\OCP\DB\Exception $e2) {
+				throw new InternalException('Failed to create the agent chat session and no concurrent one could be found', previous: $e);
+			}
+		}
 		$session->setRoomToken($originRoomToken);
 		try {
 			$this->sessionMapper->update($session);
