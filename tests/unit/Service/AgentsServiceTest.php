@@ -207,6 +207,15 @@ class AgentsServiceTest extends TestCase {
 		$this->service->deleteAgent(5, false);
 	}
 
+	public function testDeleteAgentWithDuplicatedRowIsANoOp(): void {
+		$this->agentMapper->method('getById')
+			->willThrowException(new \OCP\AppFramework\Db\MultipleObjectsReturnedException('duplicated'));
+		$this->agentMapper->expects($this->never())->method('deleteAgent');
+		$this->userManager->expects($this->never())->method('get');
+
+		$this->service->deleteAgent(5, true);
+	}
+
 	public function testDeleteAgentWithUserDeletion(): void {
 		$agent = $this->createAgentEntity(5, 'agent1');
 		$this->agentMapper->method('getById')->willReturn($agent);

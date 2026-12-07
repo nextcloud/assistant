@@ -196,7 +196,7 @@ class AgentsService {
 	public function deleteAgent(int $id, bool $deleteUser = false): void {
 		try {
 			$agent = $this->agentMapper->getById($id);
-		} catch (DoesNotExistException $e) {
+		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
 			return;
 		}
 		$this->agentMapper->deleteAgent($agent);
