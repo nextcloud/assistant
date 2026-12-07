@@ -196,14 +196,16 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * Get the agent session whose currently seen Talk message is the given one.
+	 * Get the agent session whose currently pending "generating an answer"
+	 * explanation (or scheduled task run marker) is the given Talk message.
 	 *
-	 * The agent session marks the human message it is handling as read in the
-	 * origin room of that message, so the room token and the comment id identify
-	 * the session that is currently handling that message.
+	 * The session stores the room token and comment id of the pending
+	 * explanation it will edit the answer into, so they identify the session
+	 * that is currently generating: a ⏹️ reaction added there by the requester
+	 * stops the generation of that session.
 	 *
-	 * @param string $roomToken The Talk room token of the seen message
-	 * @param int $commentId The Talk comment id of the seen message
+	 * @param string $roomToken The Talk room token of the explanation message
+	 * @param int $commentId The Talk comment id of the explanation message
 	 * @return Session
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
