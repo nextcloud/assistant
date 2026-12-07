@@ -607,10 +607,6 @@ class AgentTalkService {
 			return;
 		}
 		$humanUserId = (string)$session->getRequesterUserId();
-		if ($explanationComment->getMessage() !== $this->getGenerationExplanationContent($humanUserId)) {
-			// the pending generation already edited its answer in
-			return;
-		}
 		try {
 			$room = $this->getRoomByToken((string)$session->getAgentExplanationRoomToken());
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
@@ -618,6 +614,9 @@ class AgentTalkService {
 			return;
 		}
 		$content = '✋ _' . $this->getUserL10n($humanUserId)->t('You interrupted me.') . '_';
+		// editGenerationExplanation() refuses to edit a message that is not
+		// the pending explanation anymore (e.g. a just-posted answer, from a
+		// session loaded before it completed)
 		$editedComment = $this->editGenerationExplanation($session, $room, $explanationComment, $content);
 		if ($editedComment === null) {
 			// the edit failed: fall back to the tombstone
