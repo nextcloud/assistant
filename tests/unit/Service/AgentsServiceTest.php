@@ -355,6 +355,25 @@ class AgentsServiceTest extends TestCase {
 		$this->assertSame(['group1'], $access['groups']);
 	}
 
+	public function testSerializeAgentExposesTheCustomAndEffectiveStatus(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$this->agentMapper->method('getAcl')->willReturn([]);
+		$user = $this->createMock(IUser::class);
+		$user->method('getDisplayName')->willReturn('Agent One');
+		$this->userManager->method('get')->with('agent1')->willReturn($user);
+		$this->agentStatusService->method('getStatus')->with('agent1')->willReturn('Custom status');
+		$this->agentStatusService->method('getCustomMessage')->with('agent1')->willReturn('Custom status');
+
+		$serialized = $this->service->serializeAgent($agent);
+		$this->assertSame(5, $serialized['id']);
+		$this->assertSame('agent1', $serialized['user_id']);
+		$this->assertSame('Agent One', $serialized['display_name']);
+		$this->assertSame('Custom status', $serialized['status']);
+		$this->assertSame('Custom status', $serialized['custom_status']);
+		$this->assertSame([], $serialized['access_users']);
+		$this->assertSame([], $serialized['access_groups']);
+	}
+
 	private function createAgentEntity(int $id, string $userId): \OCA\Assistant\Db\Agent {
 		$agent = new \OCA\Assistant\Db\Agent();
 		$agent->setId($id);

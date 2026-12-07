@@ -10,7 +10,6 @@ namespace OCA\Assistant\Settings;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\AgentsService;
-use OCA\Assistant\Service\AgentStatusService;
 use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -32,7 +31,6 @@ class Admin implements ISettings {
 		private ITaskProcessingManager $taskProcessingManager,
 		private AgentSkillsService $agentSkillsService,
 		private AgentsService $agentsService,
-		private AgentStatusService $agentStatusService,
 		private McpServersService $mcpServersService,
 		private LoggerInterface $logger,
 	) {
@@ -105,7 +103,6 @@ class Admin implements ISettings {
 			'context_agent_available' => $contextAgentAvailable,
 			'global_skills_admin_uid' => $globalSkillsConfig['admin_uid'],
 			'global_skills_path' => $globalSkillsConfig['path'],
-			'default_status' => $this->agentStatusService->getDefaultStatusMessage(),
 			'agents' => $agents,
 			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
 			'mcp_only_presets' => $this->mcpServersService->onlyPresets(),
