@@ -1473,7 +1473,11 @@ class AgentTalkService {
 
 		// the stored mimetype of task output files is unreliable
 		// (providers write extension-less names), sniff the real one
-		$head = fread($node->fopen('rb'), 4096);
+		$stream = $node->fopen('rb');
+		$head = $stream !== false ? fread($stream, 4096) : false;
+		if ($stream !== false) {
+			fclose($stream);
+		}
 		$sniffedMimeType = is_string($head) ? (new \finfo(FILEINFO_MIME_TYPE))->buffer($head) : false;
 		/** @var string $mimeType */
 		$mimeType = is_string($sniffedMimeType) && $sniffedMimeType !== '' ? $sniffedMimeType : 'application/octet-stream';
