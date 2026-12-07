@@ -20,6 +20,7 @@ import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.v
 import NcButton from '@nextcloud/vue/components/NcButton'
 
 import { getFilePickerBuilder, showError } from '@nextcloud/dialogs'
+import { areInputFileTypesAccepted } from '../../utils.js'
 
 export default {
 	name: 'ChooseInputFileButton',
@@ -88,6 +89,10 @@ export default {
 					return
 				}
 				console.debug('[assistant] nodes', nodes)
+				if (!areInputFileTypesAccepted(nodes.map(node => node.mime), this.accept)) {
+					showError(t('assistant', 'This file type is not supported here'))
+					return
+				}
 				this.$emit('files-chosen', this.multiple ? nodes : nodes[0])
 			}
 		},

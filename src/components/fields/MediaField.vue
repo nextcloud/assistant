@@ -124,7 +124,7 @@ import axios from '@nextcloud/axios'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { getClient, getDefaultPropfind, getRootPath, resultToNode } from '@nextcloud/files/dav'
 import { getViewer, registerDefaultHandlers } from '@nextcloud/viewer'
-import { isMimeTypeAccepted, uploadInputFile } from '../../utils.js'
+import { areInputFileTypesAccepted, uploadInputFile } from '../../utils.js'
 
 export default {
 	name: 'MediaField',
@@ -388,7 +388,7 @@ export default {
 				e.stopPropagation()
 				this.isDraggedOver = false
 				const file = fileItems[0].getAsFile()
-				if (this.acceptedMimeTypes && file.type && !isMimeTypeAccepted(file.type, this.acceptedMimeTypes)) {
+				if (!areInputFileTypesAccepted([file.type], this.acceptedMimeTypes)) {
 					showError(t('assistant', 'This file type is not supported here'))
 					return
 				}

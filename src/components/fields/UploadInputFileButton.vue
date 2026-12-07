@@ -31,7 +31,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
 
 import { showError } from '@nextcloud/dialogs'
-import { uploadInputFile } from '../../utils.js'
+import { areInputFileTypesAccepted, uploadInputFile } from '../../utils.js'
 
 export default {
 	name: 'UploadInputFileButton',
@@ -96,8 +96,14 @@ export default {
 			if (this.$refs.fileInput.files.length === 0) {
 				return
 			}
-			const files = this.$refs.fileInput.files
 			console.debug('FILES', this.$refs.fileInput.files)
+			const files = Array.from(this.$refs.fileInput.files)
+			// lets the user pick the same file again, which would not fire another change event
+			this.$refs.fileInput.value = ''
+			if (!areInputFileTypesAccepted(files.map(f => f.type), this.accept)) {
+				showError(t('assistant', 'This file type is not supported here'))
+				return
+			}
 			if (!this.multiple) {
 				this.$emit('update:is-uploading', true)
 				const file = files[0]
@@ -111,7 +117,7 @@ export default {
 				})
 			} else {
 				this.$emit('update:is-uploading', true)
-				Promise.all(Array.from(files).map(f => uploadInputFile(f)))
+				Promise.all(files.map(f => uploadInputFile(f)))
 					.then(responses => {
 						if (responses.some(response => response.code === 'ERR_CANCELED')) {
 							console.debug('At least one request has been canceled, do nothing')

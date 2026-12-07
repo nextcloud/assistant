@@ -43,6 +43,18 @@ export function isMimeTypeAccepted(mime, acceptedTypes) {
 		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1)) && !PLAYLIST_MIME_TYPES.includes(mime)))
 }
 
+/**
+ * Files without a known type are accepted. Some browsers report the generic
+ * 'application/octet-stream' for files they do not recognize, so it counts as unknown.
+ *
+ * @param {string[]} mimeTypes The MIME types of the files the user picked
+ * @param {string[]|undefined} acceptedTypes Accepted MIME types, everything is accepted if empty
+ */
+export function areInputFileTypesAccepted(mimeTypes, acceptedTypes) {
+	return !acceptedTypes?.length
+		|| mimeTypes.every((mime) => !mime || mime === 'application/octet-stream' || isMimeTypeAccepted(mime, acceptedTypes))
+}
+
 export function uploadInputFile(file) {
 	const formData = new FormData()
 	formData.append('data', file)
