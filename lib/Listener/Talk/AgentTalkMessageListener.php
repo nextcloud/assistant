@@ -40,14 +40,8 @@ class AgentTalkMessageListener implements IEventListener {
 	 * @inheritDoc
 	 */
 	public function handle(Event $event): void {
-		$room = null;
-		$comment = null;
-		if (class_exists('OCA\Talk\Events\ChatMessageSentEvent')
-			&& $event instanceof \OCA\Talk\Events\ChatMessageSentEvent) {
-			$room = $event->getRoom();
-			$comment = $event->getComment();
-		} elseif (class_exists('OCA\Talk\Events\SystemMessageSentEvent')
-			&& $event instanceof \OCA\Talk\Events\SystemMessageSentEvent) {
+		if ($event instanceof \OCA\Talk\Events\ChatMessageSentEvent
+			|| $event instanceof \OCA\Talk\Events\SystemMessageSentEvent) {
 			$room = $event->getRoom();
 			$comment = $event->getComment();
 		} else {
