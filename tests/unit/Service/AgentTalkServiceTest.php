@@ -17,6 +17,7 @@ use OCA\Assistant\Service\AgentsService;
 use OCA\Assistant\Service\AgentTalkFileService;
 use OCA\Assistant\Service\AgentTalkService;
 use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Comments\IComment;
@@ -160,6 +161,32 @@ class AgentTalkServiceTest extends TestCase {
 		$this->service->handleStopReaction('another_user', $this->getRoom(), $this->getComment());
 
 		$this->assertSame(self::ROOM_TOKEN, $this->session->getAgentSeenRoomToken());
+	}
+
+	/**
+	 * A concurrent request can create the agent session for the same agent,
+	 * requester and origin room first (unique index): the insert fails and
+	 * the existing session is used instead of failing the interaction.
+	 */
+	public function testConcurrentSessionCreationFallsBackToTheExistingSession(): void {
+		$agent = $this->createMock(Agent::class);
+		$agent->method('getUserId')->willReturn(self::AGENT_USER_ID);
+
+		$existingSession = new Session();
+		$existingSession->setId(99);
+		$this->sessionMapper->method('getAgentSession')
+			->willReturnOnConsecutiveCalls(
+				$this->throwException(new DoesNotExistException('no session yet')),
+				$existingSession,
+			);
+		$this->chatService->method('createChatSession')
+			->willThrowException(new InternalException('unique violation'));
+
+		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
+		$session = $method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+
+		$this->assertSame(99, $session->getId());
+		$this->assertNull($session->getRoomToken(), 'the fallback session is returned as it is');
 	}
 
 	public function testStopReactionOnUnhandledMessageIsIgnored(): void {
