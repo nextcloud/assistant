@@ -843,7 +843,6 @@ class ChatService {
 		// an assignment runs unattended with its own prompt and gets the scheduled task instructions instead.
 		// They are built at every run so that changes to the settings apply to existing assignments.
 		$prompt = $lastUserMessage->getContent();
-		$prompt = $lastUserMessage->getContent();
 		// agent sessions are owned by the agent user account:
 		// the {user} placeholder and the UI language address the human requester
 		$user = $this->userManager->get($userId);
