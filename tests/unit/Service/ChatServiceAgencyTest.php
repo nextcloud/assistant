@@ -400,8 +400,8 @@ class ChatServiceAgencyTest extends TestCase {
 		return $message;
 	}
 
-	private function pendingGenerationTask(int $id): Task {
-		$task = new Task(ContextAgentInteraction::ID, [], 'assistant:chatty-llm', self::USER_ID, 'chatty-llm:' . self::SESSION_ID);
+	private function pendingGenerationTask(int $id, ?string $customId = null): Task {
+		$task = new Task(ContextAgentInteraction::ID, [], 'assistant:chatty-llm', self::USER_ID, $customId ?? 'chatty-llm:' . self::SESSION_ID);
 		$task->setId($id);
 		$task->setStatus(Task::STATUS_SCHEDULED);
 		return $task;
@@ -424,8 +424,8 @@ class ChatServiceAgencyTest extends TestCase {
 		$taskProcessingManager->method('getAvailableTaskTypes')->willReturn([
 			ContextAgentInteraction::ID => ['optionalInputShape' => []],
 		]);
-		$taskProcessingManager->method('getUserTasksByApp')->willReturnCallback(static function () use (&$pending): array {
-			return $pending;
+		$taskProcessingManager->method('getUserTasksByApp')->willReturnCallback(static function (?string $userId, string $appId, ?string $customId) use (&$pending): array {
+			return array_values(array_filter($pending, static fn (Task $task) => $task->getCustomId() === $customId));
 		});
 		$taskProcessingManager->method('cancelTask')->willReturnCallback(function (int $taskId) use (&$pending, &$allTasks): void {
 			$this->cancelledTaskIds[] = $taskId;
@@ -487,6 +487,44 @@ class ChatServiceAgencyTest extends TestCase {
 
 		$this->assertSame(2, $this->service->cancelPendingGenerationTasks(self::USER_ID, self::SESSION_ID));
 		$this->assertSame([7, 8], $this->cancelledTaskIds);
+	}
+
+	/**
+	 * Audio generation tasks are scheduled with the id of the human message
+	 * they answer appended to the session custom id: they are cancelled too,
+	 * otherwise the stop reaction of a voice interaction would cancel nothing
+	 * and a superseding message would not stop the audio generation.
+	 */
+	public function testCancelPendingGenerationTasksCancelsPendingAudioTasks(): void {
+		$humanMessage = $this->humanMessage('a voice message', 100);
+		$humanMessage->setId(55);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($humanMessage);
+		$this->messageMapper->method('getMessages')->willReturn([$humanMessage]);
+		$this->rebuildService();
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(9, 'chatty-llm:' . self::SESSION_ID . ':55')]);
+
+		$this->assertSame(1, $this->service->cancelPendingGenerationTasks(self::USER_ID, self::SESSION_ID));
+		$this->assertSame([9], $this->cancelledTaskIds);
+	}
+
+	/**
+	 * A pending audio generation task also blocks the scheduling of a
+	 * following message generation: two generations must not post answers
+	 * in the same session.
+	 */
+	public function testSchedulingFailsWhileAnAudioTaskIsPending(): void {
+		$humanMessage = $this->humanMessage('a voice message', 100);
+		$humanMessage->setId(55);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($humanMessage);
+		$this->messageMapper->method('getMessages')->willReturn([$humanMessage]);
+		$this->rebuildService();
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(9, 'chatty-llm:' . self::SESSION_ID . ':55')]);
+
+		$this->expectException(BadRequestException::class);
+		$this->expectExceptionMessage('session_already_thinking');
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
 	}
 
 	/**

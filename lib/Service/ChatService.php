@@ -43,6 +43,8 @@ class ChatService {
 	private const MAX_COPIED_MESSAGE_LENGTH = 4000;
 	/** Minimum length of a message search query, shorter queries match most messages */
 	public const MIN_SEARCH_QUERY_LENGTH = 3;
+	/** Number of latest human messages whose audio task ids are checked when looking for pending generations of a session */
+	private const GENERATION_MESSAGE_LOOKBACK = 20;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -180,7 +182,36 @@ class ChatService {
 	 * @return int The number of tasks that were cancelled
 	 */
 	public function cancelPendingGenerationTasks(?string $userId, int $sessionId): int {
-		return $this->cancelTasksByCustomId($userId, 'chatty-llm:' . $sessionId, 'message generation');
+		$cancelledCount = 0;
+		foreach ($this->getSessionGenerationCustomIds($sessionId) as $customId) {
+			$cancelledCount += $this->cancelTasksByCustomId($userId, $customId, 'message generation');
+		}
+		return $cancelledCount;
+	}
+
+	/**
+	 * The custom ids under which the message generation tasks of a session are scheduled:
+	 * 'chatty-llm:<sessionId>' for text, multimodal and agency tasks and
+	 * 'chatty-llm:<sessionId>:<queryMessageId>' for audio tasks.
+	 *
+	 * An audio task can only be pending for one of the latest human messages:
+	 * a newer message supersedes and cancels the pending generation.
+	 *
+	 * @return list<string>
+	 */
+	private function getSessionGenerationCustomIds(int $sessionId): array {
+		$customIds = ['chatty-llm:' . $sessionId];
+		try {
+			$humanMessages = $this->messageMapper->getMessages($sessionId, 0, self::GENERATION_MESSAGE_LOOKBACK, Message::ROLE_HUMAN);
+		} catch (\OCP\DB\Exception $e) {
+			// degrade to the text task id, which is the common case
+			$this->logger->warning('Could not load the latest human messages of a chat session to look for pending audio tasks', ['exception' => $e]);
+			return $customIds;
+		}
+		foreach ($humanMessages as $humanMessage) {
+			$customIds[] = 'chatty-llm:' . $sessionId . ':' . $humanMessage->getId();
+		}
+		return $customIds;
 	}
 
 	/**
@@ -1185,13 +1216,29 @@ class ChatService {
 	}
 
 	/**
-	 * @param string|null $userId
-	 * @param string $customId
-	 * @return void
+	 * Check that no message generation task is scheduled or running for a session.
+	 *
+	 * The message generation tasks of a session use two custom id shapes,
+	 * 'chatty-llm:<sessionId>' and 'chatty-llm:<sessionId>:<queryMessageId>'
+	 * for audio, so all of them must be checked to prevent concurrent
+	 * generations in one session.
+	 *
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
-	private function checkIfSessionIsThinking(?string $userId, string $customId): void {
+	private function checkIfSessionIsThinking(?string $userId, int $sessionId): void {
+		foreach ($this->getSessionGenerationCustomIds($sessionId) as $customId) {
+			$this->checkIfTaskIsPending($userId, $customId);
+		}
+	}
+
+	/**
+	 * Check that no task with the given custom id is scheduled or running for the user.
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	private function checkIfTaskIsPending(?string $userId, string $customId): void {
 		try {
 			$tasks = $this->taskProcessingManager->getUserTasksByApp($userId, Application::APP_ID . ':chatty-llm', $customId);
 		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
@@ -1199,12 +1246,11 @@ class ChatService {
 		} catch (\JsonException $e) {
 			throw new InternalException(previous: $e);
 		}
-		$tasks = array_filter($tasks, static function (Task $task) {
-			return $task->getStatus() === Task::STATUS_RUNNING || $task->getStatus() === Task::STATUS_SCHEDULED;
-		});
-		// prevent scheduling multiple llm tasks simultaneously for one session
-		if (!empty($tasks)) {
-			throw new BadRequestException('session_already_thinking');
+		foreach ($tasks as $task) {
+			if ($task->getStatus() === Task::STATUS_RUNNING || $task->getStatus() === Task::STATUS_SCHEDULED) {
+				// prevent scheduling multiple llm tasks simultaneously for one session
+				throw new BadRequestException('session_already_thinking');
+			}
 		}
 	}
 
@@ -1226,7 +1272,12 @@ class ChatService {
 		$customId = ($isMessage
 				? 'chatty-llm:'
 				: 'chatty-title:') . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		if ($isMessage) {
+			$this->checkIfSessionIsThinking($userId, $sessionId);
+		} else {
+			// don't schedule a second title generation while one is pending
+			$this->checkIfTaskIsPending($userId, $customId);
+		}
 		$input = [
 			'input' => $newPrompt,
 			'system_prompt' => $systemPrompt,
@@ -1269,7 +1320,7 @@ class ChatService {
 		?string $memoriesUserId = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$input = [
 			'input' => $content,
 			'system_prompt' => $systemPrompt,
@@ -1315,7 +1366,7 @@ class ChatService {
 		?string $identityLine = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$taskInput = [
 			'input' => $content,
 			'confirmation' => $confirmation,
@@ -1370,7 +1421,7 @@ class ChatService {
 		?string $identityLine = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$taskInput = [
 			'input' => $content,
 			'input_attachments' => $inputAttachments,
@@ -1421,7 +1472,7 @@ class ChatService {
 		?string $memoriesUserId = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$input = [
 			'input' => $audioFileId,
 			'system_prompt' => $systemPrompt,
@@ -1470,7 +1521,7 @@ class ChatService {
 		?string $identityLine = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$taskInput = [
 			'input' => $audioFileId,
 			'confirmation' => $confirmation,
