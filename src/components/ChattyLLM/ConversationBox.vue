@@ -29,8 +29,16 @@
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
 				:information-source-names="informationSourceNames"
+				:show-edit="canEdit(message)"
+				:edit-disabled="editDisabled"
+				:editing="message.id !== undefined && message.id === editingMessageId"
+				:edit-loading="loading.messageEdit"
+				:has-later-messages="idx < messages.length - 1"
 				@regenerate="regenerate(message.id)"
-				@delete="deleteMessage(message.id)" />
+				@delete="deleteMessage(message.id)"
+				@edit="$emit('edit-start', message.id)"
+				@edit-cancel="$emit('edit-cancel')"
+				@edit-submit="$emit('edit-submit', message.id, $event)" />
 			<ChatMessage v-if="streamingMessage"
 				id="message-streaming"
 				key="message-streaming"
@@ -55,6 +63,7 @@ import ChatMessage from './ChatMessage.vue'
 import NoSession from './NoSession.vue'
 
 import { loadState } from '@nextcloud/initial-state'
+import { SHAPE_TYPE_NAMES } from '../../constants.js'
 
 export default {
 	name: 'ConversationBox',
@@ -96,9 +105,14 @@ export default {
 			type: Object,
 			default: null,
 		},
+		// ID of the message that is being edited
+		editingMessageId: {
+			type: Number,
+			default: null,
+		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['delete', 'regenerate', 'edit-start', 'edit-cancel', 'edit-submit'],
 
 	data: () => {
 		return {
@@ -106,6 +120,16 @@ export default {
 			deleteMessageId: null,
 			informationSourceNames: loadState('assistant', 'contextAgentToolSources', {}),
 		}
+	},
+
+	computed: {
+		editDisabled() {
+			return this.loading.llmGeneration
+				|| this.loading.newHumanMessage
+				|| this.loading.messageDelete
+				|| this.loading.messageEdit
+				|| this.editingMessageId !== null
+		},
 	},
 
 	watch: {
@@ -126,6 +150,12 @@ export default {
 			console.debug('Convo box deleteMessage id:', messageId)
 			this.deleteMessageId = messageId
 			this.$emit('delete', messageId)
+		},
+		canEdit(message) {
+			// voice messages are answered from their audio, not from their text
+			return message.role === 'human'
+				&& !!message.id
+				&& !message.attachments?.some(a => a.type === SHAPE_TYPE_NAMES.Audio)
 		},
 		regenerate(messageId) {
 			this.regenerateFromId = messageId

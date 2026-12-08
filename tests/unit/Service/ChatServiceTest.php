@@ -13,6 +13,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\UnauthorizedException;
@@ -83,15 +84,54 @@ class ChatServiceTest extends TestCase {
 		return $session;
 	}
 
-	private function createMessage(int $sessionId): Message {
+	private function createMessage(int $sessionId, string $role = Message::ROLE_HUMAN, string $content = 'test message'): Message {
 		$message = new Message();
 		$message->setSessionId($sessionId);
-		$message->setRole(Message::ROLE_HUMAN);
+		$message->setRole($role);
 		$message->setAttachments('[]');
-		$message->setContent('test message');
+		$message->setContent($content);
 		$message->setSources('[]');
 		$message->setTimestamp(time());
 		return $this->messageMapper->insert($message);
+	}
+
+	public function testEditHumanMessageReplacesTheTextAndDeletesTheLaterMessages(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$otherSession = $this->createSession(self::TEST_USER);
+		$edited = $this->createMessage($session->getId(), Message::ROLE_HUMAN, 'first question');
+		$this->createMessage($session->getId(), Message::ROLE_ASSISTANT, 'first answer');
+		$this->createMessage($session->getId(), Message::ROLE_HUMAN, 'second question');
+		$this->createMessage($session->getId(), Message::ROLE_ASSISTANT, 'second answer');
+		$otherMessage = $this->createMessage($otherSession->getId(), Message::ROLE_HUMAN, 'other question');
+
+		$message = $this->service->editHumanMessage(self::TEST_USER, $session->getId(), $edited->getId(), '  better question ');
+
+		$this->assertSame('better question', $message->getContent());
+		$remaining = $this->messageMapper->getMessages($session->getId(), 0, 100);
+		$this->assertCount(1, $remaining);
+		$this->assertSame($edited->getId(), $remaining[0]->getId());
+		$this->assertSame('better question', $remaining[0]->getContent());
+		// messages of other sessions are left alone, even when they were created later
+		$this->assertSame('other question', $this->messageMapper->getMessageById($otherSession->getId(), $otherMessage->getId())->getContent());
+	}
+
+	public function testEditHumanMessageRefusesAMessageOfAnotherSession(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$otherSession = $this->createSession(self::OTHER_USER);
+		$this->createMessage($session->getId(), Message::ROLE_HUMAN, 'own question');
+		$otherMessage = $this->createMessage($otherSession->getId(), Message::ROLE_HUMAN, 'other question');
+
+		$this->expectException(NotFoundException::class);
+		$this->service->editHumanMessage(self::TEST_USER, $session->getId(), $otherMessage->getId(), 'changed');
+	}
+
+	public function testEditHumanMessageRefusesAssistantMessages(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), Message::ROLE_HUMAN, 'question');
+		$answer = $this->createMessage($session->getId(), Message::ROLE_ASSISTANT, 'answer');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->editHumanMessage(self::TEST_USER, $session->getId(), $answer->getId(), 'changed');
 	}
 
 	public function testDeleteSessions(): void {
@@ -193,6 +233,7 @@ class ChatServiceTest extends TestCase {
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
 			'deleteSessionMessage' => fn () => $this->service->deleteSessionMessage(self::TEST_USER, $sessionId, $messageId),
+			'editHumanMessage' => fn () => $this->service->editHumanMessage(self::TEST_USER, $sessionId, $messageId, 'planted'),
 			'getSessionMessage' => fn () => $this->service->getSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'getSessionMessages' => fn () => $this->service->getSessionMessages(self::TEST_USER, $sessionId),
 			'scheduleAssignmentMessageGeneration' => fn () => $this->service->scheduleAssignmentMessageGeneration(self::TEST_USER, $sessionId),

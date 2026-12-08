@@ -135,6 +135,46 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Get the first message of a role that was created after the given message
+	 *
+	 * @param int $sessionId
+	 * @param int $messageId
+	 * @param string $role
+	 * @return Message|null
+	 * @throws Exception
+	 */
+	public function getFirstMessageAfter(int $sessionId, int $messageId, string $role): ?Message {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Message::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter($role, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->gt('id', $qb->createPositionalParameter($messageId, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC')
+			->setMaxResults(1);
+
+		$entities = $this->findEntities($qb);
+		return $entities[0] ?? null;
+	}
+
+	/**
+	 * Delete all messages of a session that were created after the given message
+	 *
+	 * @param int $sessionId
+	 * @param int $messageId
+	 * @return void
+	 * @throws Exception
+	 */
+	public function deleteMessagesAfter(int $sessionId, int $messageId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('id', $qb->createPositionalParameter($messageId, IQueryBuilder::PARAM_INT)));
+
+		$qb->executeStatement();
+	}
+
+	/**
 	 * @param int $sessionId
 	 * @param integer $messageId
 	 * @return Message
