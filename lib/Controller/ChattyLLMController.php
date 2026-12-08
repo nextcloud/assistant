@@ -16,6 +16,7 @@ use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\ForbiddenException;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -436,6 +437,29 @@ class ChattyLLMController extends OCSController {
 		} catch (\OCA\Assistant\Service\NotFoundException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
+	 * Save an exported chat session to a folder in the current user's files.
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function exportSession(string $folderPath, string $title, string $content): JSONResponse {
+		try {
+			$exportPath = $this->chatService->exportSession($this->userId, $folderPath, $title, $content);
+			return new JSONResponse(['path' => $exportPath]);
+		} catch (InternalException $e) {
+			$this->logger->error('Failed to export chat session', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Error exporting chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (ForbiddenException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
