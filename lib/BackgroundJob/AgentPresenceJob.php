@@ -37,7 +37,10 @@ class AgentPresenceJob extends TimedJob {
 		// shorter than the 15 minutes after which user_status
 		// invalidates an "online" presence
 		$this->setInterval(5 * 60);
-		$this->setTimeSensitivity(self::TIME_INSENSITIVE);
+		// the job must stay time-sensitive: it is deferred to the
+		// maintenance window otherwise, so that the agents would
+		// show as offline most of the day on instances with a
+		// configured maintenance_window_start
 	}
 
 	#[\Override]
