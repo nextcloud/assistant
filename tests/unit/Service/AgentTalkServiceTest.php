@@ -51,6 +51,8 @@ class AgentTalkServiceTest extends TestCase {
 	private SessionMapper&MockObject $sessionMapper;
 	private IURLGenerator&MockObject $urlGenerator;
 	private IL10N&MockObject $l10n;
+	private AgentsService&MockObject $agentsService;
+	private IUserManager&MockObject $userManager;
 	private Session $session;
 
 	protected function setUp(): void {
@@ -79,25 +81,21 @@ class AgentTalkServiceTest extends TestCase {
 		$this->l10n->method('t')->willReturnCallback(
 			static fn (string $text, array $parameters = []): string => str_replace('%s', (string)($parameters[0] ?? ''), $text)
 		);
-		$l10nFactory = $this->createMock(IFactory::class);
-		$l10nFactory->method('get')->willReturn($this->l10n);
 
-		$this->service = new AgentTalkService(
-			$this->createMock(IUserManager::class),
-			$this->createMock(AgentsService::class),
-			$this->chatService,
-			$this->sessionMapper,
-			$this->urlGenerator,
-			$this->l10n,
-			$this->createMock(AgencyActionService::class),
-			$this->createMock(AgentTalkFileService::class),
-			$this->createMock(TaskProcessingService::class),
-			$this->createMock(LoggerInterface::class),
-			$this->createMock(IConfig::class),
-			$l10nFactory,
-			$this->createMock(ISetupManager::class),
-			$this->createMock(\OCP\IDateTimeZone::class),
-		);
+		// by default the agent is registered and the requester has the access to it
+		$this->agentsService = $this->createMock(AgentsService::class);
+		$agent = new Agent();
+		$agent->setId(1);
+		$agent->setUserId(self::AGENT_USER_ID);
+		$this->agentsService->method('getAgentByUserId')->willReturn($agent);
+		$this->agentsService->method('canUserAccessAgent')->willReturn(true);
+		$this->userManager = $this->createMock(IUserManager::class);
+		$humanUser = $this->createMock(IUser::class);
+		$humanUser->method('getUID')->willReturn(self::HUMAN_USER_ID);
+		$this->userManager->method('get')
+			->willReturnCallback(static fn (string $userId): ?IUser => $userId === self::HUMAN_USER_ID ? $humanUser : null);
+
+		$this->service = $this->rebuildService();
 	}
 
 	private function getRoom(): \OCA\Talk\Room {
@@ -111,6 +109,43 @@ class AgentTalkServiceTest extends TestCase {
 		$comment = $this->createMock(IComment::class);
 		$comment->method('getId')->willReturn(self::COMMENT_ID);
 		return $comment;
+	}
+
+	/**
+	 * (Re-)build the service from the current mocks.
+	 */
+	private function rebuildService(?SessionMapper $sessionMapper = null): AgentTalkService {
+		$l10nFactory = $this->createMock(IFactory::class);
+		$l10nFactory->method('get')->willReturn($this->l10n);
+		return new AgentTalkService(
+			$this->userManager,
+			$this->agentsService,
+			$this->chatService,
+			$sessionMapper ?? $this->sessionMapper,
+			$this->urlGenerator,
+			$this->l10n,
+			$this->createMock(AgencyActionService::class),
+			$this->createMock(AgentTalkFileService::class),
+			$this->createMock(TaskProcessingService::class),
+			$this->createMock(LoggerInterface::class),
+			$this->createMock(IConfig::class),
+			$l10nFactory,
+			$this->createMock(ISetupManager::class),
+			$this->createMock(\OCP\IDateTimeZone::class),
+		);
+	}
+
+	/**
+	 * Replace the agents service mock by one on which the requester
+	 * has lost the access to the agent.
+	 */
+	private function denyAgentAccess(): void {
+		$agent = new Agent();
+		$agent->setId(1);
+		$agent->setUserId(self::AGENT_USER_ID);
+		$this->agentsService = $this->createMock(AgentsService::class);
+		$this->agentsService->method('getAgentByUserId')->willReturn($agent);
+		$this->agentsService->method('canUserAccessAgent')->willReturn(false);
 	}
 
 	/**
@@ -164,13 +199,30 @@ class AgentTalkServiceTest extends TestCase {
 	}
 
 	/**
+	 * A requester who lost the access to the agent (removed from the agent
+	 * access list) must not be able to stop the generation anymore.
+	 */
+	public function testStopReactionByRequesterWithoutAgentAccessIsIgnored(): void {
+		$this->denyAgentAccess();
+		$this->chatService->expects($this->never())->method('cancelPendingGenerationTasks');
+		$service = $this->rebuildService();
+
+		$service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
+
+		$this->assertSame(self::ROOM_TOKEN, $this->session->getAgentSeenRoomToken());
+	}
+
+	/**
 	 * A concurrent request can create the agent session for the same agent,
 	 * requester and origin room first (unique index): the insert fails and
 	 * the existing session is used instead of failing the interaction.
 	 */
 	public function testConcurrentSessionCreationFallsBackToTheExistingSession(): void {
-		$agent = $this->createMock(Agent::class);
-		$agent->method('getUserId')->willReturn(self::AGENT_USER_ID);
+		// a real entity: the getters of a database entity are magic (__call),
+		// they cannot be configured on a mock
+		$agent = new Agent();
+		$agent->setId(1);
+		$agent->setUserId(self::AGENT_USER_ID);
 
 		$existingSession = new Session();
 		$existingSession->setId(99);
@@ -195,22 +247,7 @@ class AgentTalkServiceTest extends TestCase {
 			->willThrowException(new DoesNotExistException('no session handles this message'));
 		$this->chatService->expects($this->never())->method('cancelPendingGenerationTasks');
 
-		$service = new AgentTalkService(
-			$this->createMock(IUserManager::class),
-			$this->createMock(AgentsService::class),
-			$this->chatService,
-			$sessionMapper,
-			$this->createMock(IURLGenerator::class),
-			$this->createMock(IL10N::class),
-			$this->createMock(AgencyActionService::class),
-			$this->createMock(AgentTalkFileService::class),
-			$this->createMock(TaskProcessingService::class),
-			$this->createMock(LoggerInterface::class),
-			$this->createMock(IConfig::class),
-			$this->createMock(IFactory::class),
-			$this->createMock(ISetupManager::class),
-			$this->createMock(\OCP\IDateTimeZone::class),
-		);
+		$service = $this->rebuildService($sessionMapper);
 
 		$service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
 	}
@@ -229,7 +266,7 @@ class AgentTalkServiceTest extends TestCase {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$sessionMapper->method('getSessionById')->willReturn($this->session);
 		$sessionMapper->expects($this->once())->method('update');
-		$service = $this->createServiceWithSessionMapper($sessionMapper);
+		$service = $this->rebuildService($sessionMapper);
 
 		$this->chatService->expects($this->once())
 			->method('scheduleMessageGeneration')
@@ -257,7 +294,7 @@ class AgentTalkServiceTest extends TestCase {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$sessionMapper->method('getSessionById')->willReturn($this->session);
 		$sessionMapper->expects($this->never())->method('update');
-		$service = $this->createServiceWithSessionMapper($sessionMapper);
+		$service = $this->rebuildService($sessionMapper);
 
 		$this->chatService->expects($this->never())->method('scheduleMessageGeneration');
 
@@ -281,7 +318,7 @@ class AgentTalkServiceTest extends TestCase {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$sessionMapper->method('getSessionById')->willReturn($this->session);
 		$sessionMapper->expects($this->never())->method('update');
-		$service = $this->createServiceWithSessionMapper($sessionMapper);
+		$service = $this->rebuildService($sessionMapper);
 
 		$this->chatService->expects($this->never())->method('scheduleMessageGeneration');
 
@@ -296,25 +333,32 @@ class AgentTalkServiceTest extends TestCase {
 		$this->assertSame(999, $this->session->getAgencyConfirmationCommentId());
 	}
 
-	private function createServiceWithSessionMapper(SessionMapper $sessionMapper): AgentTalkService {
-		$l10nFactory = $this->createMock(IFactory::class);
-		$l10nFactory->method('get')->willReturn($this->l10n);
-		return new AgentTalkService(
-			$this->createMock(IUserManager::class),
-			$this->createMock(AgentsService::class),
-			$this->chatService,
-			$sessionMapper,
-			$this->urlGenerator,
-			$this->l10n,
-			$this->createMock(AgencyActionService::class),
-			$this->createMock(AgentTalkFileService::class),
-			$this->createMock(TaskProcessingService::class),
-			$this->createMock(LoggerInterface::class),
-			$this->createMock(IConfig::class),
-			$l10nFactory,
-			$this->createMock(ISetupManager::class),
-			$this->createMock(\OCP\IDateTimeZone::class),
+	/**
+	 * A requester who lost the access to the agent (removed from the agent
+	 * access list) must not be able to approve a pending sensitive action:
+	 * it would run with the agent user's rights.
+	 */
+	public function testConfirmationReactionByRequesterWithoutAgentAccessIsIgnored(): void {
+		$this->session->setAgencyConfirmationRoomToken(self::ROOM_TOKEN);
+		$this->session->setAgencyConfirmationCommentId(self::COMMENT_ID);
+		$this->denyAgentAccess();
+
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('getSessionById')->willReturn($this->session);
+		$sessionMapper->expects($this->never())->method('update');
+		$service = $this->rebuildService($sessionMapper);
+
+		$this->chatService->expects($this->never())->method('scheduleMessageGeneration');
+
+		$service->handleConfirmationReaction(
+			self::HUMAN_USER_ID,
+			self::SESSION_ID,
+			self::COMMENT_ID,
+			AgentTalkService::REACTION_APPROVE,
+			$this->getRoom(),
 		);
+
+		$this->assertSame(self::COMMENT_ID, $this->session->getAgencyConfirmationCommentId());
 	}
 
 	/**
