@@ -64,5 +64,23 @@ class UserDeletedListener implements IEventListener {
 		} catch (Exception $e) {
 			$this->logger->error('Error while deleting agent data for user ' . $userId, ['exception' => $e]);
 		}
+
+		try {
+			$this->chatService->deleteAllAgentChatDataOfRequester($userId);
+		} catch (InternalException $e) {
+			$this->logger->error('Error while deleting the agent chat data requested by user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->assignmentsService->deleteAllForRequester($userId);
+		} catch (InternalException $e) {
+			$this->logger->error('Error while deleting the assignments requested by user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->agentsService->deleteAgentAclEntries(AgentsService::ACL_TYPE_USER, $userId);
+		} catch (Exception $e) {
+			$this->logger->error('Error while deleting the agent ACL entries of user ' . $userId, ['exception' => $e]);
+		}
 	}
 }

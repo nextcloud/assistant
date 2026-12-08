@@ -168,6 +168,22 @@ class AssignmentsService {
 	}
 
 	/**
+	 * Delete all assignments ordered by the given human requester through an agent.
+	 * The assignments are owned (and run) by the agent user, the requester is
+	 * only recorded in the requester_user_id column.
+	 *
+	 * @param string $requesterUserId
+	 * @throws InternalException
+	 */
+	public function deleteAllForRequester(string $requesterUserId): void {
+		try {
+			$this->assignmentMapper->deleteAllForRequester($requesterUserId);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
 	 * @throws InternalException|UnauthorizedException
 	 */
 	public function runDueAssignmentsForUser(?string $userId): void {

@@ -533,4 +533,25 @@ class ChatServiceTest extends TestCase {
 
 		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, ' afé '));
 	}
+
+	/**
+	 * The agent sessions of a deleted human requester are owned by the agent
+	 * user: they are deleted through the requester_user_id column, while the
+	 * requester's own sessions are left alone by this method.
+	 */
+	public function testDeleteAllAgentChatDataOfRequester(): void {
+		$agentSession = $this->createSession(self::OTHER_USER);
+		$agentSession->setRequesterUserId(self::TEST_USER);
+		$this->sessionMapper->update($agentSession);
+		$requesterSession = $this->createSession(self::TEST_USER);
+		$this->createMessage($agentSession->getId());
+		$this->createMessage($requesterSession->getId());
+
+		$this->service->deleteAllAgentChatDataOfRequester(self::TEST_USER);
+
+		$this->assertCount(0, $this->messageMapper->getMessages($agentSession->getId(), 0, 100));
+		$this->assertCount(0, $this->sessionMapper->getUserSessions(self::OTHER_USER, false));
+		$remainingRequesterIds = array_map(static fn (Session $session) => $session->getId(), $this->sessionMapper->getUserSessions(self::TEST_USER, false));
+		$this->assertSame([$requesterSession->getId()], $remainingRequesterIds);
+	}
 }

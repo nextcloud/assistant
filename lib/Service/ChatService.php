@@ -325,6 +325,30 @@ class ChatService {
 	}
 
 	/**
+	 * Delete the agent sessions of a deleted human requester with their messages.
+	 * These sessions are owned by the agent user, the requester is only recorded
+	 * in the requester_user_id column.
+	 *
+	 * Pending generations are cancelled first: they belong to the agent user and
+	 * would otherwise post their answers into the Talk rooms of the deleted user.
+	 *
+	 * @param string $requesterUserId
+	 * @throws InternalException
+	 */
+	public function deleteAllAgentChatDataOfRequester(string $requesterUserId): void {
+		try {
+			$sessions = $this->sessionMapper->getAgentSessionsByRequester($requesterUserId);
+			foreach ($sessions as $session) {
+				$this->cancelPendingGenerationTasks($session->getUserId(), (int)$session->getId());
+				$this->messageMapper->deleteMessagesBySession($session->getId());
+			}
+			$this->sessionMapper->deleteAllSessionsForRequester($requesterUserId);
+		} catch (Exception|\RuntimeException $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
 	 * @return list<Session>
 	 * @throws InternalException
 	 * @throws UnauthorizedException

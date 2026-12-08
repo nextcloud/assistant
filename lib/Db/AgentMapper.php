@@ -142,6 +142,22 @@ class AgentMapper extends QBMapper {
 	}
 
 	/**
+	 * Remove the access control entries of all agents targeting the same user or group
+	 *
+	 * @param string $type The ACL entry type, 'user' or 'group'
+	 * @param string $target The user id or group id
+	 * @return void
+	 * @throws Exception
+	 */
+	public function deleteAclEntries(string $type, string $target): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete('assistant_agents_acl')
+			->where($qb->expr()->eq('type', $qb->createPositionalParameter($type, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('target', $qb->createPositionalParameter($target, IQueryBuilder::PARAM_STR)));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * Whether the user (by own id or group membership) matches an entry of the agent ACL.
 	 * An empty ACL means every user has access.
 	 *
