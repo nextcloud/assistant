@@ -16,6 +16,8 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\Files\File;
+use OCP\Files\IRootFolder;
 use OCP\IUserManager;
 use OCP\Server;
 use Test\TestCase;
@@ -177,6 +179,26 @@ class ChatServiceTest extends TestCase {
 
 		$this->assertSame(self::OTHER_USER, $this->sessionMapper->getUserSession(self::OTHER_USER, $otherSession->getId())->getUserId());
 		$this->assertCount(1, $this->messageMapper->getMessages($otherSession->getId(), 0, 100));
+	}
+
+	public function testExportSessionWritesToSelectedFolderWithoutOverwriting(): void {
+		$userFolder = Server::get(IRootFolder::class)->getUserFolder(self::TEST_USER);
+		$folder = $userFolder->newFolder('chat_service_export_' . bin2hex(random_bytes(5)));
+
+		try {
+			$firstPath = $this->service->exportSession(self::TEST_USER, $folder->getName(), 'Title: test', '# Exported chat');
+			$this->assertSame('/' . $folder->getName() . '/Title_ test.md', $firstPath);
+
+			$file = $folder->get('Title_ test.md');
+			$this->assertInstanceOf(File::class, $file);
+			$this->assertSame('# Exported chat', $file->getContent());
+
+			$secondPath = $this->service->exportSession(self::TEST_USER, $folder->getName(), 'Title: test', '# Second export');
+			$this->assertSame('/' . $folder->getName() . '/Title_ test (2).md', $secondPath);
+			$this->assertSame('# Exported chat', $file->getContent());
+		} finally {
+			$folder->delete();
+		}
 	}
 
 	/**
