@@ -382,7 +382,7 @@ class AssistantService {
 			$categoryName = $this->l10n->t('Work with images');
 		} elseif (str_contains($typeId, 'audio') || str_contains($typeId, 'speech')) {
 			$categoryId = 'audio';
-			$categoryName = $this->l10n->t('Work with audio');
+			$categoryName = $this->l10n->t('Work with media');
 		} elseif (str_contains($typeId, 'text')) {
 			$categoryId = 'text';
 			$categoryName = $this->l10n->t('Work with text');
@@ -543,13 +543,36 @@ class AssistantService {
 			$taskTypeArray['category'] = $this->getCategory($typeId);
 			$taskTypeArray['preferredProviderName'] = $preferredProviderName;
 
+			$taskTypeArray['name'] = $this->getTaskTypeName($typeId) ?? $taskTypeArray['name'];
 			if ($typeId === TextToText::ID) {
-				$taskTypeArray['name'] = $this->l10n->t('Generate text');
 				$taskTypeArray['description'] = $this->l10n->t('Send a request to the Assistant, for example: write a first draft of a presentation, give me suggestions for a presentation, write a draft reply to my colleague.');
+			} elseif ($typeId === AudioToText::ID) {
+				$taskTypeArray['description'] = $this->l10n->t('Transcribe the things said in an audio or video file');
+				if (isset($taskTypeArray['inputShape']['input'])) {
+					$taskTypeArray['inputShape']['input'] = new ShapeDescriptor(
+						$this->l10n->t('Media input'),
+						$this->l10n->t('The audio or video file to transcribe'),
+						$taskTypeArray['inputShape']['input']->getShapeType(),
+					);
+				}
 			}
 			$types[] = $taskTypeArray;
 		}
 		return $types;
+	}
+
+	/**
+	 * Get the name the Assistant shows for a task type
+	 *
+	 * @param string $typeId
+	 * @return string|null null if the task type is unknown
+	 */
+	public function getTaskTypeName(string $typeId): ?string {
+		return match ($typeId) {
+			TextToText::ID => $this->l10n->t('Generate text'),
+			AudioToText::ID => $this->l10n->t('Transcribe media'),
+			default => $this->taskProcessingManager->getAvailableTaskTypes()[$typeId]['name'] ?? null,
+		};
 	}
 
 	/**
@@ -717,6 +740,7 @@ class AssistantService {
 				'path' => $file->getPath(),
 				'owner' => $owner->getUID(),
 				'size' => $file->getSize(),
+				'mimetype' => $file->getMimeType(),
 			];
 		}
 		return null;

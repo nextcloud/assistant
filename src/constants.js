@@ -71,16 +71,7 @@ export const SHAPE_TYPE_NAMES = {
 }
 
 export const VALID_AUDIO_MIME_TYPES = [
-	'audio/mpeg',
-	'audio/mp4',
-	'audio/ogg',
-	'audio/wav',
-	'audio/x-wav',
-	'audio/webm',
-	'audio/opus',
-	'audio/flac',
-	'audio/vorbis',
-	'audio/m4b',
+	'audio/*',
 ]
 
 export const VALID_IMAGE_MIME_TYPES = [
@@ -90,6 +81,23 @@ export const VALID_IMAGE_MIME_TYPES = [
 export const VALID_VIDEO_MIME_TYPES = [
 	'video/*',
 ]
+
+export const PLAYLIST_MIME_TYPES = [
+	'audio/mpegurl',
+	'audio/x-mpegurl',
+	'audio/x-scpls',
+]
+
+export const VALID_AUDIO_AND_VIDEO_MIME_TYPES = [
+	...VALID_AUDIO_MIME_TYPES,
+	...VALID_VIDEO_MIME_TYPES,
+]
+
+// Accepted input file types of task types for which the default of the input shape type does not fit
+export const TASK_TYPE_INPUT_MIME_TYPES = {
+	'core:audio2text': VALID_AUDIO_AND_VIDEO_MIME_TYPES,
+	'core:audio2text:subtitles': VALID_AUDIO_AND_VIDEO_MIME_TYPES,
+}
 
 export const VALID_TEXT_MIME_TYPES = [
 	'text/rtf',

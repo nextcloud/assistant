@@ -19,7 +19,7 @@
 		<template v-if="onlyHasAudioInput" #name>
 			<div class="item-audio-io">
 				<MicrophoneMessageIcon class="item-mic-icon" />
-				<span>{{ t('assistant', 'Audio input') }}</span>
+				<span>{{ acceptsVideoInput ? t('assistant', 'Media input') : t('assistant', 'Audio input') }}</span>
 			</div>
 		</template>
 		<template #subname>
@@ -86,7 +86,7 @@ import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 
 import { useFormatRelativeTime } from '@nextcloud/vue'
 
-import { TASK_STATUS_STRING, SHAPE_TYPE_NAMES } from '../constants.js'
+import { TASK_STATUS_STRING, TASK_TYPE_INPUT_MIME_TYPES, SHAPE_TYPE_NAMES } from '../constants.js'
 import ImageDisplay from './fields/ImageDisplay.vue'
 
 const statusIcons = {
@@ -167,6 +167,10 @@ export default {
 		onlyHasAudioInput() {
 			return Object.values(this.taskType.inputShape)
 				.every(field => field.type === SHAPE_TYPE_NAMES.Audio)
+		},
+		acceptsVideoInput() {
+			return (TASK_TYPE_INPUT_MIME_TYPES[this.taskType.id] ?? [])
+				.some(mime => mime.startsWith('video/'))
 		},
 		onlyHasAudioOutput() {
 			return Object.values(this.taskType.outputShape)

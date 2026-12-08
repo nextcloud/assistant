@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Reference;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Service\AssistantService;
 use OCP\Collaboration\Reference\IReference;
 use OCP\Collaboration\Reference\IReferenceManager;
 use OCP\Collaboration\Reference\IReferenceProvider;
@@ -25,6 +26,7 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 		private LinkReferenceProvider $linkReferenceProvider,
 		private IURLGenerator $urlGenerator,
 		private TaskProcessingManager $taskProcessingManager,
+		private AssistantService $assistantService,
 		private ?string $userId,
 	) {
 	}
@@ -50,7 +52,7 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 				}
 
 				$linkInfo['taskTypeId'] = $task->getTaskTypeId();
-				$linkInfo['taskTypeName'] = $this->taskProcessingManager->getAvailableTaskTypes()[$task->getTaskTypeId()]['name'] ?? null;
+				$linkInfo['taskTypeName'] = $this->assistantService->getTaskTypeName($task->getTaskTypeId());
 				$reference = new Reference($referenceText);
 				$reference->setRichObject(
 					self::RICH_OBJECT_TYPE,
