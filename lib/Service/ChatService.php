@@ -36,6 +36,8 @@ class ChatService {
 	public const EMPTY_CONVERSATION_TOKEN = '{}';
 	/** Maximum length of a session title, without the ellipsis, the title column is limited to 256 characters */
 	public const MAX_TITLE_LENGTH = 140;
+	/** Minimum length of a message search query, shorter queries match most messages */
+	public const MIN_SEARCH_QUERY_LENGTH = 3;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -257,6 +259,33 @@ class ChatService {
 		}
 		try {
 			return $this->sessionMapper->getUserSessions($userId, $isAssignment);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
+	 * Count the user's messages matching the query in each session
+	 *
+	 * @return array<int, array{count: int, last_match_id: int}> Session ID => number of matching messages and ID of the newest one, only sessions with matches
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws UnauthorizedException
+	 */
+	public function searchMessages(?string $userId, string $query, bool $isAssignment): array {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+		$query = trim($query);
+		if (mb_strlen($query) < self::MIN_SEARCH_QUERY_LENGTH) {
+			throw new BadRequestException($this->l10n->n(
+				'The search query must be at least %n character long',
+				'The search query must be at least %n characters long',
+				self::MIN_SEARCH_QUERY_LENGTH,
+			));
+		}
+		try {
+			return $this->messageMapper->countUserMessageMatches($userId, $query, $isAssignment);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
 		}
