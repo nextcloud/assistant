@@ -39,6 +39,8 @@ class ChatService {
 	public const MAX_TITLE_LENGTH = 140;
 	/** Maximum length of a scheduled task prompt quoted in the instructions of a conversation about one of its runs */
 	private const MAX_RUN_PROMPT_LENGTH = 2000;
+	/** Maximum length of a copied message quoted in the instructions of a conversation the agent cannot continue */
+	private const MAX_COPIED_MESSAGE_LENGTH = 4000;
 	/** Minimum length of a message search query, shorter queries match most messages */
 	public const MIN_SEARCH_QUERY_LENGTH = 3;
 
@@ -443,6 +445,7 @@ class ChatService {
 	 * Create a chat session that starts with a copy of an assistant message of another session,
 	 * e.g. to talk about the output of a scheduled task run.
 	 * The Context Agent continues the conversation of the task that generated the message.
+	 * If there is none to continue, the message is quoted in the instructions so that the agent knows it.
 	 *
 	 * @throws BadRequestException
 	 * @throws InternalException
@@ -462,9 +465,10 @@ class ChatService {
 			throw new InternalException(previous: $e);
 		}
 		$conversationToken = $this->getTaskConversationToken($userId, $sourceMessage->getOcpTaskId());
-		$context = $sourceSession->getAssignmentId() !== null
-			? $this->getRunContext($userId, $sourceSession, $sourceMessage)
-			: '';
+		$context = self::joinInstructions([
+			$sourceSession->getAssignmentId() !== null ? $this->getRunContext($userId, $sourceSession, $sourceMessage) : '',
+			$conversationToken === null ? self::getCopiedMessageContext($sourceMessage) : '',
+		]);
 
 		try {
 			$this->db->beginTransaction();
@@ -505,9 +509,7 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if (mb_strlen($prompt) > self::MAX_RUN_PROMPT_LENGTH) {
-			$prompt = mb_substr($prompt, 0, self::MAX_RUN_PROMPT_LENGTH) . '…';
-		}
+		$prompt = self::truncate($prompt, self::MAX_RUN_PROMPT_LENGTH);
 		$runTimestamp = (int)$runOutput->getTimestamp();
 		$runTime = (new \DateTimeImmutable('@' . $runTimestamp))
 			->setTimezone($this->dateTimeZone->getTimeZone($runTimestamp, $userId))
@@ -520,6 +522,20 @@ class ChatService {
 				. ' The user wants to talk about this output, for example ask questions about it or have it changed.',
 			$prompt !== '' ? "The prompt of the scheduled task was:\n\n" . $prompt : '',
 		]);
+	}
+
+	/**
+	 * Quote the message a conversation starts with, for an agent that does not get it from a previous conversation
+	 */
+	private static function getCopiedMessageContext(Message $message): string {
+		$content = self::truncate(trim($message->getContent()), self::MAX_COPIED_MESSAGE_LENGTH);
+		return $content !== ''
+			? "The conversation starts with this message of yours:\n\n" . $content
+			: '';
+	}
+
+	private static function truncate(string $text, int $maxLength): string {
+		return mb_strlen($text) > $maxLength ? mb_substr($text, 0, $maxLength) . '…' : $text;
 	}
 
 	/**

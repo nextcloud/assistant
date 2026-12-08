@@ -115,11 +115,11 @@ class ChatServiceTest extends TestCase {
 		return $taskEntity->getId();
 	}
 
-	private function createAssistantMessage(int $sessionId, ?int $taskId): Message {
+	private function createAssistantMessage(int $sessionId, ?int $taskId, string $content = 'if (a > b) return "<tag>&";'): Message {
 		$message = new Message();
 		$message->setSessionId($sessionId);
 		$message->setRole(Message::ROLE_ASSISTANT);
-		$message->setContent('if (a > b) return "<tag>&";');
+		$message->setContent($content);
 		$message->setAttachments(json_encode([['type' => 'File', 'file_id' => 123, 'ocp_task_id' => $taskId]]));
 		$message->setSources('["news"]');
 		$message->setReasoning('thoughts');
@@ -152,6 +152,7 @@ class ChatServiceTest extends TestCase {
 		$messages = $this->getAllMessages($session->getId());
 		$this->assertCount(2, $messages);
 		$this->assertSame(Message::ROLE_SYSTEM, $messages[0]->getRole());
+		$this->assertStringNotContainsString($sourceMessage->getContent(), $messages[0]->getContent(), 'the agent gets the message from its conversation');
 		$message = $messages[1];
 		$this->assertSame(Message::ROLE_ASSISTANT, $message->getRole());
 		$this->assertSame($sourceMessage->getContent(), $message->getContent());
@@ -191,16 +192,11 @@ class ChatServiceTest extends TestCase {
 		$sourceSession = $this->createSession(self::TEST_USER, 'Chat');
 		$this->createMessage($sourceSession->getId(), 'hi');
 		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null);
-		$plainSession = $this->service->createChatSession(self::TEST_USER);
-		$this->createdSessionIds[self::TEST_USER][] = $plainSession->getId();
 
 		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
 		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
 
-		$this->assertSame(
-			$this->getAllMessages($plainSession->getId())[0]->getContent(),
-			$this->getAllMessages($session->getId())[0]->getContent(),
-		);
+		$this->assertStringNotContainsString('scheduled task', $this->getAllMessages($session->getId())[0]->getContent());
 	}
 
 	public function testCreateSessionFromMessageWithoutAgentConversation(): void {
@@ -216,8 +212,38 @@ class ChatServiceTest extends TestCase {
 			$this->createdSessionIds[self::TEST_USER][] = $session->getId();
 			$session = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
 			$this->assertNull($session->getAgencyConversationToken());
-			$this->assertSame($sourceMessage->getContent(), $this->getAllMessages($session->getId())[1]->getContent());
+			$messages = $this->getAllMessages($session->getId());
+			$this->assertStringContainsString("this message of yours:\n\n" . $sourceMessage->getContent(), $messages[0]->getContent());
+			$this->assertSame($sourceMessage->getContent(), $messages[1]->getContent());
 		}
+	}
+
+	public function testCreateSessionFromMessageWithoutAgentConversationShortensTheQuotedMessage(): void {
+		$sourceSession = $this->createSession(self::TEST_USER);
+		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null, str_repeat('a', 4500));
+
+		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$messages = $this->getAllMessages($session->getId());
+		$this->assertStringContainsString(str_repeat('a', 4000) . '…', $messages[0]->getContent());
+		$this->assertStringNotContainsString(str_repeat('a', 4001), $messages[0]->getContent());
+		$this->assertSame($sourceMessage->getContent(), $messages[1]->getContent());
+	}
+
+	public function testCreateSessionFromMessageWithoutTextDoesNotQuoteIt(): void {
+		$sourceSession = $this->createSession(self::TEST_USER);
+		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null, '');
+		$plainSession = $this->service->createChatSession(self::TEST_USER);
+		$this->createdSessionIds[self::TEST_USER][] = $plainSession->getId();
+
+		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$this->assertSame(
+			$this->getAllMessages($plainSession->getId())[0]->getContent(),
+			$this->getAllMessages($session->getId())[0]->getContent(),
+		);
 	}
 
 	public function testCreateSessionFromMessageRefusesOtherMessages(): void {
