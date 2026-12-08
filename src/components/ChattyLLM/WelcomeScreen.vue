@@ -110,7 +110,7 @@ function getAgencySuggestions() {
 		{
 			category: t('assistant', 'Scheduled tasks'),
 			icon: ScheduleSvg,
-			message: t('assistant', 'Create a scheduled task to send me the weather every morning '),
+			message: t('assistant', 'Create a scheduled task to send me the weather every morning'),
 		},
 		{
 			category: t('assistant', 'Audio'),
