@@ -125,7 +125,7 @@ import axios from '@nextcloud/axios'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { getClient, getDefaultPropfind, getRootPath, resultToNode } from '@nextcloud/files/dav'
 import { getViewer, registerDefaultHandlers } from '@nextcloud/viewer'
-import { uploadInputFile } from '../../utils.js'
+import { areInputFileTypesAccepted, uploadInputFile } from '../../utils.js'
 
 import {
 	SHAPE_TYPE_NAMES,
@@ -386,8 +386,13 @@ export default {
 			if (fileItems.length > 0) {
 				e.preventDefault()
 				e.stopPropagation()
-				this.uploadDroppedFiles(fileItems.map(item => item.getAsFile()))
 				this.isDraggedOver = false
+				const files = fileItems.map(item => item.getAsFile())
+				if (!areInputFileTypesAccepted(files.map(f => f.type), this.acceptedMimeTypes)) {
+					showError(t('assistant', 'This file type is not supported here'))
+					return
+				}
+				this.uploadDroppedFiles(files)
 			}
 		},
 		uploadDroppedFiles(files) {

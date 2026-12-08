@@ -106,6 +106,30 @@ class AssignmentsService {
 	}
 
 	/**
+	 * Deletes the assignment with its chat session and the session's messages, which hold the results of its runs
+	 *
+	 * @throws InternalException
+	 */
+	public function deleteAssignment(Assignment $assignment): void {
+		$userId = $assignment->getUserId();
+		try {
+			$sessionIds = $this->sessionMapper->getUserSessionIdsForAssignment($userId, $assignment->getId());
+			if ($sessionIds === []) {
+				$this->assignmentMapper->delete($assignment);
+				return;
+			}
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		try {
+			// deleting the sessions also deletes their assignment, in the same transaction
+			$this->chatService->deleteSessions($userId, $sessionIds);
+		} catch (UnauthorizedException $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
 	 * @throws InternalException
 	 */
 	public function deleteAllForUser(string $userId): void {

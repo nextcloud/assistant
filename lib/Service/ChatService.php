@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
@@ -38,6 +39,8 @@ class ChatService {
 	public const MAX_TITLE_LENGTH = 140;
 	/** Maximum length of a scheduled task prompt quoted in the instructions of a conversation about one of its runs */
 	private const MAX_RUN_PROMPT_LENGTH = 2000;
+	/** Minimum length of a message search query, shorter queries match most messages */
+	public const MIN_SEARCH_QUERY_LENGTH = 3;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -46,6 +49,7 @@ class ChatService {
 		private readonly IL10N $l10n,
 		private readonly SessionMapper $sessionMapper,
 		private readonly MessageMapper $messageMapper,
+		private readonly AssignmentMapper $assignmentMapper,
 		private readonly IDBConnection $db,
 		private readonly SessionSummaryService $sessionSummaryService,
 		private readonly IManager $taskProcessingManager,
@@ -211,6 +215,7 @@ class ChatService {
 			}
 
 			$this->db->beginTransaction();
+			$this->deleteAssignmentsOfSessions($userId, $ownedSessions);
 			$this->sessionMapper->deleteSessionsByUser($userId, $ownedSessionIds);
 			$this->messageMapper->deleteMessagesBySessions($ownedSessionIds);
 			$this->db->commit();
@@ -220,6 +225,17 @@ class ChatService {
 			}
 			throw new InternalException(previous: $e);
 		}
+	}
+
+	/**
+	 * A scheduled task without its session has nowhere to post its runs
+	 *
+	 * @param list<Session> $sessions
+	 * @throws Exception
+	 */
+	private function deleteAssignmentsOfSessions(string $userId, array $sessions): void {
+		$assignmentIds = array_values(array_filter(array_map(static fn (Session $session) => $session->getAssignmentId(), $sessions)));
+		$this->assignmentMapper->deleteByIds($userId, $assignmentIds);
 	}
 
 	/**
@@ -248,6 +264,33 @@ class ChatService {
 		}
 		try {
 			return $this->sessionMapper->getUserSessions($userId, $isAssignment);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
+	 * Count the user's messages matching the query in each session
+	 *
+	 * @return array<int, array{count: int, last_match_id: int}> Session ID => number of matching messages and ID of the newest one, only sessions with matches
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws UnauthorizedException
+	 */
+	public function searchMessages(?string $userId, string $query, bool $isAssignment): array {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+		$query = trim($query);
+		if (mb_strlen($query) < self::MIN_SEARCH_QUERY_LENGTH) {
+			throw new BadRequestException($this->l10n->n(
+				'The search query must be at least %n character long',
+				'The search query must be at least %n characters long',
+				self::MIN_SEARCH_QUERY_LENGTH,
+			));
+		}
+		try {
+			return $this->messageMapper->countUserMessageMatches($userId, $query, $isAssignment);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
 		}

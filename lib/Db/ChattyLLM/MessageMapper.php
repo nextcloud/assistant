@@ -110,6 +110,50 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Count the messages of each of a user's sessions whose content contains the query (case-insensitive).
+	 * Only the messages displayed in the UI are searched: no system messages, and only the assistant messages of assignments.
+	 *
+	 * @param string $userId
+	 * @param string $query
+	 * @param bool $isAssignment Whether to search in the sessions for assignments (true) or not (false)
+	 * @return array<int, array{count: int, last_match_id: int}> Session ID => number of matching messages and ID of the newest one, only sessions with matches
+	 * @throws \OCP\DB\Exception
+	 */
+	public function countUserMessageMatches(string $userId, string $query, bool $isAssignment): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('m.session_id')
+			->selectAlias($qb->func()->count('m.id'), 'match_count')
+			->selectAlias($qb->func()->max('m.id'), 'last_match_id')
+			->from($this->getTableName(), 'm')
+			->innerJoin('m', 'assistant_chat_sns', 's', $qb->expr()->eq('m.session_id', 's.id'))
+			->where($qb->expr()->eq('s.user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->iLike('m.content', $qb->createPositionalParameter('%' . $this->db->escapeLikeParameter($query) . '%', IQueryBuilder::PARAM_STR)))
+			->groupBy('m.session_id');
+
+		if ($isAssignment) {
+			$qb->andWhere($qb->expr()->isNotNull('s.assignment_id'))
+				->andWhere($qb->expr()->eq('m.role', $qb->createPositionalParameter(Message::ROLE_ASSISTANT, IQueryBuilder::PARAM_STR)));
+		} else {
+			$qb->andWhere($qb->expr()->isNull('s.assignment_id'))
+				->andWhere($qb->expr()->neq('m.role', $qb->createPositionalParameter(Message::ROLE_SYSTEM, IQueryBuilder::PARAM_STR)));
+		}
+
+		$counts = [];
+		$result = $qb->executeQuery();
+		try {
+			while ($row = $result->fetch()) {
+				$counts[(int)$row['session_id']] = [
+					'count' => (int)$row['match_count'],
+					'last_match_id' => (int)$row['last_match_id'],
+				];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		return $counts;
+	}
+
+	/**
 	 * Whether the session has human messages that were created before the given message
 	 *
 	 * @param int $sessionId
