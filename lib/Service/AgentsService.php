@@ -269,6 +269,21 @@ class AgentsService {
 	}
 
 	/**
+	 * Remove the ACL entries of all agents targeting the same user or group.
+	 * Used when that user or group is deleted, so that entries cannot pile up
+	 * for non-existing targets and a new account with the same id does not
+	 * inherit the access.
+	 *
+	 * @param string $type The ACL entry type, ACL_TYPE_USER or ACL_TYPE_GROUP
+	 * @param string $target The user id or group id
+	 * @return void
+	 * @throws Exception
+	 */
+	public function deleteAgentAclEntries(string $type, string $target): void {
+		$this->agentMapper->deleteAclEntries($type, $target);
+	}
+
+	/**
 	 * The user ids and group ids that may access the agent.
 	 * Both lists are empty when the access is not restricted.
 	 *

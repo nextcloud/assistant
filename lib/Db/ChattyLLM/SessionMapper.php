@@ -383,6 +383,19 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * @param string $requesterUserId
+	 * @return list<Session>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getAgentSessionsByRequester(string $requesterUserId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)));
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * @param string $userId
 	 * @param list<int> $sessionIds
 	 * @throws \OCP\DB\Exception
@@ -407,6 +420,18 @@ class SessionMapper extends QBMapper {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+
+		$qb->executeStatement();
+	}
+
+	/**
+	 * @param string $requesterUserId
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteAllSessionsForRequester(string $requesterUserId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)));
 
 		$qb->executeStatement();
 	}

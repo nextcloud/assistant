@@ -76,6 +76,41 @@ class UserDeletedListenerTest extends TestCase {
 		$this->handleEvent('agent1');
 	}
 
+	/**
+	 * When the deleted user was the human requester of an agent, the agent data
+	 * ordered by or dedicated to them is deleted too: the agent sessions and
+	 * messages requested by them, the assignments they ordered through an agent
+	 * and their entries in the agent ACLs.
+	 */
+	public function testAllRequesterDataIsDeleted(): void {
+		$this->chatService->expects($this->once())
+			->method('deleteAllAgentChatDataOfRequester')
+			->with('user1');
+		$this->assignmentsService->expects($this->once())
+			->method('deleteAllForRequester')
+			->with('user1');
+		$this->agentsService->expects($this->once())
+			->method('deleteAgentAclEntries')
+			->with(AgentsService::ACL_TYPE_USER, 'user1');
+
+		$this->handleEvent('user1');
+	}
+
+	public function testRequesterDataErrorDoesNotStopOtherCleanups(): void {
+		$this->chatService->expects($this->once())
+			->method('deleteAllAgentChatDataOfRequester')
+			->willThrowException(new InternalException('DB error'));
+		$this->assignmentsService->expects($this->once())->method('deleteAllForRequester');
+		$this->agentsService->expects($this->once())
+			->method('deleteAgentAclEntries')
+			->with(AgentsService::ACL_TYPE_USER, 'user1');
+		$this->logger->expects($this->atLeastOnce())
+			->method('error')
+			->with($this->stringContains('agent chat data'), $this->anything());
+
+		$this->handleEvent('user1');
+	}
+
 	public function testAssignmentErrorDoesNotStopOtherCleanups(): void {
 		$this->assignmentsService->expects($this->once())
 			->method('deleteAllForUser')
