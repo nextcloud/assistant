@@ -108,7 +108,14 @@ class ChatService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function updateSession(?string $userId, int $sessionId, ?string $title = null, ?bool $isRemembered = null): Session {
+	public function updateSession(
+		?string $userId,
+		int $sessionId,
+		?string $title = null,
+		?bool $isRemembered = null,
+		?bool $isPinned = null,
+		?bool $isArchived = null,
+	): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -119,7 +126,7 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if ($title === null && $isRemembered === null) {
+		if ($title === null && $isRemembered === null && $isPinned === null && $isArchived === null) {
 			return $session;
 		}
 		if ($title !== null) {
@@ -134,6 +141,16 @@ class ChatService {
 			// schedule summarizer jobs for this chat user
 			if ($isRemembered) {
 				$this->sessionSummaryService->scheduleJobsForUser($userId);
+			}
+		}
+		if ($isPinned !== null) {
+			$session->setIsPinned($isPinned);
+		}
+		if ($isArchived !== null) {
+			$session->setIsArchived($isArchived);
+			// an archived session leaves the main list, it is not pinned there anymore
+			if ($isArchived) {
+				$session->setIsPinned(false);
 			}
 		}
 		try {

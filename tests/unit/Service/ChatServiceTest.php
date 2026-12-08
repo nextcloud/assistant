@@ -179,6 +179,34 @@ class ChatServiceTest extends TestCase {
 		$this->assertCount(1, $this->messageMapper->getMessages($otherSession->getId(), 0, 100));
 	}
 
+	public function testPinAndArchiveSession(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->assertFalse($session->getIsPinned());
+		$this->assertFalse($session->getIsArchived());
+
+		$this->service->updateSession(self::TEST_USER, $session->getId(), isPinned: true);
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertTrue($stored->getIsPinned());
+		$this->assertFalse($stored->getIsArchived());
+		$this->assertTrue($stored->jsonSerialize()['is_pinned']);
+
+		// archiving unpins
+		$this->service->updateSession(self::TEST_USER, $session->getId(), isArchived: true);
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertFalse($stored->getIsPinned());
+		$this->assertTrue($stored->getIsArchived());
+
+		// other fields are left alone
+		$this->service->updateSession(self::TEST_USER, $session->getId(), title: 'renamed');
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertTrue($stored->getIsArchived());
+
+		$this->service->updateSession(self::TEST_USER, $session->getId(), isArchived: false);
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertFalse($stored->getIsArchived());
+		$this->assertFalse($stored->getIsPinned());
+	}
+
 	/**
 	 * Every public method that takes a session ID must leave a session of another user alone.
 	 * The list of calls is compared with the class, so a new method has to be added here.
@@ -198,7 +226,7 @@ class ChatServiceTest extends TestCase {
 			'scheduleAssignmentMessageGeneration' => fn () => $this->service->scheduleAssignmentMessageGeneration(self::TEST_USER, $sessionId),
 			'scheduleMessageGeneration' => fn () => $this->service->scheduleMessageGeneration(self::TEST_USER, $sessionId),
 			'scheduleTitleGeneration' => fn () => $this->service->scheduleTitleGeneration(self::TEST_USER, $sessionId),
-			'updateSession' => fn () => $this->service->updateSession(self::TEST_USER, $sessionId, 'renamed', true),
+			'updateSession' => fn () => $this->service->updateSession(self::TEST_USER, $sessionId, 'renamed', true, true, true),
 		];
 
 		$methodsWithSessionId = [];
@@ -224,6 +252,8 @@ class ChatServiceTest extends TestCase {
 			$session = $this->sessionMapper->getUserSession(self::OTHER_USER, $sessionId);
 			$this->assertNull($session->getTitle(), $name . ' changed the title');
 			$this->assertFalse((bool)$session->getIsRemembered(), $name . ' changed the session');
+			$this->assertFalse($session->getIsPinned(), $name . ' pinned the session');
+			$this->assertFalse($session->getIsArchived(), $name . ' archived the session');
 			$messages = $this->messageMapper->getMessages($sessionId, 0, 100);
 			$this->assertCount(1, $messages, $name . ' changed the messages');
 			$this->assertSame($otherMessage->getContent(), $messages[0]->getContent(), $name . ' changed a message');
