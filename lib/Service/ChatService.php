@@ -18,6 +18,8 @@ use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IDBConnection;
@@ -51,6 +53,7 @@ class ChatService {
 		private readonly LoggerInterface $logger,
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
+		private readonly IRootFolder $rootFolder,
 	) {
 	}
 
@@ -376,6 +379,63 @@ class ChatService {
 		}
 
 		return $messages;
+	}
+
+	/**
+	 * Save an exported chat session to a folder in the user's files.
+	 *
+	 * @throws BadRequestException
+	 * @throws ForbiddenException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function exportSession(?string $userId, string $folderPath, string $title, string $content): string {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+
+		$relativeFolderPath = trim($folderPath, '/');
+		if (str_contains($relativeFolderPath, "\0")
+			|| str_contains($relativeFolderPath, '\\')
+			|| in_array('.', explode('/', $relativeFolderPath), true)
+			|| in_array('..', explode('/', $relativeFolderPath), true)
+		) {
+			throw new BadRequestException($this->l10n->t('Invalid folder path'));
+		}
+
+		$baseName = preg_replace('~[\\\\/:*?"<>|]+~', '_', trim($title));
+		$baseName = trim($baseName ?? '', ' .');
+		if ($baseName === '') {
+			$baseName = 'chat';
+		}
+
+		try {
+			$userFolder = $this->rootFolder->getUserFolder($userId);
+			$folder = $relativeFolderPath === '' ? $userFolder : $userFolder->get($relativeFolderPath);
+			if (!$folder instanceof Folder) {
+				throw new BadRequestException($this->l10n->t('The selected path is not a folder'));
+			}
+			if (!$folder->isCreatable()) {
+				throw new ForbiddenException($this->l10n->t('You do not have permission to write to this folder'));
+			}
+
+			$fileName = $baseName . '.md';
+			for ($i = 2; $folder->nodeExists($fileName); $i++) {
+				$fileName = $baseName . ' (' . $i . ').md';
+			}
+			$file = $folder->newFile($fileName, $content);
+
+			return ($relativeFolderPath === '' ? '' : '/' . $relativeFolderPath) . '/' . $file->getName();
+		} catch (BadRequestException|ForbiddenException $e) {
+			throw $e;
+		} catch (\OCP\Files\NotFoundException $e) {
+			throw new NotFoundException($this->l10n->t('The selected folder was not found'), previous: $e);
+		} catch (\OCP\Files\NotPermittedException $e) {
+			throw new ForbiddenException($this->l10n->t('You do not have permission to write to this folder'), previous: $e);
+		} catch (\Throwable $e) {
+			throw new InternalException(previous: $e);
+		}
 	}
 
 	/**
