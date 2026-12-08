@@ -84,6 +84,9 @@ More details on how to set this up in the [admin docs](https://docs.nextcloud.co
 		<nextcloud min-version="35" max-version="36"/>
 	</dependencies>
 	<repair-steps>
+		<install>
+			<step>OCA\Assistant\Migration\CreateAiTag</step>
+		</install>
 		<post-migration>
 			<step>OCA\Assistant\Migration\CreateAiTag</step>
 		</post-migration>
