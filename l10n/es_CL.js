@@ -25,6 +25,7 @@ OC.L10N.register(
     "Choose a file" : "Selecciona un archivo",
     "Choose" : "Seleccionar",
     "No file selected" : "No se ha seleccionado algún archivo",
+    "Write" : "Escribir",
     "Name" : "Nombre",
     "URL" : "URL",
     "Save" : "Save",

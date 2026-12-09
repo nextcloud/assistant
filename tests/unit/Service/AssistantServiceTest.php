@@ -18,16 +18,19 @@ use OCP\DB\Exception as DBException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\Files\IUserFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
+use OCP\IUser;
 use OCP\Share\IManager as IShareManager;
 use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\ShapeDescriptor;
 use OCP\TaskProcessing\Task;
+use OCP\TaskProcessing\TaskTypes\AudioToText;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -71,14 +74,21 @@ class AssistantServiceTest extends TestCase {
 				],
 			]);
 
-		$this->service = new AssistantService(
+		$this->service = $this->createService();
+	}
+
+	private function createService(): AssistantService {
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnArgument(0);
+
+		return new AssistantService(
 			$this->taskProcessingManager,
 			$this->createMock(TaskNotificationMapper::class),
 			$this->createMock(NotificationService::class),
 			$this->createMock(PreviewService::class),
 			$this->createMock(LoggerInterface::class),
 			$this->rootFolder,
-			$this->createMock(IL10N::class),
+			$l10n,
 			$this->createMock(ITempManager::class),
 			$this->createMock(IConfig::class),
 			$this->createMock(IAppConfig::class),
@@ -277,4 +287,80 @@ class AssistantServiceTest extends TestCase {
 			$this->service->getTaskOutputFileDownloadName($file, self::TASK_ID, self::FILE_ID, 'application/octet-stream'),
 		);
 	}
+
+	/**
+	 * Transcription accepts video files too, so it is listed under media
+	 * instead of audio.
+	 */
+	public function testGetAvailableTaskTypesNamesTranscriptionAsMedia(): void {
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([
+				AudioToText::ID => [
+					'name' => 'Transcribe audio',
+					'description' => 'Transcribe the things said in an audio',
+					'inputShape' => [
+						'input' => new ShapeDescriptor('Audio input', 'The audio to transcribe', EShapeType::Audio),
+					],
+					'optionalInputShape' => [],
+					'outputShape' => [],
+					'optionalOutputShape' => [],
+				],
+			]);
+
+		$taskTypes = $this->createService()->getAvailableTaskTypes();
+
+		$this->assertCount(1, $taskTypes);
+		$this->assertSame('Transcribe media', $taskTypes[0]['name']);
+		$this->assertSame('Transcribe the things said in an audio or video file', $taskTypes[0]['description']);
+		$this->assertSame(['id' => 'audio', 'name' => 'Work with media'], $taskTypes[0]['category']);
+		$this->assertEquals(
+			new ShapeDescriptor('Media input', 'The audio or video file to transcribe', EShapeType::Audio),
+			$taskTypes[0]['inputShape']['input'],
+		);
+	}
+
+	/**
+	 * Task type names used outside the task type list, e.g. in link previews,
+	 * match the ones in the list.
+	 */
+	public function testGetTaskTypeNameUsesAssistantName(): void {
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([
+				AudioToText::ID => ['name' => 'Transcribe audio'],
+				'test:tasktype' => ['name' => 'Test task type'],
+			]);
+		$service = $this->createService();
+
+		$this->assertSame('Transcribe media', $service->getTaskTypeName(AudioToText::ID));
+		$this->assertSame('Test task type', $service->getTaskTypeName('test:tasktype'));
+		$this->assertNull($service->getTaskTypeName('unknown:tasktype'));
+	}
+
+	/**
+	 * The file info carries the MIME type, so the input preview can be chosen by it.
+	 */
+	public function testGetUserFileInfo(): void {
+		$owner = $this->createMock(IUser::class);
+		$owner->method('getUID')->willReturn(self::USER_ID);
+		$file = $this->createMock(File::class);
+		$file->method('getName')->willReturn('meeting.mkv');
+		$file->method('getPath')->willReturn('/' . self::USER_ID . '/files/meeting.mkv');
+		$file->method('getOwner')->willReturn($owner);
+		$file->method('getSize')->willReturn(2048);
+		$file->method('getMimeType')->willReturn('video/x-matroska');
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('getFirstNodeById')->with(self::FILE_ID)->willReturn($file);
+		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+
+		$this->assertSame([
+			'name' => 'meeting.mkv',
+			'path' => '/' . self::USER_ID . '/files/meeting.mkv',
+			'owner' => self::USER_ID,
+			'size' => 2048,
+			'mimetype' => 'video/x-matroska',
+		], $this->service->getUserFileInfo(self::USER_ID, self::FILE_ID));
+	}
+
 }

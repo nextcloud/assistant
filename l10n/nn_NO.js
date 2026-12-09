@@ -22,6 +22,8 @@ OC.L10N.register(
     "Choose a file" : "Vel ei fil",
     "Choose" : "Vel",
     "No file selected" : "Inga fil valt",
+    "Weather" : "Vær",
+    "Audio" : "Lyd",
     "Remove {name}" : "Fjern {name}",
     "Name" : "Namn",
     "URL" : "URL",

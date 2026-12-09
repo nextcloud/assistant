@@ -43,8 +43,6 @@ OC.L10N.register(
     "Delete" : "Изтриване",
     "Skills" : "Умения",
     "Edit title" : "Редактиране на заглавието",
-    "Hello there! What can I help you with today?" : "Здравейте! С какво да ви помогна днес?",
-    "Try sending a message to spark a conversation." : "Изпратете съобщение за да започнете разговор.",
     "Retry response generation" : "Опитай отново със съставяне на отговор",
     "Cancel editing" : "Отказ на редактирането",
     "Submit" : "Изпращане",
@@ -55,6 +53,7 @@ OC.L10N.register(
     "Choose" : "Изберете",
     "No file selected" : "Не сте избрали файл",
     "Delete message" : "Изтриване на съобщението",
+    "Brainstorm" : "Мозъчна атака",
     "Remove {name}" : "Премахване на {name}",
     "Name" : "Име",
     "URL" : "URL адрес",
@@ -97,6 +96,8 @@ OC.L10N.register(
     "second to last" : "предпоследен",
     "last" : "последен",
     "Less" : "По-малко",
-    "More" : "Повече "
+    "More" : "Повече ",
+    "Hello there! What can I help you with today?" : "Здравейте! С какво да ви помогна днес?",
+    "Try sending a message to spark a conversation." : "Изпратете съобщение за да започнете разговор."
 },
 "nplurals=2; plural=(n != 1);");

@@ -14,6 +14,7 @@ OC.L10N.register(
     "Delete" : "Dileu",
     "Dismiss" : "Dismiss",
     "Choose" : "Dewisa",
+    "Brainstorm" : "Taflu syniadau",
     "Name" : "Enw",
     "URL" : "URL",
     "Save" : "Save",

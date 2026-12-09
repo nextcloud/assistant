@@ -41,6 +41,7 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatMessage from ResponseDefinitions
  * @psalm-import-type AssistantChatAgencyMessage from ResponseDefinitions
  * @psalm-import-type AssistantChatSessionCheck from ResponseDefinitions
+ * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
 	private array $agencyActionData;
@@ -365,6 +366,39 @@ class ChattyLLMController extends OCSController {
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to get chat sessions', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to get chat sessions')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
+	 * Search chat messages
+	 *
+	 * Count the messages of each of the current user's chat sessions matching the search query, and get the newest matching message
+	 *
+	 * @param string $query Text to search for in the message contents (case-insensitive)
+	 * @param bool $isAssignment Whether to search only the sessions for assignments (true) or not (false) defaults to false
+	 * @return JSONResponse<Http::STATUS_OK, list<AssistantChatSearchMatch>, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 *
+	 * 200: The sessions with matching messages and their number of matches have been obtained successfully
+	 * 400: The search query is too short
+	 * 401: Not logged in
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function searchMessages(string $query, bool $isAssignment = false): JSONResponse {
+		try {
+			$sessionMatches = $this->chatService->searchMessages($this->userId, $query, $isAssignment);
+			$matches = [];
+			foreach ($sessionMatches as $sessionId => $sessionMatch) {
+				$matches[] = ['session_id' => $sessionId, 'count' => $sessionMatch['count'], 'last_match_id' => $sessionMatch['last_match_id']];
+			}
+			return new JSONResponse($matches);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to search chat messages', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to search chat messages')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}

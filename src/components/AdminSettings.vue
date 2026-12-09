@@ -300,10 +300,16 @@
 						@update:model-value="onCheckboxChanged($event, 'mcp_user_servers_enabled')">
 						{{ t('assistant', 'Allow users to connect their own MCP servers to "Chat with AI" in their personal settings') }}
 					</NcFormBoxSwitch>
+					<NcFormBoxSwitch v-if="state.mcp_user_servers_enabled"
+						:model-value="state.mcp_only_presets"
+						@update:model-value="onCheckboxChanged($event, 'mcp_only_presets')">
+						{{ t('assistant', 'Only allow the servers offered below. Servers users added themselves stop working and can only be removed.') }}
+					</NcFormBoxSwitch>
 				</NcFormBox>
 				<NcNoteCard type="warning">
 					{{ t('assistant', 'The tools of these servers act with the user\'s access to Nextcloud and can see what the user shares with the agent. Every call to them needs the user\'s confirmation, whatever the tools claim about themselves. Only servers on the internet that use https are allowed, and the Context Agent connects to them directly, without the proxy configured for it. This requires Context Agent 2.12.0 or later.') }}
 				</NcNoteCard>
+				<McpPresetsAdmin v-show="state.mcp_user_servers_enabled" :initial-presets="state.mcp_server_presets" />
 			</div>
 		</div>
 	</div>
@@ -314,6 +320,7 @@ import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.v
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 
 import AssistantIcon from './icons/AssistantIcon.vue'
+import McpPresetsAdmin from './McpPresetsAdmin.vue'
 
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -338,6 +345,7 @@ export default {
 	components: {
 		AssistantIcon,
 		FolderPlusOutlineIcon,
+		McpPresetsAdmin,
 		NcAvatar,
 		NcButton,
 		NcNoteCard,

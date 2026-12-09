@@ -11,6 +11,7 @@
 			:value="values[key] ?? null"
 			:options="getInputFieldOptions(field, key)"
 			:is-output="isOutput"
+			:task-type-id="taskTypeId"
 			:defaults="defaults"
 			:can-improve-output="canImproveOutput"
 			@submit="onSubmit"
@@ -33,6 +34,7 @@
 				:value="values[key] ?? null"
 				:options="getOptionalInputFieldOptions(field, key)"
 				:is-output="isOutput"
+				:task-type-id="taskTypeId"
 				:defaults="optionalDefaults"
 				:can-improve-output="canImproveOutput"
 				@update:value="onValueChange(key, $event)"
@@ -91,6 +93,10 @@ export default {
 		canImproveOutput: {
 			type: Boolean,
 			default: false,
+		},
+		taskTypeId: {
+			type: [String, null],
+			default: null,
 		},
 	},
 

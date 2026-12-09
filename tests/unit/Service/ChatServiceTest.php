@@ -13,6 +13,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\UnauthorizedException;
@@ -76,21 +77,22 @@ class ChatServiceTest extends TestCase {
 		parent::tearDown();
 	}
 
-	private function createSession(string $userId): Session {
+	private function createSession(string $userId, ?int $assignmentId = null): Session {
 		$session = new Session();
 		$session->setUserId($userId);
+		$session->setAssignmentId($assignmentId);
 		$session->setTimestamp(time());
 		$session = $this->sessionMapper->insert($session);
 		$this->createdSessionIds[$userId][] = $session->getId();
 		return $session;
 	}
 
-	private function createMessage(int $sessionId): Message {
+	private function createMessage(int $sessionId, string $content = 'test message', string $role = Message::ROLE_HUMAN): Message {
 		$message = new Message();
 		$message->setSessionId($sessionId);
-		$message->setRole(Message::ROLE_HUMAN);
+		$message->setRole($role);
 		$message->setAttachments('[]');
-		$message->setContent('test message');
+		$message->setContent($content);
 		$message->setSources('[]');
 		$message->setTimestamp(time());
 		return $this->messageMapper->insert($message);
@@ -250,5 +252,94 @@ class ChatServiceTest extends TestCase {
 			$this->assertCount(1, $messages, $name . ' changed the messages');
 			$this->assertSame($otherMessage->getContent(), $messages[0]->getContent(), $name . ' changed a message');
 		}
+	}
+
+	/**
+	 * @return array<int, int> Session ID => number of matching messages, sorted by session ID
+	 */
+	private function searchCounts(string $userId, string $query, bool $isAssignment = false): array {
+		$counts = array_map(static fn (array $match): int => $match['count'], $this->service->searchMessages($userId, $query, $isAssignment));
+		ksort($counts);
+		return $counts;
+	}
+
+	public function testSearchMessagesReturnsTheNewestMatch(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'first banana');
+		$newestMatch = $this->createMessage($session->getId(), 'second banana');
+		$this->createMessage($session->getId(), 'no match after it');
+
+		$this->assertSame(
+			[$session->getId() => ['count' => 2, 'last_match_id' => $newestMatch->getId()]],
+			$this->service->searchMessages(self::TEST_USER, 'banana', false),
+		);
+	}
+
+	public function testSearchMessages(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'Where did I put my Banana?');
+		$this->createMessage($session->getId(), 'apples only');
+		$otherSession = $this->createSession(self::TEST_USER);
+		$this->createMessage($otherSession->getId(), 'You put the banana in the fridge', Message::ROLE_ASSISTANT);
+		$this->createMessage($otherSession->getId(), 'BANANA split?');
+		$otherUserSession = $this->createSession(self::OTHER_USER);
+		$this->createMessage($otherUserSession->getId(), 'banana');
+
+		// case-insensitive, both roles, only the user's own sessions
+		$this->assertSame([$session->getId() => 1, $otherSession->getId() => 2], $this->searchCounts(self::TEST_USER, 'banana'));
+	}
+
+	public function testSearchMessagesCountsAreNotCapped(): void {
+		$session = $this->createSession(self::TEST_USER);
+		for ($i = 0; $i < 250; $i++) {
+			$this->createMessage($session->getId(), 'banana ' . $i);
+		}
+		$olderSession = $this->createSession(self::TEST_USER);
+		$this->createMessage($olderSession->getId(), 'one more banana');
+
+		$this->assertSame([$session->getId() => 250, $olderSession->getId() => 1], $this->searchCounts(self::TEST_USER, 'banana'));
+	}
+
+	public function testSearchMessagesEscapesWildcards(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'progress is 100% done');
+		$this->createMessage($session->getId(), 'progress is 1000 done');
+
+		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, '100%'));
+		$this->assertSame([], $this->searchCounts(self::TEST_USER, '1_0%'));
+	}
+
+	public function testSearchMessagesIgnoresSystemMessages(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'Always answer about bananas', Message::ROLE_SYSTEM);
+
+		$this->assertSame([], $this->searchCounts(self::TEST_USER, 'banana'));
+	}
+
+	public function testSearchMessagesInAssignmentsOnlyMatchesAssistantMessages(): void {
+		$session = $this->createSession(self::TEST_USER, 1);
+		$this->createMessage($session->getId(), 'Summarize the banana news');
+		$this->createMessage($session->getId(), 'Banana prices went up', Message::ROLE_ASSISTANT);
+
+		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, 'banana', true));
+		$this->assertSame([], $this->searchCounts(self::TEST_USER, 'banana'));
+	}
+
+	public function testSearchMessagesWithEmptyQuery(): void {
+		$this->expectException(BadRequestException::class);
+		$this->service->searchMessages(self::TEST_USER, '  ', false);
+	}
+
+	public function testSearchMessagesWithTooShortQuery(): void {
+		$this->expectException(BadRequestException::class);
+		// two characters, three bytes
+		$this->service->searchMessages(self::TEST_USER, ' fé ', false);
+	}
+
+	public function testSearchMessagesWithMinimumLengthQuery(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId(), 'Où est le café ?');
+
+		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, ' afé '));
 	}
 }

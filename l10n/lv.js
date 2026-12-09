@@ -31,7 +31,6 @@ OC.L10N.register(
     "Error checking if the session is thinking" : "Kļūda pārbaudot, vai sesija domā",
     "Delete" : "Izdzēst",
     "Remember this" : "Atcerēties šo",
-    "Hello there! What can I help you with today?" : "Sveiciens! Ar ko šodien varu palīdzēt?",
     "Remove this media" : "Noņemt šo informācijas nesēju",
     "Submit" : "Iesniegt",
     "Waiting…" : "Gaida...",
@@ -40,6 +39,13 @@ OC.L10N.register(
     "Choose a file" : "Izvēlēties datni",
     "Choose" : "Izvēlēties",
     "No file selected" : "Nav atlasīta neviena datne",
+    "Discover" : "Atklāt",
+    "Weather" : "Laikapstākļi",
+    "Travel" : "Ceļojums",
+    "Audio" : "Audio",
+    "Write" : "Rakstīt",
+    "Good morning, {name}" : "Labrīt, {name}!",
+    "Good evening, {name}" : "Labvakar, {name}!",
     "Clear Selection" : "Notīrīt atlasi",
     "Remove {name}" : "Noņemt {name}",
     "Name" : "Nosaukums",
@@ -76,6 +82,7 @@ OC.L10N.register(
     "last" : "pēdējais",
     "Failed to launch the AI file action" : "Neizdevās palaist AI datnes darbību",
     "Less" : "Mazāk",
-    "More" : "Vairāk"
+    "More" : "Vairāk",
+    "Hello there! What can I help you with today?" : "Sveiciens! Ar ko šodien varu palīdzēt?"
 },
 "nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n != 0 ? 1 : 2);");
