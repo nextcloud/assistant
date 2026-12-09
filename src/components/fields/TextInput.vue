@@ -183,7 +183,8 @@ export default {
 			if (this.editorTextValue !== null && (this.value ?? '').trim() === this.editorTextValue.trim()) {
 				return this.editorRawValue
 			}
-			return this.value ?? ''
+			// NcRichContenteditable un-escapes &amp; when rendering, so a literal "&lt;" would show as "<"
+			return (this.value ?? '').replace(/&/g, '&amp;')
 		},
 		formattedValue() {
 			if (this.value) {
@@ -275,6 +276,8 @@ export default {
 			if (!this.isOutput) {
 				return
 			}
+			this.editorRawValue = null
+			this.editorTextValue = null
 			this.isEditing = true
 			this.$nextTick(() => {
 				const ref = this.$refs.input
