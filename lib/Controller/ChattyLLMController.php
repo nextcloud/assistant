@@ -476,7 +476,20 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
-	 * Save an exported chat session to a folder in the current user's files.
+	 * Export a chat session
+	 *
+	 * Save an exported chat session as a Markdown file in a folder of the current user's files
+	 *
+	 * @param string $folderPath The folder to save the file in, relative to the user's files
+	 * @param string $title The session title, used as the file name
+	 * @param string $content The Markdown content of the file
+	 * @return JSONResponse<Http::STATUS_OK, array{path: string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The session has been exported
+	 * 400: The folder path is invalid or not a folder
+	 * 401: Not logged in
+	 * 403: No permission to write to the folder
+	 * 404: The folder was not found
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
