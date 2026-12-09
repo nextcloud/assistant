@@ -777,8 +777,12 @@ export default {
 				console.debug('check session response:', checkSessionResponseData)
 				this.active.is_remembered = checkSessionResponseData?.is_remembered
 				// update the pending actions when switching conversations
-				this.active.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
-				this.active.agencyAnswered = false
+				// while a message is generated, the stored ones are those already answered:
+				// they are replaced once the generation ends
+				if (checkSessionResponseData.messageTaskId === null) {
+					this.active.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
+					this.active.agencyAnswered = false
+				}
 				if (checkSessionResponseData.messageTaskId !== null) {
 					try {
 						this.loading.llmGeneration = true
