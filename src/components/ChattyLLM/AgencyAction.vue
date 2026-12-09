@@ -10,6 +10,12 @@
 				{{ action.name }}
 			</strong>
 		</div>
+		<!-- wrap rather than being cut: they name what the user confirms -->
+		<span v-for="(value, name) in labels"
+			:key="'label-' + name"
+			class="label">
+			<strong>{{ getParamName(name) }}:</strong> {{ getLabelValue(value) }}
+		</span>
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
 			:key="argName"
@@ -18,7 +24,7 @@
 			<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
 		</span>
 		<span v-if="hiddenArgsCount > 0" class="hidden-params">
-			{{ n('assistant', '+%n more parameter', '+%n more parameters', hiddenArgsCount) }}
+			{{ hiddenArgsText }}
 		</span>
 		<NcButton v-if="needsDetails"
 			class="details"
@@ -31,6 +37,11 @@
 		<NcDialog v-model:open="detailsOpen"
 			:name="action.name"
 			size="normal">
+			<p v-for="(value, name) in labels"
+				:key="'label-' + name"
+				class="details-param details-label">
+				<strong>{{ getParamName(name) }}:</strong> {{ getLabelValue(value) }}
+			</p>
 			<p v-for="(argValue, argName) in action.args"
 				:key="argName"
 				class="details-param">
@@ -54,6 +65,10 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 
 const maxDisplayedArgs = 3
+
+function isIdArgument(argName) {
+	return argName === 'id' || argName.endsWith('_id') || argName.endsWith('_ids')
+}
 
 export default {
 	name: 'AgencyAction',
@@ -81,14 +96,36 @@ export default {
 	},
 
 	computed: {
+		// labels name the items the action touches, looked up by the backend by the ids among the
+		// arguments, as a map from a fixed set of names (card, board, ...) to what the items are called,
+		// or to a list of them when there are several; older backends send none
+		labels() {
+			const labels = this.action.labels
+			if (labels === null || typeof labels !== 'object' || Array.isArray(labels)) {
+				return null
+			}
+			const entries = Object.entries(labels).filter(([, value]) => Array.isArray(value)
+				? value.length > 0 && value.every(item => typeof item === 'string')
+				: typeof value === 'string' && value !== '')
+			return entries.length > 0 ? Object.fromEntries(entries) : null
+		},
+		previewArguments() {
+			// the labels stand in for the ids, but not for what the action sets: a new title, a due date
+			const entries = Object.entries(this.action.args)
+				.filter(([argName]) => !this.labels || !isIdArgument(argName))
+			return Object.fromEntries(entries.slice(0, maxDisplayedArgs))
+		},
 		hiddenArgsCount() {
-			return Math.max(0, Object.keys(this.action.args).length - maxDisplayedArgs)
+			return Object.keys(this.action.args).length - Object.keys(this.previewArguments).length
+		},
+		hiddenArgsText() {
+			// with nothing listed there is nothing for them to be "more" than
+			return Object.keys(this.previewArguments).length === 0
+				? this.n('assistant', '%n parameter', '%n parameters', this.hiddenArgsCount)
+				: this.n('assistant', '+%n more parameter', '+%n more parameters', this.hiddenArgsCount)
 		},
 		needsDetails() {
 			return this.hiddenArgsCount > 0 || this.hasTruncatedParams
-		},
-		previewArguments() {
-			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
 		},
 	},
 
@@ -106,6 +143,10 @@ export default {
 	methods: {
 		getParamName(argName) {
 			return argName.replace(/_/g, ' ').replace(/(^|\s)\S/g, (char) => char.toUpperCase())
+		},
+		getLabelValue(value) {
+			// quoted, so a comma inside a name is not read as two of them
+			return Array.isArray(value) ? value.map(item => `"${item}"`).join(', ') : value
 		},
 		getParamValue(argValue) {
 			return Array.isArray(argValue) ? argValue.map(this.formatValue).join(', ') : this.formatValue(argValue)
@@ -154,6 +195,11 @@ export default {
 		overflow: hidden;
 	}
 
+	.label {
+		font-weight: bold;
+		overflow-wrap: anywhere;
+	}
+
 	.hidden-params {
 		color: var(--color-text-maxcontrast);
 	}
@@ -167,5 +213,9 @@ export default {
 	margin-bottom: 8px;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+.details-label {
+	font-weight: bold;
 }
 </style>
