@@ -178,7 +178,7 @@
 			<McpServersSettings v-if="mcpServers" :initial-state="mcpServers" />
 			<div v-if="contextAgentMcpUrl" class="context-agent-mcp">
 				<h3>{{ t('assistant', 'Nextcloud MCP server') }}</h3>
-				<p>{{ t('assistant', 'Other AI applications can use the tools of the assistant through this MCP server. Authenticate with an app password in the Authorization header, for example "Authorization: Bearer <app password>".') }}</p>
+				<p>{{ t('assistant', 'Other AI applications can use the tools of the assistant through this MCP server. Authenticate with an app password in the Authorization header, for example "Authorization: Bearer APP_PASSWORD".') }}</p>
 				<NcTextField id="context_agent_mcp_url"
 					:model-value="contextAgentMcpUrl"
 					class="context-agent-mcp__field"
@@ -294,7 +294,7 @@ export default {
 				await navigator.clipboard.writeText(this.contextAgentMcpUrl)
 			} catch (error) {
 				// the clipboard API needs a secure context
-				showError(t('assistant', 'Could not copy to the clipboard'))
+				showError(t('assistant', 'Could not copy to clipboard'))
 				return
 			}
 			this.mcpUrlCopied = true
