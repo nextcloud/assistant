@@ -25,6 +25,7 @@ OC.L10N.register(
     "Dismiss" : "Preterpasi",
     "Choose" : "Elekti",
     "No file selected" : "Neniu dosiero elektita",
+    "Write" : "Skribi",
     "Name" : "Nomo",
     "URL" : "Retadreso",
     "Save" : "Save",

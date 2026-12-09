@@ -53,7 +53,6 @@ OC.L10N.register(
     "Delete" : "Poista",
     "Skills" : "Taidot",
     "Edit title" : "Muokkaa otsikkoa",
-    "Hello there! What can I help you with today?" : "Hei! Miten voin auttaa sinua tänään?",
     "Cancel editing" : "Peruuta muokkaus",
     "Submit" : "Lähetä",
     "Waiting…" : "Odotetaan…",
@@ -63,6 +62,12 @@ OC.L10N.register(
     "Choose" : "Valitse",
     "No file selected" : "Tiedostoa ei ole valittu",
     "Delete message" : "Poista viesti",
+    "Weather" : "Sää",
+    "Travel" : "Matka",
+    "Audio" : "Ääni",
+    "Write" : "Kirjoita",
+    "Brainstorm" : "Brainstorm",
+    "Good morning, {name}" : "Hyvää huomenta, {name}",
     "Describe the image you want to generate" : "Kuvaile luotava kuva",
     "Generate image" : "Luo kuva",
     "Remove {name}" : "Poista {name}",
@@ -112,6 +117,7 @@ OC.L10N.register(
     "second to last" : "toiseksi viimeinen",
     "last" : "viimeinen",
     "Less" : "Vähemmän",
-    "More" : "Lisää"
+    "More" : "Lisää",
+    "Hello there! What can I help you with today?" : "Hei! Miten voin auttaa sinua tänään?"
 },
 "nplurals=2; plural=(n != 1);");

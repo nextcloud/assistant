@@ -41,8 +41,6 @@
     "Delete" : "Изтриване",
     "Skills" : "Умения",
     "Edit title" : "Редактиране на заглавието",
-    "Hello there! What can I help you with today?" : "Здравейте! С какво да ви помогна днес?",
-    "Try sending a message to spark a conversation." : "Изпратете съобщение за да започнете разговор.",
     "Retry response generation" : "Опитай отново със съставяне на отговор",
     "Cancel editing" : "Отказ на редактирането",
     "Submit" : "Изпращане",
@@ -53,6 +51,7 @@
     "Choose" : "Изберете",
     "No file selected" : "Не сте избрали файл",
     "Delete message" : "Изтриване на съобщението",
+    "Brainstorm" : "Мозъчна атака",
     "Remove {name}" : "Премахване на {name}",
     "Name" : "Име",
     "URL" : "URL адрес",
@@ -95,6 +94,8 @@
     "second to last" : "предпоследен",
     "last" : "последен",
     "Less" : "По-малко",
-    "More" : "Повече "
+    "More" : "Повече ",
+    "Hello there! What can I help you with today?" : "Здравейте! С какво да ви помогна днес?",
+    "Try sending a message to spark a conversation." : "Изпратете съобщение за да започнете разговор."
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
