@@ -192,6 +192,7 @@ class ChatServiceTest extends TestCase {
 		$messageId = $otherMessage->getId();
 
 		$calls = [
+			'cancelAssignmentRun' => fn () => $this->service->cancelAssignmentRun(self::TEST_USER, $sessionId),
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
 			'deleteSessionMessage' => fn () => $this->service->deleteSessionMessage(self::TEST_USER, $sessionId, $messageId),
