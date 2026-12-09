@@ -14,9 +14,11 @@ use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
 use OCP\AppFramework\Http\TemplateResponse;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IURLGenerator;
 use OCP\Settings\ISettings;
 use OCP\TaskProcessing\Exception\Exception;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
@@ -31,6 +33,9 @@ use Psr\Log\LoggerInterface;
  */
 class Personal implements ISettings {
 
+	// the first Context Agent version that exposes an MCP server
+	private const CONTEXT_AGENT_MCP_MIN_VERSION = '2.1.0';
+
 	public function __construct(
 		private IConfig $config,
 		private IAppConfig $appConfig,
@@ -43,6 +48,8 @@ class Personal implements ISettings {
 		private ChatService $chatService,
 		private McpServersService $mcpServersService,
 		private LoggerInterface $logger,
+		private IAppManager $appManager,
+		private IURLGenerator $urlGenerator,
 	) {
 	}
 
@@ -135,6 +142,7 @@ class Personal implements ISettings {
 
 		$this->initialStateService->provideInitialState('agentContent', $this->chatService->isContextAgentAvailable() ? $this->getAgentContent() : false);
 		$this->initialStateService->provideInitialState('mcpServers', $this->getMcpServers());
+		$this->initialStateService->provideInitialState('contextAgentMcpUrl', $this->getContextAgentMcpUrl());
 		return new TemplateResponse(Application::APP_ID, 'personalSettings');
 	}
 
@@ -183,6 +191,32 @@ class Personal implements ISettings {
 			'servers' => $servers,
 			'maxServers' => McpServersService::MAX_SERVERS,
 		];
+	}
+
+	/**
+	 * The URL of the MCP server exposed by the Context Agent, or null if it is not available
+	 */
+	private function getContextAgentMcpUrl(): ?string {
+		if (!$this->chatService->isContextAgentAvailable()
+			|| !$this->appManager->isEnabledForUser('app_api')
+			|| !class_exists('OCA\\AppAPI\\PublicFunctions')) {
+			return null;
+		}
+		try {
+			$exApp = \OCP\Server::get(\OCA\AppAPI\PublicFunctions::class)->getExApp('context_agent');
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not get the Context Agent ExApp info', ['exception' => $e]);
+			return null;
+		}
+		if ($exApp === null
+			|| !$exApp['enabled']
+			|| version_compare((string)$exApp['version'], self::CONTEXT_AGENT_MCP_MIN_VERSION, '<')) {
+			return null;
+		}
+		return $this->urlGenerator->linkToRouteAbsolute('app_api.ExAppProxy.ExAppGet', [
+			'appId' => 'context_agent',
+			'other' => 'mcp',
+		]) . '/';
 	}
 
 	public function getSection(): string {
