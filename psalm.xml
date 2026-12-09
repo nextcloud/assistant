@@ -38,7 +38,6 @@
 				<referencedClass name="Symfony\Component\Console\Output\OutputInterface" />
 				<referencedClass name="OC\User\NoUserException" />
 				<referencedClass name="OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles" />
-				<referencedClass name="OCA\AppAPI\PublicFunctions" />
 			</errorLevel>
 		</UndefinedClass>
 		<UndefinedDocblockClass>
@@ -53,5 +52,6 @@
 		<file name="tests/stubs/oc_core_command_base.php" />
 		<file name="tests/stubs/oc_hooks_oca_files.php" />
 		<file name="tests/stubs/oc_transcription.php" />
+		<file name="tests/stubs/oca_appapi_publicfunctions.php" />
 	</stubs>
 </psalm>
