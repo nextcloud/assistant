@@ -115,6 +115,7 @@ import CloseIcon from 'vue-material-design-icons/Close.vue'
 import AccountOutlineIcon from 'vue-material-design-icons/AccountOutline.vue'
 import AccountMultipleOutlineIcon from 'vue-material-design-icons/AccountMultipleOutline.vue'
 import AccountGroupOutlineIcon from 'vue-material-design-icons/AccountGroupOutline.vue'
+import AccountQuestionOutlineIcon from 'vue-material-design-icons/AccountQuestionOutline.vue'
 import EarthIcon from 'vue-material-design-icons/Earth.vue'
 import TallyMark5Icon from 'vue-material-design-icons/TallyMark5.vue'
 import DeleteAlertOutlineIcon from 'vue-material-design-icons/DeleteAlertOutline.vue'
@@ -160,6 +161,18 @@ const radii = {
 
 const radiusOrder = Object.keys(radii)
 
+// shown when the lookup of who an action reaches failed, e.g. because the server was busy
+const uncheckedRadius = {
+	icon: AccountQuestionOutlineIcon,
+	// TRANSLATORS Label for AI agent actions whose "impulse radius", or action scope, could not be determined
+	label: t('assistant', 'Unknown'),
+	// TRANSLATORS Description for AI agent actions whose "impulse radius", or action scope, could not be determined
+	description: t('assistant', 'It could not be checked who these actions affect, so the Assistant asks you to be safe.'),
+}
+
+// whether the backend could not check this property of the action and reports the worst case instead
+const isUnchecked = (action, property) => Array.isArray(action?.unchecked) && action.unchecked.includes(property)
+
 export default {
 	name: 'AgencyConfirmation',
 
@@ -173,6 +186,7 @@ export default {
 		AccountOutlineIcon,
 		AccountMultipleOutlineIcon,
 		AccountGroupOutlineIcon,
+		AccountQuestionOutlineIcon,
 		EarthIcon,
 		InformationOutlineIcon,
 		TallyMark5Icon,
@@ -185,6 +199,10 @@ export default {
 			type: Array,
 			required: true,
 		},
+		isAssignment: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: [
@@ -192,46 +210,53 @@ export default {
 		'reject',
 	],
 
-	data: () => {
-		return {
-			hint: t('assistant', 'If you are not satisfied with the actions the Assistant wants to run, you can adjust your request by sending a new message instead of clicking the "Cancel" button.'),
-		}
-	},
-
 	computed: {
+		hint() {
+			// a scheduled task has no input field to adjust the request with
+			return this.isAssignment
+				? t('assistant', 'Clicking "Cancel" ends this run. The next run starts as scheduled.')
+				: t('assistant', 'If you are not satisfied with the actions the Assistant wants to run, you can adjust your request by sending a new message instead of clicking the "Cancel" button.')
+		},
+
 		destructive() {
 			// determine if any of the pending actions are destructive
 			// actions that don't report a destructive state (older backends) are assumed to be non-destructive
-			for (const action of this.actions) {
-				if (action?.destructive !== undefined && action?.destructive !== null && action.destructive !== false) {
-					return {
-						destructive: true,
-						// TRANSLATORS Additional description for destructive AI agent actions
-						description: t('assistant', 'Some content may be lost.'),
-					}
+			const destructiveActions = this.actions.filter((action) => {
+				return action?.destructive !== undefined && action?.destructive !== null && action.destructive !== false
+			})
+			if (destructiveActions.length === 0) {
+				return {
+					destructive: false,
+					description: '',
 				}
 			}
 			return {
-				destructive: false,
-				description: '',
+				destructive: true,
+				description: destructiveActions.every((action) => isUnchecked(action, 'destructive'))
+					// TRANSLATORS Additional description for AI agent actions that may be destructive, it could not be checked
+					? t('assistant', 'It could not be checked whether content will be lost.')
+					// TRANSLATORS Additional description for destructive AI agent actions
+					: t('assistant', 'Some content may be lost.'),
 			}
 		},
 
 		irreversible() {
 			// determine if any of the pending actions are irreversible
 			// actions that don't report their reversibility (older backends) are assumed to be reversible
-			for (const action of this.actions) {
-				if (action?.reversibility === 'irreversible') {
-					return {
-						irreversible: true,
-						// TRANSLATORS Additional description for irreversible AI agent actions
-						description: t('assistant', 'Some actions cannot be reversed.'),
-					}
+			const irreversibleActions = this.actions.filter((action) => action?.reversibility === 'irreversible')
+			if (irreversibleActions.length === 0) {
+				return {
+					irreversible: false,
+					description: '',
 				}
 			}
 			return {
-				irreversible: false,
-				description: '',
+				irreversible: true,
+				description: irreversibleActions.every((action) => isUnchecked(action, 'reversibility'))
+					// TRANSLATORS Additional description for AI agent actions that may be irreversible, it could not be checked
+					? t('assistant', 'It could not be checked whether these actions can be reversed.')
+					// TRANSLATORS Additional description for irreversible AI agent actions
+					: t('assistant', 'Some actions cannot be reversed.'),
 			}
 		},
 
@@ -267,14 +292,23 @@ export default {
 			// show the largest radius among all actions
 			// actions that don't report a radius (older backends) are ignored
 			// actions with an unknown radius value are assumed to be external
+			// actions whose radius could not be checked only count if no other action is known to reach further
 			// returns null if no action reports a radius
+			let anyUnchecked = false
 			const largest = this.actions.reduce((max, action) => {
 				if (action?.impulse_radius === undefined || action?.impulse_radius === null) {
+					return max
+				}
+				if (isUnchecked(action, 'impulse_radius')) {
+					anyUnchecked = true
 					return max
 				}
 				const index = radiusOrder.indexOf(action.impulse_radius)
 				return Math.max(max, index === -1 ? radiusOrder.length - 1 : index)
 			}, -1)
+			if (anyUnchecked && largest < radiusOrder.length - 1) {
+				return uncheckedRadius
+			}
 			return largest === -1 ? null : radii[radiusOrder[largest]]
 		},
 	},

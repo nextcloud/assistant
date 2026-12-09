@@ -574,6 +574,37 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
+	 * Cancel a scheduled task run
+	 *
+	 * End a scheduled task run that waits for its actions to be confirmed, instead of asking the agent to go on without them
+	 *
+	 * @param int $sessionId The session ID of the scheduled task
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatMessage, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: The run has been cancelled, the message telling so is returned
+	 * 401: Not logged in
+	 * 404: Session was not found
+	 * 400: The session is no scheduled task, has no run waiting for a confirmation or is generating a message
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function cancelAssignmentRun(int $sessionId): JSONResponse {
+		try {
+			$message = $this->chatService->cancelAssignmentRun($this->userId, $sessionId);
+			return new JSONResponse($message->jsonSerialize());
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to cancel the scheduled task run', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to cancel the scheduled task run')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
 	 * Regenerate response for a message
 	 *
 	 * Delete the message with the given message ID and all following ones,

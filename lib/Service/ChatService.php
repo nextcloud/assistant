@@ -15,6 +15,7 @@ use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
@@ -33,6 +34,7 @@ use OCP\TaskProcessing\TaskTypes\TextToTextChat;
 use Psr\Log\LoggerInterface;
 
 class ChatService {
+	use TTransactional;
 	public const EMPTY_CONVERSATION_TOKEN = '{}';
 	/** Maximum length of a session title, without the ellipsis, the title column is limited to 256 characters */
 	public const MAX_TITLE_LENGTH = 140;
@@ -496,6 +498,16 @@ class ChatService {
 			}
 			$lastConversationToken = $session->getAgencyConversationToken() ?? self::EMPTY_CONVERSATION_TOKEN;
 
+			// e.g. a confirmation sent from another tab after the run was cancelled
+			if ($agencyConfirm !== 0 && $session->getAgencyPendingActions() === null) {
+				throw new BadRequestException('no_pending_actions');
+			}
+
+			if ($session->getAssignmentId() !== null) {
+				// a scheduled task run that waited for a confirmation goes on the way it started
+				return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), $agencyConfirm, $lastConversationToken, $sessionId);
+			}
+
 			$lastAttachments = $lastUserMessage->jsonSerialize()['attachments'];
 			$audioAttachment = $lastAttachments[0] ?? null;
 			$isContextAgentAudioAvailable = $this->isContextAgentAudioAvailable();
@@ -629,17 +641,72 @@ class ChatService {
 		}
 		// We reset the context for each interaction, because this is an assignment,
 		// the assistant does not remember things between assignment runs
-		$lastConversationToken = self::EMPTY_CONVERSATION_TOKEN;
+		return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), 0, self::EMPTY_CONVERSATION_TOKEN, $sessionId);
+	}
 
+	/**
+	 * Schedule a step of an assignment run: its start or its continuation after a confirmation
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	private function scheduleAssignmentAgencyTask(string $userId, string $prompt, int $confirmation, string $conversationToken, int $sessionId): int {
 		// classic agency
 		// The chat user instructions are meant for interactive chats (e.g. asking for clarification),
 		// an assignment runs unattended with its own prompt and gets the scheduled task instructions instead.
 		// They are built at every run so that changes to the settings apply to existing assignments.
-		$prompt = $lastUserMessage->getContent();
 		$user = $this->userManager->get($userId);
 		$assignmentInstructions = $this->getInstructions($userId, $user, 'assignment');
-		$taskId = $this->scheduleAgencyTask($userId, $prompt, 0, $lastConversationToken, $sessionId, userInstructions: $assignmentInstructions);
-		return $taskId;
+		return $this->scheduleAgencyTask($userId, $prompt, $confirmation, $conversationToken, $sessionId, userInstructions: $assignmentInstructions);
+	}
+
+	/**
+	 * Cancel an assignment run that waits for the user to confirm its actions
+	 *
+	 * Asking the agent to go on without the actions would leave an unattended run to try them again,
+	 * and an assignment run is not continued by the next one anyway, so the run just ends.
+	 *
+	 * @return Message The message telling the user that the run was cancelled
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function cancelAssignmentRun(?string $userId, int $sessionId): Message {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($session->getAssignmentId() === null) {
+			throw new BadRequestException('not_an_assignment');
+		}
+		if ($session->getAgencyPendingActions() === null) {
+			throw new BadRequestException('no_pending_actions');
+		}
+		$this->checkIfSessionIsThinking($userId, 'chatty-llm:' . $sessionId);
+
+		$session->setAgencyConversationToken(null);
+		$session->setAgencyPendingActions(null);
+		try {
+			// if the user cannot be told, the run keeps waiting for its confirmation as before
+			return $this->atomic(function () use ($userId, $sessionId, $session): Message {
+				$this->sessionMapper->update($session);
+				return $this->createMessage(
+					$userId,
+					$sessionId,
+					Message::ROLE_ASSISTANT,
+					$this->l10n->t('This run was cancelled. The next run starts as scheduled.'),
+				);
+			}, $this->db);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
 	}
 
 	/**

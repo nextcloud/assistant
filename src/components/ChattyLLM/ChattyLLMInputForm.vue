@@ -276,6 +276,7 @@
 			</div>
 			<AgencyConfirmation v-if="active?.sessionAgencyPendingActions && active?.agencyAnswered === false"
 				:actions="active?.sessionAgencyPendingActions"
+				:is-assignment="isAssignment"
 				class="session-area__agency-confirmation"
 				@confirm="onAgencyAnswer(true)"
 				@reject="onAgencyAnswer(false)" />
@@ -2180,6 +2181,10 @@ export default {
 
 		async onAgencyAnswer(confirm) {
 			this.active.agencyAnswered = true
+			if (!confirm && this.isAssignment) {
+				await this.cancelAssignmentRun(this.active.id)
+				return
+			}
 			// send accept/reject message
 			const role = Roles.HUMAN
 			const content = ''
@@ -2193,6 +2198,24 @@ export default {
 			this.chatContent = ''
 			this.scrollToLastMessage()
 			await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
+		},
+
+		async cancelAssignmentRun(sessionId) {
+			try {
+				const response = await axios.post(getChatURL(`/sessions/${sessionId}/cancel_run`))
+				if (this.active?.id !== sessionId) {
+					return
+				}
+				this.active.sessionAgencyPendingActions = null
+				this.messages.push(response.data)
+				this.scrollToLastMessage()
+			} catch (error) {
+				console.error('cancelAssignmentRun error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error cancelling this run'))
+				if (this.active?.id === sessionId) {
+					this.active.agencyAnswered = false
+				}
+			}
 		},
 
 		async saveLastSelectedTaskType(taskType) {
