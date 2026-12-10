@@ -286,6 +286,16 @@
 				class="session-area__disclaimer">
 				{{ t('assistant', 'Messages should not be longer than {maxLength} characters (currently {length}).', { maxLength: 64_000, length: chatContent.length }) }}
 			</p>
+			<p v-if="!isAssignment && usage && usage.used >= usage.limit"
+				class="session-area__usage">
+				<NcIconSvgWrapper class="session-area__usage-limit-icon" :svg="warningSvg" :size="16" />
+				{{ t('assistant', 'You\'ve reached this period\'s AI limit. It resets on {date}.', { date: formatResetDate(usage) }) }}
+			</p>
+			<p v-else-if="!isAssignment && usage && usage.used >= usage.limit * USAGE_WARNING_SHARE"
+				class="session-area__usage">
+				<NcIconSvgWrapper :svg="warningSvg" :size="16" />
+				{{ formatUsedRequests(usage) }} · {{ t('assistant', 'Resets on {date}', { date: formatResetDate(usage) }) }}
+			</p>
 			<InputArea v-if="!isAssignment"
 				ref="inputComponent"
 				v-model:chat-content="chatContent"
@@ -344,6 +354,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
@@ -373,6 +384,8 @@ import {
 
 import navAutoCollapse from '../../mixins/navAutoCollapse.js'
 import { requestBrowserNotificationPermission } from '../../utils.js'
+import { formatResetDate, formatUsedRequests } from '../../usage.js'
+import WarningSvg from '@material-symbols/svg-700/outlined/warning.svg?raw'
 
 // future: type (text, image, file, etc), attachments, etc support
 
@@ -384,6 +397,8 @@ const SEARCH_DEBOUNCE_DELAY = 300
 const SEARCH_MIN_QUERY_LENGTH = 3
 // see ::highlight() at the bottom of this file
 const SEARCH_HIGHLIGHT_NAME = 'assistant-chat-search'
+// share of the AI request limit from which the chat warns
+const USAGE_WARNING_SHARE = 0.8
 const Roles = {
 	HUMAN: 'human',
 	ASSISTANT: 'assistant',
@@ -417,6 +432,7 @@ export default {
 		NcCounterBubble,
 		NcLoadingIcon,
 		NcDialog,
+		NcIconSvgWrapper,
 
 		ConversationBox,
 		EditableTextField,
@@ -468,6 +484,10 @@ export default {
 			pollPositionTaskId: null,
 			pollPositionSessionId: null,
 			generationTaskId: null,
+			// the user's AI usage if the administrator limits it, see the usage API
+			usage: null,
+			warningSvg: WarningSvg,
+			USAGE_WARNING_SHARE,
 			pendingCancelGeneration: false,
 			pendingCancelSeq: null,
 			generationRequestSeq: 0,
@@ -728,10 +748,33 @@ export default {
 
 	async mounted() {
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
+		if (!this.isAssignment) {
+			this.fetchUsage()
+		}
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
 
 	methods: {
+		formatResetDate,
+		formatUsedRequests,
+
+		async fetchUsage() {
+			try {
+				const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/usage'))
+				this.usage = response.data.ocs.data.usage
+			} catch (error) {
+				console.error('fetchUsage error:', error)
+			}
+		},
+
+		async onQuotaExceeded(error) {
+			await this.fetchUsage()
+			if (this.usage === null || this.usage.used < this.usage.limit) {
+				// the chat cannot show the limit, say it here
+				showError(error.response.data.error)
+			}
+		},
+
 		onSuggestionSelect(message) {
 			this.chatContent = message
 			this.$nextTick(() => {
@@ -1649,6 +1692,7 @@ export default {
 				const generationResponseData = generationResponse.data
 				console.debug('scheduleGenerationTask response:', generationResponseData)
 				taskId = generationResponseData.taskId
+				this.fetchUsage()
 				if (this.pendingTitleSessionIds.delete(sessionId)) {
 					// scheduled after the answer so the title task does not delay it, not awaited
 					this.generateSessionTitle(sessionId)
@@ -1669,6 +1713,10 @@ export default {
 				}
 			} catch (error) {
 				if (error instanceof TaskPollCancelledError) {
+					return
+				}
+				if (error?.response?.data?.code === 'quota_exceeded') {
+					this.onQuotaExceeded(error)
 					return
 				}
 				console.error('scheduleGenerationTask error:', error)
@@ -1715,6 +1763,7 @@ export default {
 				const regenerationResponseData = regenerationResponse.data
 				console.debug('scheduleRegenerationTask response:', regenerationResponse)
 				taskId = regenerationResponseData.taskId
+				this.fetchUsage()
 				if (!this.trackGenerationTask(taskId, sessionId, requestSeq)) {
 					// the session changed while scheduling: another generation
 					// owns the polling state now, never install ours
@@ -1734,6 +1783,11 @@ export default {
 					// cancelled: the scheduling already deleted the old message,
 					// drop it instead of showing a ghost
 					this.messages = this.messages.filter((message) => message.id !== messageId)
+					return
+				}
+				if (error?.response?.data?.code === 'quota_exceeded') {
+					// the backend keeps the old answer when it refuses a new one
+					this.onQuotaExceeded(error)
 					return
 				}
 				console.error('scheduleRegenerationTask error:', error)
@@ -2469,6 +2523,20 @@ export default {
 
 		&__agency-confirmation {
 			margin-left: 1em;
+		}
+
+		&__usage {
+			display: flex;
+			align-items: center;
+			align-self: center;
+			gap: var(--default-grid-baseline);
+			color: var(--color-text-maxcontrast);
+			font-size: var(--font-size-small);
+			margin-bottom: var(--default-grid-baseline);
+		}
+
+		&__usage-limit-icon {
+			color: var(--color-element-warning);
 		}
 
 		&__input-area {
