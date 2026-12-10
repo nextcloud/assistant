@@ -13,6 +13,7 @@ use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\SmartAlertsService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -30,6 +31,7 @@ use Psr\Log\LoggerInterface;
 /**
  * @psalm-import-type AssistantMcpServer from \OCA\Assistant\ResponseDefinitions
  * @psalm-import-type AssistantMcpPreset from \OCA\Assistant\ResponseDefinitions
+ * @psalm-import-type AssistantSmartAlert from \OCA\Assistant\ResponseDefinitions
  */
 class Personal implements ISettings {
 
@@ -47,6 +49,7 @@ class Personal implements ISettings {
 		private AgentMemoriesService $agentMemoriesService,
 		private ChatService $chatService,
 		private McpServersService $mcpServersService,
+		private SmartAlertsService $smartAlertsService,
 		private LoggerInterface $logger,
 		private IAppManager $appManager,
 		private IURLGenerator $urlGenerator,
@@ -143,6 +146,7 @@ class Personal implements ISettings {
 		$this->initialStateService->provideInitialState('agentContent', $this->chatService->isContextAgentAvailable() ? $this->getAgentContent() : false);
 		$this->initialStateService->provideInitialState('mcpServers', $this->getMcpServers());
 		$this->initialStateService->provideInitialState('contextAgentMcpUrl', $this->getContextAgentMcpUrl());
+		$this->initialStateService->provideInitialState('smartAlerts', $this->getSmartAlerts($freePromptTaskTypeAvailable));
 		return new TemplateResponse(Application::APP_ID, 'personalSettings');
 	}
 
@@ -190,6 +194,26 @@ class Personal implements ISettings {
 			'presets' => $this->mcpServersService->listPresets(),
 			'servers' => $servers,
 			'maxServers' => McpServersService::MAX_SERVERS,
+		];
+	}
+
+	/**
+	 * The smart alerts of the current user, or false if there is nothing to show
+	 *
+	 * Alerts stay listed without a text generation provider, so they can be removed.
+	 *
+	 * @return false|array{available: bool, alerts: list<AssistantSmartAlert>, maxAlerts: int, maxChecksPerDay: int}
+	 */
+	private function getSmartAlerts(bool $available): false|array {
+		$alerts = $this->smartAlertsService->listAlerts($this->userId);
+		if (!$available && $alerts === []) {
+			return false;
+		}
+		return [
+			'available' => $available,
+			'alerts' => $alerts,
+			'maxAlerts' => SmartAlertsService::MAX_ALERTS,
+			'maxChecksPerDay' => SmartAlertsService::MAX_CHECKS_PER_DAY,
 		];
 	}
 
