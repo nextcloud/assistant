@@ -289,6 +289,7 @@
 			<InputArea v-if="!isAssignment"
 				ref="inputComponent"
 				v-model:chat-content="chatContent"
+				v-model:research-mode="researchMode"
 				class="session-area__input-area"
 				:loading="loading"
 				:is-notify-enabled="isNotifyEnabled"
@@ -453,6 +454,7 @@ export default {
 			deletionMode: false,
 			selectedSessionIds: [],
 			chatContent: '',
+			researchMode: false,
 			sessions: null,
 			searchQuery: '',
 			// [{ session_id: number, count: number }] for the sessions with messages matching searchedQuery, null before the first results
@@ -992,6 +994,10 @@ export default {
 				console.debug('empty message')
 				return
 			}
+			if (this.researchMode) {
+				await this.startResearch()
+				return
+			}
 			const attachments = attachedFileIds.map(fileId => ({ type: SHAPE_TYPE_NAMES.File, file_id: fileId }))
 
 			const role = Roles.HUMAN
@@ -1016,6 +1022,40 @@ export default {
 			this.chatContent = ''
 			this.scrollToLastMessage()
 			await this.newMessage(role, content, timestamp, this.active.id, attachments)
+		},
+
+		async startResearch() {
+			// opening a new session clears the input
+			const prompt = this.chatContent
+			if (this.active === null) {
+				await this.newSession()
+				if (this.active === null) {
+					return
+				}
+			}
+			const session = this.active
+			const firstMessage = this.messages.length === 0
+			try {
+				this.loading.newHumanMessage = true
+				const response = await axios.post(generateOcsUrl('/apps/assistant/research'), {
+					sessionId: session.id,
+					prompt,
+				})
+				const { messages } = response.data.ocs.data
+				if (firstMessage) {
+					session.title = messages[0].content
+				}
+				this.messages.push(...messages)
+				this.chatContent = ''
+				this.researchMode = false
+				this.scrollToLastMessage()
+			} catch (error) {
+				console.error('startResearch error:', error)
+				this.chatContent = prompt
+				showError(error?.response?.data?.ocs?.data?.error ?? t('assistant', 'Could not start the research'))
+			} finally {
+				this.loading.newHumanMessage = false
+			}
 		},
 
 		async handleSubmitAudio(fileId) {

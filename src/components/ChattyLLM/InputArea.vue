@@ -46,7 +46,7 @@
 			<NcActions v-if="multimodalChatAvailable"
 				class="input-area__attach"
 				:aria-label="attachFileAriaText"
-				:disabled="disabled || isUploading">
+				:disabled="disabled || isUploading || researchMode">
 				<NcActionButton :close-after-click="true"
 					:disabled="isUploading"
 					@click="onUploadFromDevice">
@@ -68,6 +68,18 @@
 					<PlusIcon v-else :size="20" />
 				</template>
 			</NcActions>
+			<!-- a light background instead of the filled primary style of a pressed NcButton -->
+			<NcButton v-if="researchAvailable"
+				:aria-pressed="researchMode ? 'true' : 'false'"
+				:aria-label="researchBtnText"
+				:title="researchBtnText"
+				:disabled="disabled || attachedFileIds.length > 0"
+				:variant="researchMode ? 'secondary' : 'tertiary'"
+				@click="$emit('update:researchMode', !researchMode)">
+				<template #icon>
+					<NcIconSvgWrapper :svg="documentSearchSvg" />
+				</template>
+			</NcButton>
 			<NcRichContenteditable ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
@@ -96,7 +108,7 @@
 				</NcButton>
 				<NcButton v-else-if="!audioChatAvailable || chatContent || disabled"
 					class="input-area__button-box__button"
-					:aria-label="submitBtnAriaText"
+					:aria-label="researchMode ? startResearchText : submitBtnAriaText"
 					:disabled="disabled || isUploading || !chatContent.trim() || chatContentTooLong"
 					variant="primary"
 					@click="onSubmitText">
@@ -123,10 +135,12 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import SendIcon from 'vue-material-design-icons/Send.vue'
 import StopIcon from 'vue-material-design-icons/Stop.vue'
 import UploadOutlineIcon from 'vue-material-design-icons/UploadOutline.vue'
+import DocumentSearchSvg from '@material-symbols/svg-700/outlined/document_search.svg?raw'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 
@@ -165,6 +179,7 @@ export default {
 		NcActionButton,
 		NcActions,
 		NcButton,
+		NcIconSvgWrapper,
 		NcLoadingIcon,
 		NcRichContenteditable,
 	},
@@ -196,10 +211,15 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		researchMode: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: [
 		'update:chatContent',
+		'update:researchMode',
 		'submit',
 		'submit-audio',
 		'background-notify',
@@ -224,6 +244,11 @@ export default {
 			attachFileAriaText: t('assistant', 'Attach a file'),
 			uploadFromDeviceText: t('assistant', 'Upload from device'),
 			chooseFromNextcloudText: t('assistant', 'Select from Nextcloud'),
+			researchBtnText: t('assistant', 'Research in your files'),
+			researchPlaceholderText: t('assistant', 'Describe what to research in your files…'),
+			startResearchText: t('assistant', 'Start research'),
+			researchAvailable: loadState('assistant', 'research_available', false),
+			documentSearchSvg: DocumentSearchSvg,
 			isRecording: false,
 			isUploading: false,
 			attachedFileIds: [],
@@ -257,7 +282,9 @@ export default {
 						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
 							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
 							: '')
-				: this.placeholderText
+				: this.researchMode
+					? this.researchPlaceholderText
+					: this.placeholderText
 		},
 		notifyBtnTitle() {
 			return this.isNotifyEnabled
