@@ -478,24 +478,23 @@ class ChattyLLMController extends OCSController {
 	/**
 	 * Export a chat session
 	 *
-	 * Save an exported chat session as a Markdown file in a folder of the current user's files
+	 * Save a chat session as a Markdown file in a folder of the current user's files
 	 *
+	 * @param int $sessionId The session ID
 	 * @param string $folderPath The folder to save the file in, relative to the user's files
-	 * @param string $title The session title, used as the file name
-	 * @param string $content The Markdown content of the file
 	 * @return JSONResponse<Http::STATUS_OK, array{path: string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
 	 *
 	 * 200: The session has been exported
 	 * 400: The folder path is invalid or not a folder
 	 * 401: Not logged in
 	 * 403: No permission to write to the folder
-	 * 404: The folder was not found
+	 * 404: The session or the folder was not found
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function exportSession(string $folderPath, string $title, string $content): JSONResponse {
+	public function exportSession(int $sessionId, string $folderPath): JSONResponse {
 		try {
-			$exportPath = $this->chatService->exportSession($this->userId, $folderPath, $title, $content);
+			$exportPath = $this->chatService->exportSession($this->userId, $sessionId, $folderPath);
 			return new JSONResponse(['path' => $exportPath]);
 		} catch (InternalException $e) {
 			$this->logger->error('Failed to export chat session', ['exception' => $e]);
