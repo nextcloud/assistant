@@ -11,25 +11,29 @@ namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\Service\AgentUserException;
 use OCA\Assistant\Service\AgentUserService;
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IL10N;
 use OCP\IUser;
 use OCP\IUserManager;
+use OCP\Security\Events\GenerateSecurePasswordEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
 class AgentUserServiceTest extends TestCase {
 
 	private IUserManager&MockObject $userManager;
+	private IEventDispatcher&MockObject $eventDispatcher;
 	private AgentUserService $service;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->userManager = $this->createMock(IUserManager::class);
+		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnCallback(
 			static fn (string $text, array $parameters = []): string => str_replace('%s', (string)($parameters[0] ?? ''), $text)
 		);
-		$this->service = new AgentUserService($this->userManager, $l10n);
+		$this->service = new AgentUserService($this->userManager, $this->eventDispatcher, $l10n);
 	}
 
 	public function testCreatesUserWithRandomPasswordAndDisplayName(): void {
@@ -46,6 +50,30 @@ class AgentUserServiceTest extends TestCase {
 
 		$user = $this->service->createAgentUser('My Agent', 'my_agent');
 		$this->assertSame('my_agent', $user->getUID());
+	}
+
+	/**
+	 * The password policy apps provide a compliant password through the
+	 * GenerateSecurePasswordEvent: the user creation fails otherwise on
+	 * instances whose policy rejects plain lowercase hex passwords.
+	 */
+	public function testUsesThePasswordProvidedByThePasswordPolicy(): void {
+		$this->eventDispatcher->expects($this->once())
+			->method('dispatchTyped')
+			->with($this->callback(static function (GenerateSecurePasswordEvent $event) {
+				$event->setPassword('Policy compliant!');
+				return true;
+			}));
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->expects($this->once())
+			->method('createUser')
+			->with('my_agent', 'Policy compliant!')
+			->willReturnCallback(function (string $userId, string $password) {
+				$user = $this->createConfiguredMock(IUser::class, ['getUID' => $userId]);
+				return $user;
+			});
+
+		$this->service->createAgentUser('My Agent', 'my_agent');
 	}
 
 	public function testRejectsInvalidUserIds(): void {

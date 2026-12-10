@@ -9,9 +9,11 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Service;
 
+use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IL10N;
 use OCP\IUser;
 use OCP\IUserManager;
+use OCP\Security\Events\GenerateSecurePasswordEvent;
 
 /**
  * Provisioning of the Nextcloud user account backing an agent
@@ -22,6 +24,7 @@ class AgentUserService {
 
 	public function __construct(
 		private IUserManager $userManager,
+		private IEventDispatcher $eventDispatcher,
 		private IL10N $l10n,
 	) {
 	}
@@ -43,7 +46,11 @@ class AgentUserService {
 			throw new AgentUserException($this->l10n->t('The user id "%s" already exists. Please choose another one.', [$userId]));
 		}
 
-		$password = bin2hex(random_bytes(self::PASSWORD_LENGTH));
+		// a password policy app provides a compliant password through the event;
+		// the fallback must never be shown or stored anyway, the account cannot be used to log in
+		$event = new GenerateSecurePasswordEvent();
+		$this->eventDispatcher->dispatchTyped($event);
+		$password = $event->getPassword() ?? bin2hex(random_bytes(self::PASSWORD_LENGTH));
 		try {
 			$user = $this->userManager->createUser($userId, $password);
 		} catch (\Exception $e) {
