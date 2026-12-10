@@ -261,9 +261,11 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:generation-error="generationError"
 						@regenerate="runRegenerationTask"
+						@retry-generation="runGenerationTask(active.id)"
 						@delete="deleteMessage" />
-					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
+					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && generationError === null && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
 						<NcButton
 							:aria-label="t('assistant', 'Retry response generation')"
 							:disabled="loading.initialMessages || loading.llmGeneration"
@@ -359,6 +361,7 @@ import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
 import { SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
+import { getFriendlyError } from '../../errors.js'
 import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
@@ -517,6 +520,8 @@ export default {
 			autoplayAudioChat: loadState('assistant', 'autoplay_audio_chat', true),
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
+			// getFriendlyError() result of the last failed answer generation of the active session
+			generationError: null,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
 		}
 	},
@@ -643,6 +648,7 @@ export default {
 			this.loading.taskPosition = null
 			this.syncTitleGenerationLoading()
 			this.streamingMessage = null
+			this.generationError = null
 			this.chatContent = ''
 			this.msgCursor = 0
 			this.messages = []
@@ -814,7 +820,10 @@ export default {
 							return
 						}
 						console.error('checkGenerationTask error:', error)
-						showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error generating a response'))
+						if (this.active?.id === sessionId) {
+							this.generationError = getFriendlyError(error, { taskId: checkTaskId })
+							this.scrollToLastMessage()
+						}
 					}
 					this.streamingMessage = null
 					this.userScrolled = false
@@ -875,6 +884,7 @@ export default {
 				document.querySelector('#message' + lastIdx)?.scrollIntoView()
 				document.querySelector('#message-streaming')?.scrollIntoView()
 				document.querySelector('#message-placeholder')?.scrollIntoView()
+				document.querySelector('#message-error')?.scrollIntoView()
 			})
 			this.focusOnInputField()
 		},
@@ -1634,6 +1644,7 @@ export default {
 			try {
 				this.scrollToLastMessage()
 				this.slowPickup = false
+				this.generationError = null
 				this.loading.llmGeneration = true
 				this.loading.llmRunning = false
 				this.loading.taskPosition = null
@@ -1672,7 +1683,10 @@ export default {
 					return
 				}
 				console.error('scheduleGenerationTask error:', error)
-				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error generating a response'))
+				if (this.active?.id === sessionId) {
+					this.generationError = getFriendlyError(error, { taskId })
+					this.scrollToLastMessage()
+				}
 			} finally {
 				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
 					cancelTaskPositionPolling()
@@ -1707,6 +1721,7 @@ export default {
 			const requestSeq = ++this.generationRequestSeq
 			let taskId = null
 			try {
+				this.generationError = null
 				this.loading.llmGeneration = true
 				this.loading.llmRunning = false
 				this.loading.taskPosition = null
@@ -1737,7 +1752,10 @@ export default {
 					return
 				}
 				console.error('scheduleRegenerationTask error:', error)
-				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error regenerating a response'))
+				if (this.active?.id === sessionId) {
+					this.generationError = getFriendlyError(error, { taskId })
+					this.scrollToLastMessage()
+				}
 				// whatever made the regenerate request fail, the backend
 				// deletes the message before scheduling, drop it instead of
 				// showing a ghost
