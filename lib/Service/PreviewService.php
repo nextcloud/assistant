@@ -13,6 +13,7 @@ use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\IPreview;
 use Psr\Log\LoggerInterface;
 
@@ -83,8 +84,26 @@ class PreviewService {
 	public function getUserFilePreviewFile(int $fileId, string $userId, int $x = 100, int $y = 100): ?array {
 		$file = $this->getUserFile($fileId, $userId);
 		if ($file !== null) {
+			if (!self::canSeeContent($file)) {
+				return [
+					'type' => 'icon',
+					'icon' => $this->mimeTypeDetector->mimeTypeIcon($file->getMimeType()),
+				];
+			}
 			return $this->getFilePreviewFile($file, $x, $y);
 		}
 		return null;
+	}
+
+	/**
+	 * Same check as WebDAV and the core preview controller do: a share without download permission hides the content
+	 */
+	public static function canSeeContent(File $file): bool {
+		$storage = $file->getStorage();
+		if ($storage->instanceOfStorage(ISharedStorage::class)) {
+			/** @var ISharedStorage $storage */
+			return $storage->getShare()->canSeeContent();
+		}
+		return true;
 	}
 }
