@@ -186,6 +186,8 @@ export default {
 			// NcRichContenteditable un-escapes &amp; when rendering, so a literal "&lt;" would show as "<"
 			// FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
 			// Remove together with richEditorHtmlToText once fixed, or every "&" would show as "&amp;"
+			// The editor's maxlength hint counts this escaped string; the limit that applies (limitLabel,
+			// canSubmit of the form) counts the decoded value
 			return (this.value ?? '').replace(/&/g, '&amp;')
 		},
 		formattedValue() {
