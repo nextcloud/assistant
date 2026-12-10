@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div class="input-area">
+	<div class="input-area" @keydown.esc="onEscape">
 		<div v-if="loading.llmGeneration && notifyBannerDue && !notifyBannerDismissed"
 			class="input-area__notify-banner"
 			role="status">
@@ -35,6 +35,9 @@
 		<DocumentPreviews v-if="multimodalChatAvailable && attachedFileIds.length > 0"
 			:file-ids="attachedFileIds"
 			@delete="onDeleteAttachedFile" />
+		<ResearchEstimate v-if="confirmingResearch"
+			@start="onSubmitText"
+			@cancel="cancelResearch" />
 		<div class="input-area__row">
 			<input v-if="multimodalChatAvailable"
 				ref="fileInput"
@@ -146,6 +149,7 @@ import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditab
 
 import AudioRecorderWrapper from '../fields/AudioRecorderWrapper.vue'
 import DocumentPreviews from './DocumentPreviews.vue'
+import ResearchEstimate from './ResearchEstimate.vue'
 
 import isMobile from '../../mixins/isMobile.js'
 import { generateOcsUrl } from '@nextcloud/router'
@@ -182,6 +186,7 @@ export default {
 		NcIconSvgWrapper,
 		NcLoadingIcon,
 		NcRichContenteditable,
+		ResearchEstimate,
 	},
 
 	mixins: [
@@ -249,6 +254,7 @@ export default {
 			startResearchText: t('assistant', 'Start research'),
 			researchAvailable: loadState('assistant', 'research_available', false),
 			documentSearchSvg: DocumentSearchSvg,
+			confirmingResearch: false,
 			isRecording: false,
 			isUploading: false,
 			attachedFileIds: [],
@@ -294,6 +300,11 @@ export default {
 	},
 
 	watch: {
+		researchMode(researchMode) {
+			if (!researchMode) {
+				this.confirmingResearch = false
+			}
+		},
 		'loading.llmGeneration': function(generating) {
 			clearTimeout(this.notifyBannerTimer)
 			this.notifyBannerDue = false
@@ -356,8 +367,25 @@ export default {
 		},
 		onSubmitText(e) {
 			if (!this.chatContentTooLong && !this.isUploading) {
+				// a research takes a while: tell the user first, the next submit starts it
+				if (this.researchMode && !this.confirmingResearch) {
+					this.confirmingResearch = this.chatContent.trim() !== ''
+					return
+				}
+				this.confirmingResearch = false
 				this.$emit('submit', this.attachedFileIds)
 				this.attachedFileIds = []
+			}
+		},
+		cancelResearch() {
+			this.confirmingResearch = false
+			this.focus()
+		},
+		onEscape(event) {
+			if (this.confirmingResearch) {
+				// keep Escape from also cancelling or closing anything around the input
+				event.stopPropagation()
+				this.cancelResearch()
 			}
 		},
 		onUploadFromDevice() {

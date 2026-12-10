@@ -17,11 +17,14 @@ use OCA\Assistant\Db\ResearchJobMapper;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
+use OCA\Assistant\Service\ResearchRunner;
 use OCA\Assistant\Service\ResearchService;
+use OCA\Assistant\Service\TaskRuntimeEstimator;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
+use OCP\IAppConfig;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\TaskProcessing\IManager;
@@ -39,6 +42,8 @@ class ResearchServiceTest extends TestCase {
 	private SessionMapper&MockObject $sessionMapper;
 	private ChatService&MockObject $chatService;
 	private IJobList&MockObject $jobList;
+	private IAppConfig&MockObject $appConfig;
+	private TaskRuntimeEstimator&MockObject $taskRuntimeEstimator;
 	/** @var list<string> the available task types */
 	private array $taskTypes = [TextToTextChat::ID];
 
@@ -67,6 +72,9 @@ class ResearchServiceTest extends TestCase {
 		$timeFactory = $this->createMock(ITimeFactory::class);
 		$timeFactory->method('now')->willReturn(new \DateTimeImmutable('@1000'));
 
+		$this->appConfig = $this->createMock(IAppConfig::class);
+		$this->taskRuntimeEstimator = $this->createMock(TaskRuntimeEstimator::class);
+
 		$this->service = new ResearchService(
 			$this->mapper,
 			$this->sessionMapper,
@@ -76,6 +84,8 @@ class ResearchServiceTest extends TestCase {
 			$l10n,
 			$timeFactory,
 			$this->createMock(IDBConnection::class),
+			$this->appConfig,
+			$this->taskRuntimeEstimator,
 		);
 	}
 
@@ -168,6 +178,22 @@ class ResearchServiceTest extends TestCase {
 
 		$this->assertSame(ResearchJob::STATUS_SUCCEEDED, $job->getStatus());
 		$this->assertNull($message);
+	}
+
+	public function testEstimateCountsBothModelCalls(): void {
+		$this->appConfig->method('getValueInt')
+			->with('assistant', 'research_max_files', ResearchRunner::DEFAULT_MAX_FILES, true)
+			->willReturn(12);
+		$this->taskRuntimeEstimator->method('estimate')->with(TextToTextChat::ID, ResearchRunner::TASK_APP_ID)->willReturn(50);
+
+		$this->assertSame(['max_files' => 12, 'duration' => 100], $this->service->estimate());
+	}
+
+	public function testEstimateWithoutKnownDuration(): void {
+		$this->appConfig->method('getValueInt')->willReturnArgument(2);
+		$this->taskRuntimeEstimator->method('estimate')->willReturn(null);
+
+		$this->assertSame(['max_files' => ResearchRunner::DEFAULT_MAX_FILES, 'duration' => null], $this->service->estimate());
 	}
 
 	public function testStartNeedsAUser(): void {

@@ -38,6 +38,9 @@ class ResearchRunner {
 	public const DEFAULT_MAX_STEPS = 5;
 	public const DEFAULT_MAX_FILES = 8;
 	public const DEFAULT_MAX_DURATION = 30 * 60;
+	// the app ID of the chat tasks of a research, which asks the chat model twice: to plan and to write
+	public const TASK_APP_ID = Application::APP_ID . ':research';
+	public const MODEL_CALLS = 2;
 	// characters read from each file
 	private const MAX_EXCERPT_LENGTH = 6000;
 	private const MIN_KEYWORD_LENGTH = 3;
@@ -270,7 +273,7 @@ class ResearchRunner {
 		$task = new Task(
 			TextToTextChat::ID,
 			['system_prompt' => $instructions, 'input' => $input, 'history' => []],
-			Application::APP_ID . ':research',
+			self::TASK_APP_ID,
 			$job->getUserId(),
 			'research:' . $job->getId(),
 		);
