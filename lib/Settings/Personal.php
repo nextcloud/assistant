@@ -30,6 +30,7 @@ use Psr\Log\LoggerInterface;
 /**
  * @psalm-import-type AssistantMcpServer from \OCA\Assistant\ResponseDefinitions
  * @psalm-import-type AssistantMcpPreset from \OCA\Assistant\ResponseDefinitions
+ * @psalm-import-type AssistantMemoryFolderPage from \OCA\Assistant\ResponseDefinitions
  */
 class Personal implements ISettings {
 
@@ -147,9 +148,10 @@ class Personal implements ISettings {
 	}
 
 	/**
-	 * List the Context Agent skills and memories of the current user. A list is null if it could not be loaded.
+	 * List the Context Agent skills and the first page of the top level of the memories folder of the current user.
+	 * A list is null if it could not be loaded.
 	 *
-	 * @return array{skills: ?array{user: list<array{name: string, description: string, fileId: ?int}>, global: list<array{name: string, description: string}>}, skillsFolderId: ?int, memories: ?list<array{path: string, fileId: int}>, memoriesFolderId: ?int}
+	 * @return array{skills: ?array{user: list<array{name: string, description: string, fileId: ?int}>, global: list<array{name: string, description: string}>}, skillsFolderId: ?int, memories: ?AssistantMemoryFolderPage, memoriesFolderId: ?int}
 	 */
 	private function getAgentContent(): array {
 		$content = ['skills' => null, 'skillsFolderId' => null, 'memories' => null, 'memoriesFolderId' => null];
@@ -160,7 +162,7 @@ class Personal implements ISettings {
 			$this->logger->warning('Failed to list the agent skills', ['exception' => $e]);
 		}
 		try {
-			$content['memories'] = $this->agentMemoriesService->listMemories($this->userId);
+			$content['memories'] = $this->agentMemoriesService->listMemoryFolder($this->userId, '', 0, AgentMemoriesService::PAGE_SIZE);
 			$content['memoriesFolderId'] = $this->agentMemoriesService->getMemoriesFolder($this->userId)->getId();
 		} catch (\Throwable $e) {
 			$this->logger->warning('Failed to list the agent memories', ['exception' => $e]);

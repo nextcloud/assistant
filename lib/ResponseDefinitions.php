@@ -130,6 +130,18 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     headers: array<string, string>,
  * }
+ *
+ * @psalm-type AssistantMemoryEntry = array{
+ *     name: string,
+ *     path: string,
+ *     type: 'file'|'folder',
+ *     fileId: int,
+ * }
+ *
+ * @psalm-type AssistantMemoryFolderPage = array{
+ *     entries: list<AssistantMemoryEntry>,
+ *     total: int,
+ * }
  */
 class ResponseDefinitions {
 }
