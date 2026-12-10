@@ -109,7 +109,11 @@ class AgentMapper extends QBMapper {
 	}
 
 	/**
-	 * Replace the access control entries of an agent
+	 * Replace the access control entries of an agent.
+	 * Saving entries marks the agent as restricted: an access list that became
+	 * empty afterwards (e.g. because its last entry was deleted along with the
+	 * user or group it targeted) then means that nobody has access, instead of
+	 * everybody.
 	 *
 	 * @param int $agentId
 	 * @param list<array{type: string, target: string}> $entries
@@ -134,6 +138,13 @@ class AgentMapper extends QBMapper {
 					]);
 				$qb->executeStatement();
 			}
+
+			$qb = $this->db->getQueryBuilder();
+			$qb->update('assistant_agents')
+				->set('restricted', $qb->createPositionalParameter($entries === [] ? 0 : 1, IQueryBuilder::PARAM_INT))
+				->where($qb->expr()->eq('id', $qb->createPositionalParameter($agentId, IQueryBuilder::PARAM_INT)));
+			$qb->executeStatement();
+
 			$this->db->commit();
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
@@ -159,7 +170,8 @@ class AgentMapper extends QBMapper {
 
 	/**
 	 * Whether the user (by own id or group membership) matches an entry of the agent ACL.
-	 * An empty ACL means every user has access.
+	 * An empty ACL means every user has access, unless the agent is restricted:
+	 * the empty list of a restricted agent means nobody has access.
 	 *
 	 * @param int $agentId
 	 * @param string $userId
@@ -168,28 +180,56 @@ class AgentMapper extends QBMapper {
 	 * @throws Exception
 	 */
 	public function canUserAccess(int $agentId, string $userId, array $groupIds): bool {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('type', 'target')
-			->from('assistant_agents_acl')
-			->where($qb->expr()->eq('agent_id', $qb->createNamedParameter($agentId, IQueryBuilder::PARAM_INT)));
-		$result = $qb->executeQuery();
+		return self::evaluateAcl(
+			$this->getAcl($agentId),
+			$this->isAgentRestricted($agentId),
+			$userId,
+			$groupIds,
+		);
+	}
 
-		$hasEntries = false;
-		while (($row = $result->fetchAssociative()) !== false) {
-			$hasEntries = true;
-			if ((string)$row['type'] === 'user' && (string)$row['target'] === $userId) {
-				break;
-			}
-			if ((string)$row['type'] === 'group' && in_array((string)$row['target'], $groupIds, true)) {
-				break;
-			}
-		}
-		$matched = $row !== false;
+	/**
+	 * Whether the agent access list is a restriction.
+	 * An agent that does not exist anymore is considered restricted, so it denies access.
+	 *
+	 * @param int $agentId
+	 * @return bool
+	 * @throws Exception
+	 */
+	private function isAgentRestricted(int $agentId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('restricted')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($agentId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$restricted = $result->fetchOne();
 		$result->closeCursor();
-		if ($matched) {
-			return true;
+		return $restricted !== false && (int)$restricted === 1;
+	}
+
+	/**
+	 * The ACL decision, as pure logic so it can be tested without a database:
+	 * a non-empty access list grants access to the listed users and groups only,
+	 * an empty one grants access to everybody, unless the agent is restricted.
+	 *
+	 * @param list<array{type: string, target: string}> $entries
+	 * @param bool $restricted
+	 * @param string $userId
+	 * @param list<string> $groupIds
+	 * @return bool
+	 */
+	public static function evaluateAcl(array $entries, bool $restricted, string $userId, array $groupIds): bool {
+		if ($entries === []) {
+			return !$restricted;
 		}
-		// an agent with an empty access list is accessible to every user
-		return !$hasEntries;
+		foreach ($entries as $entry) {
+			if ($entry['type'] === 'user' && $entry['target'] === $userId) {
+				return true;
+			}
+			if ($entry['type'] === 'group' && in_array($entry['target'], $groupIds, true)) {
+				return true;
+			}
+		}
+		return false;
 	}
 }
