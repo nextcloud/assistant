@@ -128,6 +128,10 @@
 							:can-improve-output="canImproveOutput"
 							@improve="onImprove" />
 					</div>
+					<FriendlyError v-if="taskError"
+						class="session-area__error"
+						:error="taskError"
+						@retry="onSyncSubmit" />
 					<div class="footer">
 						<div class="footer--action-buttons">
 							<NcActions v-if="hasOptionalInputOutputShape"
@@ -201,6 +205,7 @@ import AssistantFormInputs from './AssistantFormInputs.vue'
 import AssistantFormOutputs from './AssistantFormOutputs.vue'
 import ChattyLLMInputForm from './ChattyLLM/ChattyLLMInputForm.vue'
 import EditableTextField from './ChattyLLM/EditableTextField.vue'
+import FriendlyError from './FriendlyError.vue'
 import NoProviderEmptyContent from './NoProviderEmptyContent.vue'
 import RunningEmptyContent from './RunningEmptyContent.vue'
 import TaskList from './TaskList.vue'
@@ -217,6 +222,7 @@ import { showError } from '@nextcloud/dialogs'
 import '@nextcloud/dialogs/style.css'
 
 import { saveLastSelectedTaskType } from '../assistant.js'
+import { getFriendlyError } from '../errors.js'
 
 const TEXT2TEXT_TASK_TYPE_ID = 'core:text2text'
 const CHAT_TASK_TYPE_ID = 'chatty-llm'
@@ -254,6 +260,7 @@ export default {
 		AssistantFormOutputs,
 		ChattyLLMInputForm,
 		EditableTextField,
+		FriendlyError,
 	},
 	mixins: [navAutoCollapse],
 	provide() {
@@ -331,6 +338,11 @@ export default {
 			type: [Number, null],
 			default: null,
 		},
+		// getFriendlyError() result when the task could not be scheduled
+		schedulingError: {
+			type: [Object, null],
+			default: null,
+		},
 	},
 	emits: [
 		'sync-submit',
@@ -358,6 +370,8 @@ export default {
 			loadingTaskTypes: false,
 			historyLoading: false,
 			showAdvanced: false,
+			// getFriendlyError() result for the selected failed task
+			failedTaskError: null,
 		}
 	},
 	computed: {
@@ -495,6 +509,12 @@ export default {
 		streaming() {
 			return this.showSyncTaskRunning && this.myOutputs !== null
 		},
+		failedTaskId() {
+			return !this.loading && this.taskStatus === TASK_STATUS_STRING.failed ? this.selectedTaskId : null
+		},
+		taskError() {
+			return this.schedulingError ?? this.failedTaskError
+		},
 	},
 	watch: {
 		outputs(newVal) {
@@ -503,6 +523,10 @@ export default {
 		},
 		inputs(newVal) {
 			this.myInputs = newVal
+		},
+		failedTaskId: {
+			immediate: true,
+			handler: 'loadFailedTaskError',
 		},
 		mySelectedTaskTypeId(newVal) {
 			this.myOutputs = {}
@@ -516,6 +540,23 @@ export default {
 		console.debug('[assistant] form\'s myoutputs', this.myOutputs)
 	},
 	methods: {
+		async loadFailedTaskError(taskId) {
+			this.failedTaskError = null
+			if (taskId === null) {
+				return
+			}
+			let errorResponse = {}
+			try {
+				const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/task/{taskId}/error', { taskId }))
+				errorResponse = response.data.ocs.data
+			} catch (error) {
+				console.error('[assistant] could not get the error of the task', error)
+			}
+			// another task may have been selected in the meantime
+			if (taskId === this.failedTaskId) {
+				this.failedTaskError = getFriendlyError(errorResponse, { taskId })
+			}
+		},
 		onImprove(content) {
 			if (!this.canImproveOutput) {
 				return
@@ -1001,6 +1042,10 @@ export default {
 
 		&__agency-confirmation {
 			margin-left: 1em;
+		}
+
+		&__error {
+			margin-inline: 1em;
 		}
 
 		&__input-area {
