@@ -7307,10 +7307,14 @@
                                 "schema": {
                                     "type": "object",
                                     "required": [
-                                        "error"
+                                        "error",
+                                        "error_code"
                                     ],
                                     "properties": {
                                         "error": {
+                                            "type": "string"
+                                        },
+                                        "error_code": {
                                             "type": "string"
                                         }
                                     }
@@ -7325,10 +7329,14 @@
                                 "schema": {
                                     "type": "object",
                                     "required": [
-                                        "error"
+                                        "error",
+                                        "error_code"
                                     ],
                                     "properties": {
                                         "error": {
+                                            "type": "string"
+                                        },
+                                        "error_code": {
                                             "type": "string"
                                         }
                                     }
@@ -7480,10 +7488,14 @@
                                 "schema": {
                                     "type": "object",
                                     "required": [
-                                        "error"
+                                        "error",
+                                        "error_code"
                                     ],
                                     "properties": {
                                         "error": {
+                                            "type": "string"
+                                        },
+                                        "error_code": {
                                             "type": "string"
                                         }
                                     }
@@ -7498,10 +7510,14 @@
                                 "schema": {
                                     "type": "object",
                                     "required": [
-                                        "error"
+                                        "error",
+                                        "error_code"
                                     ],
                                     "properties": {
                                         "error": {
+                                            "type": "string"
+                                        },
+                                        "error_code": {
                                             "type": "string"
                                         }
                                     }
@@ -7780,6 +7796,13 @@
                                             "format": "int64"
                                         },
                                         "userFacingErrorMessage": {
+                                            "type": "string",
+                                            "nullable": true
+                                        },
+                                        "error_code": {
+                                            "type": "string"
+                                        },
+                                        "error_details": {
                                             "type": "string",
                                             "nullable": true
                                         }

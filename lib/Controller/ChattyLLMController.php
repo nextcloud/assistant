@@ -16,6 +16,7 @@ use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\ErrorCode;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -27,6 +28,7 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\OCSController;
 use OCP\Exceptions\AppConfigTypeConflictException;
 use OCP\IAppConfig;
+use OCP\IGroupManager;
 use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserManager;
@@ -59,6 +61,7 @@ class ChattyLLMController extends OCSController {
 		private ChatService $chatService,
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
+		private IGroupManager $groupManager,
 	) {
 		parent::__construct($appName, $request);
 		$this->agencyActionData = [
@@ -543,7 +546,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param integer $sessionId The session ID
 	 * @param int $agencyConfirm Potential agency sensitive actions confirmation (1: accept, 0: reject)
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string, error_code: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -563,9 +566,9 @@ class ChattyLLMController extends OCSController {
 			$this->logger->warning('Failed to schedule message generation', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to schedule message generation')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (BadRequestException $e) {
-			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+			return new JSONResponse(['error' => $e->getMessage(), 'error_code' => ErrorCode::fromSchedulingError($e->getMessage())], Http::STATUS_BAD_REQUEST);
 		} catch (\OCA\Assistant\Service\NotFoundException $e) {
-			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+			return new JSONResponse(['error' => $e->getMessage(), 'error_code' => ErrorCode::NOT_FOUND], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
@@ -581,7 +584,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string, error_code: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -603,11 +606,11 @@ class ChattyLLMController extends OCSController {
 			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the last message')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (\OCA\Assistant\Service\NotFoundException $e) {
-			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+			return new JSONResponse(['error' => $e->getMessage(), 'error_code' => ErrorCode::NOT_FOUND], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		} catch (BadRequestException $e) {
-			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+			return new JSONResponse(['error' => $e->getMessage(), 'error_code' => ErrorCode::fromSchedulingError($e->getMessage())], Http::STATUS_BAD_REQUEST);
 		}
 	}
 
@@ -618,7 +621,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param int $taskId The message generation task ID
 	 * @param int $sessionId The chat session ID
-	 * @return JSONResponse<Http::STATUS_OK, AssistantChatAgencyMessage, array{}>|JSONResponse<Http::STATUS_EXPECTATION_FAILED, array{task_status: int, slow_pickup: bool, task_output?: array<string, list<numeric|string>|numeric|string>|null}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, task_status?: int, userFacingErrorMessage?: ?string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatAgencyMessage, array{}>|JSONResponse<Http::STATUS_EXPECTATION_FAILED, array{task_status: int, slow_pickup: bool, task_output?: array<string, list<numeric|string>|numeric|string>|null}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, task_status?: int, userFacingErrorMessage?: ?string, error_code?: string, error_details?: ?string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 * @throws \OCP\DB\Exception
 	 *
 	 * 200: The task was successful, a message has been generated
@@ -677,11 +680,19 @@ class ChattyLLMController extends OCSController {
 			}
 			return new JSONResponse($responsePayload, Http::STATUS_EXPECTATION_FAILED);
 		} elseif ($task->getstatus() === Task::STATUS_FAILED || $task->getstatus() === Task::STATUS_CANCELLED) {
-			return new JSONResponse([
+			$responsePayload = [
 				'error' => 'task_failed_or_canceled',
 				'task_status' => $task->getstatus(),
 				'userFacingErrorMessage' => $task->getUserFacingErrorMessage(),
-			], Http::STATUS_BAD_REQUEST);
+				'error_code' => $task->getStatus() === Task::STATUS_CANCELLED
+					? ErrorCode::CANCELLED
+					: ErrorCode::fromProviderMessage($task->getErrorMessage()),
+			];
+			// the raw provider message can contain internal details (URLs, account names): only for admins
+			if ($this->groupManager->isAdmin($this->userId)) {
+				$responsePayload['error_details'] = $task->getErrorMessage();
+			}
+			return new JSONResponse($responsePayload, Http::STATUS_BAD_REQUEST);
 		}
 		return new JSONResponse(['error' => 'unknown_error', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
 	}
