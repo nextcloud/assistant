@@ -293,6 +293,7 @@ class ChatServiceAgencyTest extends TestCase {
 		$agentUserId = 'agent_user_id';
 		$session = new Session();
 		$session->setUserId($agentUserId);
+		$session->setId(self::SESSION_ID);
 		$session->setRequesterUserId(self::USER_ID);
 		$this->setUserSession($session);
 		$this->setAgentOptionalInputs(['user_instructions' => 'shape', 'memories' => 'shape']);
@@ -325,6 +326,7 @@ class ChatServiceAgencyTest extends TestCase {
 		$agentUserId = 'agent_user_id';
 		$session = new Session();
 		$session->setUserId($agentUserId);
+		$session->setId(self::SESSION_ID);
 		$session->setRequesterUserId(self::USER_ID);
 		$this->setUserSession($session);
 		$this->setAgentOptionalInputs(['memories' => 'shape']);
@@ -348,6 +350,7 @@ class ChatServiceAgencyTest extends TestCase {
 	public function testAgentSessionsGetTheIdentityLine(): void {
 		$session = new Session();
 		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
 		$session->setRequesterUserId(self::USER_ID);
 		$this->setUserSession($session);
 		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
@@ -532,6 +535,11 @@ class ChatServiceAgencyTest extends TestCase {
 	 * the same agency turn: the agent gets all of them as its input.
 	 */
 	public function testPendingHumanMessagesAreMergedIntoTheAgencyInput(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
 		$this->setAgentOptionalInputs([]);
 		$first = $this->humanMessage('What is your name?', 100);
 		$second = $this->humanMessage('And how old are you?', 200);
@@ -540,13 +548,18 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->messageMapper->method('getMessages')->willReturn([$first, $second]);
 		$this->rebuildService();
 
-		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
 
 		$this->assertNotNull($this->scheduledTask);
 		$this->assertSame("What is your name?\n\nAnd how old are you?", $this->scheduledTask->getInput()['input'] ?? null);
 	}
 
 	public function testOnlyTrailingHumanMessagesAreMergedIntoTheAgencyInput(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
 		$this->setAgentOptionalInputs([]);
 		$first = $this->humanMessage('What is your name?', 100);
 		$answer = $this->assistantMessage('I am the assistant.', 150);
@@ -554,6 +567,26 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->messageMapper = $this->createMock(MessageMapper::class);
 		$this->messageMapper->method('getLastHumanMessage')->willReturn($second);
 		$this->messageMapper->method('getMessages')->willReturn([$first, $answer, $second]);
+		$this->rebuildService();
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame('And how old are you?', $this->scheduledTask->getInput()['input'] ?? null);
+	}
+
+	/**
+	 * Regular Assistant sessions are not conversational: a human message that
+	 * was left unanswered by a failed generation must not be joined with the
+	 * next one.
+	 */
+	public function testRegularSessionsDoNotMergePendingHumanMessages(): void {
+		$this->setAgentOptionalInputs([]);
+		$first = $this->humanMessage('What is your name?', 100);
+		$second = $this->humanMessage('And how old are you?', 200);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($second);
+		$this->messageMapper->method('getMessages')->willReturn([$first, $second]);
 		$this->rebuildService();
 
 		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);

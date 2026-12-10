@@ -760,14 +760,14 @@ class ChatService {
 				$taskId = $this->scheduleAgencyAudioTask($userId, $fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId(), $memoriesUserId, $identityLine);
 			} elseif ($this->isMultimodalContextAgentAvailable()) {
 				// multimodal agency
-				$prompt = $this->getAgencyTurnInput($sessionId, $lastUserMessage->getContent());
+				$prompt = $this->getAgencyTurnInput($session, $lastUserMessage->getContent());
 				$inputAttachments = array_map(static function (array $attachment) {
 					return $attachment['file_id'];
 				}, $lastAttachments);
 				$taskId = $this->scheduleAgencyMultimodalTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, $inputAttachments, $memoriesUserId, $identityLine);
 			} else {
 				// classic agency
-				$prompt = $this->getAgencyTurnInput($sessionId, $lastUserMessage->getContent());
+				$prompt = $this->getAgencyTurnInput($session, $lastUserMessage->getContent());
 				$taskId = $this->scheduleAgencyTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
 			}
 		} else {
@@ -1214,14 +1214,20 @@ class ChatService {
 	 * (e.g. they were sent while a generation was running, which was then
 	 * superseded), they all belong to the same turn: their contents are joined
 	 * so that the agent receives the whole input, not only the latest message.
+	 * Only agent sessions are conversational: in the regular Assistant chat, a
+	 * human message left unanswered by a failed generation must not be joined
+	 * with the next one.
 	 *
-	 * @param int $sessionId
+	 * @param Session $session
 	 * @param string $lastContent The content of the last human message
 	 * @return string
 	 */
-	private function getAgencyTurnInput(int $sessionId, string $lastContent): string {
+	private function getAgencyTurnInput(Session $session, string $lastContent): string {
+		if ($session->getRequesterUserId() === null) {
+			return $lastContent;
+		}
 		try {
-			$history = $this->getRawLastMessages($sessionId);
+			$history = $this->getRawLastMessages($session->getId());
 		} catch (Exception|AppConfigTypeConflictException $e) {
 			return $lastContent;
 		}
