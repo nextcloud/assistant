@@ -5,7 +5,7 @@
 <template>
 	<div class="talk-agents">
 		<NcNoteCard type="info">
-			{{ t('assistant', 'Agents are dedicated Nextcloud users with their own personality. Users can invite them in Talk conversations and mention them; each mention is handled in a private 1-1 Talk conversation between the agent and the user. When an agent is deleted, the related user can be deleted too.') }}
+			{{ t('assistant', 'Agents are dedicated Nextcloud user accounts with their own personality. Human users can invite them in Talk conversations, mention them and share items with them. Mentioning an agent in a group conversation will cause it to reply in a private 1-1 Talk conversation between the agent and the user. When an agent is deleted, the related user can be deleted too.') }}
 		</NcNoteCard>
 
 		<ul class="talk-agents__list">
@@ -59,15 +59,15 @@
 			<div class="talk-agents__form">
 				<NcTextField v-model="newAgent.name"
 					:label="t('assistant', 'Agent name')"
-					:helper-text="t('assistant', 'The display name of the agent\'s Nextcloud user, as it will appear in Talk')" />
+					:helper-text="t('assistant', 'The display name of the agent\'s Nextcloud account, as it will appear in Talk')" />
 				<NcTextField v-model="newAgent.userId"
-					:label="t('assistant', 'User id')"
+					:label="t('assistant', 'Account id')"
 					:error="!agentUserIdValid"
-					:helper-text="t('assistant', 'The id of the agent\'s Nextcloud user, created in the default database backend. Lowercase letters, digits, dot, dash, underscore and @ only.')" />
+					:helper-text="t('assistant', 'The id of the agent\'s Nextcloud account, created in the default database backend. Lowercase letters, digits, dot, dash, underscore and @ only.')" />
 				<NcTextField v-model="newAgent.status"
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
-					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. Leave it empty to use the default status message. The agent user always shows as online.')" />
+					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. Leave it empty to use the default status message. The agent account always shows as online.')" />
 				<NcRichContenteditable v-model="newAgent.personality"
 					class="text-field"
 					:auto-complete="() => {}"
@@ -80,12 +80,12 @@
 					v-model="newAgent.access"
 					class="talk-agents__select"
 					:multiple="true"
-					:input-label="t('assistant', 'Allowed users and groups (optional)')"
+					:input-label="t('assistant', 'Allowed user accounts and groups (optional)')"
 					:options="accessOptions"
 					:loading="searchingAccess"
 					@search="onSearchAccess" />
 				<p class="talk-agents__access-hint">
-					{{ t('assistant', 'Leave the users and groups empty so that every user can use this agent.') }}
+					{{ t('assistant', 'Leave the user accounts and groups empty so that every user can use this agent.') }}
 				</p>
 			</div>
 			<template #actions>
@@ -120,19 +120,19 @@
 				<NcTextField v-model="editingAgentData.status"
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
-					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. Leave it empty to use the default status message. The agent user always shows as online.')" />
+					:helper-text="t('assistant', 'Shown as the agent\'s status message. Leave it empty to use the default status message. The agent account always shows as online.')" />
 				<NcTextField v-model="editingAgentData.scope"
 					:label="t('assistant', 'Scope (optional)')" />
 				<NcSelectUsers
 					v-model="editingAgentData.access"
 					class="talk-agents__select"
 					:multiple="true"
-					:input-label="t('assistant', 'Allowed users and groups (optional)')"
+					:input-label="t('assistant', 'Allowed user accounts and groups (optional)')"
 					:options="accessOptions"
 					:loading="searchingAccess"
 					@search="onSearchAccess" />
 				<p class="talk-agents__access-hint">
-					{{ t('assistant', 'Leave the users and groups empty so that every user can use this agent.') }}
+					{{ t('assistant', 'Leave the user accounts and groups empty so that every user can use this agent.') }}
 				</p>
 			</div>
 			<template #actions>
@@ -158,7 +158,7 @@
 			</p>
 			<p>
 				<NcCheckboxRadioSwitch v-model="alsoDeleteUser" type="switch">
-					{{ t('assistant', 'Also delete the related Nextcloud user "{userId}"', { userId: deletingAgent.user_id }) }}
+					{{ t('assistant', 'Also delete the related Nextcloud account "{userId}"', { userId: deletingAgent.user_id }) }}
 				</NcCheckboxRadioSwitch>
 			</p>
 			<template #actions>
