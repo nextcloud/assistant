@@ -16,6 +16,7 @@ use OCP\Http\Client\IClient;
 use OCP\Http\Client\IClientService;
 use OCP\Http\Client\IResponse;
 use OCP\IAppConfig;
+use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IURLGenerator;
 use OCP\Security\ISecureRandom;
@@ -60,6 +61,7 @@ class TalkBotServiceTest extends TestCase {
 			$secureRandom,
 			$this->createMock(IL10N::class),
 			$this->createMock(LoggerInterface::class),
+			$this->createMock(IDBConnection::class),
 		);
 
 		$this->assertTrue($service->sendMessage('abc123', 'Hello **team**', 42));

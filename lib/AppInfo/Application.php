@@ -20,6 +20,7 @@ use OCA\Assistant\Listener\NewFileMenuTaskSuccessfulListener;
 use OCA\Assistant\Listener\SpeechToText\SpeechToTextReferenceListener;
 use OCA\Assistant\Listener\TalkBotInvokeListener;
 use OCA\Assistant\Listener\TalkBotTaskListener;
+use OCA\Assistant\Listener\TalkCallSummaryListener;
 use OCA\Assistant\Listener\TaskFailedListener;
 use OCA\Assistant\Listener\TaskOutputFileReferenceListener;
 use OCA\Assistant\Listener\TaskSuccessfulListener;
@@ -111,6 +112,7 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(TaskFailedEvent::class, NewFileMenuTaskFailedListener::class);
 		$context->registerEventListener(TaskSuccessfulEvent::class, TalkBotTaskListener::class);
 		$context->registerEventListener(TaskFailedEvent::class, TalkBotTaskListener::class);
+		$context->registerEventListener(TaskSuccessfulEvent::class, TalkCallSummaryListener::class);
 		$context->registerEventListener(BotInvokeEvent::class, TalkBotInvokeListener::class);
 
 		$context->registerNotifierService(Notifier::class);

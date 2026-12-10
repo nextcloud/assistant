@@ -11,9 +11,11 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Talk\Events\BotInstallEvent;
 use OCA\Talk\Events\BotUninstallEvent;
 use OCP\App\IAppManager;
+use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\Http\Client\IClientService;
 use OCP\IAppConfig;
+use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IURLGenerator;
 use OCP\Security\ISecureRandom;
@@ -33,6 +35,8 @@ class TalkBotService {
 	private const CONFIG_SECRET = 'talk_bot_secret';
 	// Talk's Bot::FEATURE_RESPONSE | Bot::FEATURE_EVENT
 	private const BOT_FEATURES = 2 | 4;
+	// Talk's Bot::STATE_DISABLED
+	private const BOT_STATE_DISABLED = 0;
 
 	public function __construct(
 		private IAppConfig $appConfig,
@@ -43,6 +47,7 @@ class TalkBotService {
 		private ISecureRandom $secureRandom,
 		private IL10N $l10n,
 		private LoggerInterface $logger,
+		private IDBConnection $db,
 	) {
 	}
 
@@ -88,6 +93,37 @@ class TalkBotService {
 			return;
 		}
 		$this->eventDispatcher->dispatchTyped(new BotUninstallEvent($this->getSecret(), self::BOT_URL));
+	}
+
+	/**
+	 * Whether moderators added the bot to the conversation
+	 *
+	 * Talk has no public PHP API for this. Its bot API can tell, but a request for a conversation without the bot counts
+	 * as a failed login for the brute force protection, which would slow down all bot requests of this server.
+	 * So Talk's bot tables are read, like Talk's own BotService::getBotsForToken() does.
+	 */
+	public function isInConversation(string $token): bool {
+		if (!$this->isTalkAvailable()) {
+			return false;
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('c.id')
+			->from('talk_bots_conversation', 'c')
+			->innerJoin('c', 'talk_bots_server', 's', $qb->expr()->eq('s.id', 'c.bot_id'))
+			->where($qb->expr()->eq('s.url_hash', $qb->createNamedParameter(sha1(self::BOT_URL))))
+			->andWhere($qb->expr()->neq('s.state', $qb->createNamedParameter(self::BOT_STATE_DISABLED, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('c.token', $qb->createNamedParameter($token)))
+			->andWhere($qb->expr()->neq('c.state', $qb->createNamedParameter(self::BOT_STATE_DISABLED, IQueryBuilder::PARAM_INT)))
+			->setMaxResults(1);
+		try {
+			$result = $qb->executeQuery();
+			$found = $result->fetchOne() !== false;
+			$result->closeCursor();
+			return $found;
+		} catch (\OCP\DB\Exception $e) {
+			$this->logger->error('Could not check whether the Assistant bot is in a Talk conversation', ['exception' => $e]);
+			return false;
+		}
 	}
 
 	/**
