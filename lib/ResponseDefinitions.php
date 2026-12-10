@@ -130,6 +130,20 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     headers: array<string, string>,
  * }
+ *
+ * @psalm-type AssistantUsage = array{
+ *     limit: int,
+ *     used: int,
+ *     period: 'day'|'week'|'month',
+ *     periodStart: int,
+ *     resetsAt: int,
+ * }
+ *
+ * @psalm-type AssistantQuotaExceeded = array{
+ *     error: string,
+ *     code: 'quota_exceeded',
+ *     resetsAt: int,
+ * }
  */
 class ResponseDefinitions {
 }
