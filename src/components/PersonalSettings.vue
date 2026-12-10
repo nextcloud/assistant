@@ -43,6 +43,14 @@
 						@update:model-value="onCheckboxChanged($event, 'speech_to_text_picker_enabled')">
 						{{ t('assistant', 'AI transcription in smart picker') }}
 					</NcFormBoxSwitch>
+					<NcFormBoxButton v-if="state.tour_available"
+						:label="t('assistant', 'Show the tour again')"
+						:description="t('assistant', 'The short introduction appears the next time you open the Assistant')"
+						@click="saveOptions({ tour_seen: '0' })">
+						<template #icon>
+							<NcIconSvgWrapper :svg="tourSvg" />
+						</template>
+					</NcFormBoxButton>
 				</NcFormBox>
 			</NcFormGroup>
 			<NcNoteCard v-if="noProvidersAvailable" type="warning">
@@ -213,6 +221,8 @@
 </template>
 
 <script>
+import TourSvg from '@material-symbols/svg-700/outlined/tour.svg?raw'
+
 import AssistantIcon from './icons/AssistantIcon.vue'
 import McpServersSettings from './McpServersSettings.vue'
 
@@ -221,6 +231,7 @@ import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
 import NcFormBox from '@nextcloud/vue/components/NcFormBox'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcFormBoxButton from '@nextcloud/vue/components/NcFormBoxButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
@@ -247,6 +258,7 @@ export default {
 		NcFormBox,
 		NcFormBoxSwitch,
 		NcFormBoxButton,
+		NcIconSvgWrapper,
 		NcNoteCard,
 		NcTextArea,
 		NcTextField,
@@ -267,6 +279,7 @@ export default {
 			mcpServers: loadState('assistant', 'mcpServers', false),
 			contextAgentMcpUrl: loadState('assistant', 'contextAgentMcpUrl', null),
 			mcpUrlCopied: false,
+			tourSvg: TourSvg,
 			optionsToSave: {},
 		}
 	},
