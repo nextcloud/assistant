@@ -10,6 +10,7 @@ namespace OCA\Assistant\Settings;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\UsageLimitService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -28,6 +29,7 @@ class Admin implements ISettings {
 		private ITaskProcessingManager $taskProcessingManager,
 		private AgentSkillsService $agentSkillsService,
 		private McpServersService $mcpServersService,
+		private UsageLimitService $usageLimitService,
 	) {
 	}
 
@@ -94,6 +96,9 @@ class Admin implements ISettings {
 			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
 			'mcp_only_presets' => $this->mcpServersService->onlyPresets(),
 			'mcp_server_presets' => $this->mcpServersService->listPresets(),
+			'usage_limit_enabled' => $this->appConfig->getValueString(Application::APP_ID, 'usage_limit_enabled', '0', lazy: true) === '1',
+			'usage_limit' => $this->appConfig->getValueString(Application::APP_ID, 'usage_limit', (string)UsageLimitService::DEFAULT_LIMIT, lazy: true),
+			'usage_limit_period' => $this->usageLimitService->getPeriod(),
 		];
 		$this->initialStateService->provideInitialState('admin-config', $adminConfig);
 

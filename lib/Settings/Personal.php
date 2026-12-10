@@ -13,6 +13,7 @@ use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\UsageLimitService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -50,6 +51,7 @@ class Personal implements ISettings {
 		private LoggerInterface $logger,
 		private IAppManager $appManager,
 		private IURLGenerator $urlGenerator,
+		private UsageLimitService $usageLimitService,
 	) {
 	}
 
@@ -143,6 +145,7 @@ class Personal implements ISettings {
 		$this->initialStateService->provideInitialState('agentContent', $this->chatService->isContextAgentAvailable() ? $this->getAgentContent() : false);
 		$this->initialStateService->provideInitialState('mcpServers', $this->getMcpServers());
 		$this->initialStateService->provideInitialState('contextAgentMcpUrl', $this->getContextAgentMcpUrl());
+		$this->initialStateService->provideInitialState('usage', $this->usageLimitService->getUsage($this->userId));
 		return new TemplateResponse(Application::APP_ID, 'personalSettings');
 	}
 
