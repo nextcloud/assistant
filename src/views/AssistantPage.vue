@@ -23,6 +23,7 @@
 					:started-at="startedAt"
 					:completion-expected-at="completionExpectedAt"
 					:is-notify-enabled="isNotifyEnabled"
+					:scheduling-error="schedulingError"
 					@sync-submit="onSyncSubmit"
 					@try-again="onTryAgain"
 					@load-task="onLoadTask"
@@ -57,6 +58,7 @@ import {
 	TaskPollCancelledError,
 } from '../assistant.js'
 import { TASK_STATUS_STRING } from '../constants.js'
+import { getFriendlyError } from '../errors.js'
 
 export default {
 	name: 'AssistantPage',
@@ -78,6 +80,8 @@ export default {
 			progress: null,
 			loading: false,
 			isNotifyEnabled: false,
+			// getFriendlyError() result when the task could not be scheduled
+			schedulingError: null,
 			isListeningTo: {},
 			isUnmounted: false,
 		}
@@ -173,6 +177,7 @@ export default {
 		},
 		syncSubmit(inputs, taskTypeId, newTaskIdentifier = '') {
 			cancelScheduling()
+			this.schedulingError = null
 			this.loading = true
 			this.showSyncTaskRunning = true
 			this.taskPosition = null
@@ -214,7 +219,7 @@ export default {
 						if (finishedTask.status === TASK_STATUS_STRING.successful) {
 							this.task.output = finishedTask?.output
 						} else if (finishedTask.status === TASK_STATUS_STRING.failed) {
-							showError(t('assistant', 'Your task with ID {id} has failed', { id: finishedTask.id }))
+							// the form shows why the task failed
 							console.error('[assistant] Task failed', finishedTask)
 							this.task.output = null
 						}
@@ -253,7 +258,7 @@ export default {
 					this.showSyncTaskRunning = false
 					this.taskPosition = null
 					console.error('Assistant scheduling error', error?.response?.data?.ocs?.data?.message)
-					showError(t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task'))
+					this.schedulingError = getFriendlyError(error)
 				})
 				.then(() => {
 				})
@@ -289,6 +294,7 @@ export default {
 			this.task.status = task.status
 			this.task.output = task.status === TASK_STATUS_STRING.successful ? task.output : null
 			this.task.id = task.id
+			this.schedulingError = null
 
 			if ([TASK_STATUS_STRING.scheduled, TASK_STATUS_STRING.running].includes(task?.status)) {
 				getTask(task.id).then(response => {
@@ -330,7 +336,7 @@ export default {
 							this.task.output = finishedTask?.output
 							this.task.id = finishedTask?.id
 						} else if (finishedTask.status === TASK_STATUS_STRING.failed) {
-							showError(t('assistant', 'Your task with ID {id} has failed', { id: finishedTask.id }))
+							// the form shows why the task failed
 							console.error('Assistant task failed', finishedTask)
 							this.task.output = null
 						}
@@ -364,6 +370,7 @@ export default {
 		},
 		onNewTask() {
 			cancelScheduling()
+			this.schedulingError = null
 			cancelTaskPolling()
 			cancelTaskPositionPolling()
 			this.loading = false

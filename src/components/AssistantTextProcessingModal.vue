@@ -44,6 +44,7 @@
 					:task-type-id-list="taskTypeIdList"
 					:task-status="taskStatus"
 					:scheduled-at="scheduledAt"
+					:scheduling-error="schedulingError"
 					@sync-submit="onSyncSubmit"
 					@action-button-clicked="onActionButtonClicked"
 					@try-again="onTryAgain"
@@ -139,6 +140,7 @@ export default {
 			showSyncTaskRunning: false,
 			taskPosition: null,
 			showScheduleConfirmation: false,
+			schedulingError: null,
 			// from props
 			selectedTaskId: this.initSelectedTaskId,
 			inputs: this.initInputs,

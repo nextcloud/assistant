@@ -4,6 +4,7 @@
  */
 
 import { TASK_STATUS_STRING, TASK_STATUS_INT } from './constants.js'
+import { getFriendlyError } from './errors.js'
 import { showError } from '@nextcloud/dialogs'
 import { emit } from '@nextcloud/event-bus'
 import PrimeVue from 'primevue/config'
@@ -194,6 +195,7 @@ export async function openAssistantForm({
 		})
 		const syncSubmit = (inputs, taskTypeId, newTaskCustomId = '') => {
 			cancelScheduling()
+			view.schedulingError = null
 			view.loading = true
 			view.showSyncTaskRunning = true
 			view.taskPosition = null
@@ -242,17 +244,7 @@ export async function openAssistantForm({
 								view.outputs = finishedTask?.output
 							}
 						} else if (finishedTask.status === TASK_STATUS_STRING.failed) {
-							if (finishedTask.userFacingErrorMessage) {
-								showError(
-									t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-									+ ': ' + finishedTask.userFacingErrorMessage,
-								)
-							} else {
-								showError(
-									t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-									+ '. ' + t('assistant', 'Please inform the server administrators of this issue.'),
-								)
-							}
+							// the form shows why the task failed
 							console.error('[assistant] Task failed', finishedTask)
 							view.outputs = null
 						}
@@ -291,7 +283,7 @@ export async function openAssistantForm({
 					view.showSyncTaskRunning = false
 					view.taskPosition = null
 					console.error('Assistant scheduling error', error?.response?.data?.ocs?.data?.message)
-					showError(t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task'))
+					view.schedulingError = getFriendlyError(error)
 				})
 		}
 		modalMountPoint.addEventListener('sync-submit', (data) => {
@@ -315,6 +307,7 @@ export async function openAssistantForm({
 			view.isNotifyEnabled = false
 			view.loading = false
 			view.taskStatus = task.status
+			view.schedulingError = null
 
 			view.selectedTaskTypeId = task.type
 			view.inputs = task.input
@@ -374,17 +367,7 @@ export async function openAssistantForm({
 							view.outputs = finishedTask?.output
 							view.selectedTaskId = finishedTask?.id
 						} else if (finishedTask.status === TASK_STATUS_STRING.failed) {
-							if (finishedTask.userFacingErrorMessage) {
-								showError(
-									t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-									+ ': ' + finishedTask.userFacingErrorMessage,
-								)
-							} else {
-								showError(
-									t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-									+ '. ' + t('assistant', 'Please inform the server administrators of this issue.'),
-								)
-							}
+							// the form shows why the task failed
 							console.error('[assistant] Task failed', finishedTask)
 							view.outputs = null
 						}
@@ -419,6 +402,7 @@ export async function openAssistantForm({
 		modalMountPoint.addEventListener('new-task', () => {
 			console.debug('[assistant] new task')
 			cancelScheduling()
+			view.schedulingError = null
 			cancelTaskPolling()
 			cancelTaskPositionPolling()
 			view.loading = false
@@ -1008,6 +992,7 @@ export async function openAssistantTask(
 	})
 	const syncSubmit = (inputs, taskTypeId, newTaskCustomId = '') => {
 		cancelScheduling()
+		view.schedulingError = null
 		view.loading = true
 		view.showSyncTaskRunning = true
 		view.taskPosition = null
@@ -1048,17 +1033,7 @@ export async function openAssistantTask(
 					if (finishedTask.status === TASK_STATUS_STRING.successful) {
 						view.outputs = finishedTask?.output
 					} else if (finishedTask.status === TASK_STATUS_STRING.failed) {
-						if (finishedTask.userFacingErrorMessage) {
-							showError(
-								t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-								+ ': ' + finishedTask.userFacingErrorMessage,
-							)
-						} else {
-							showError(
-								t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-								+ '. ' + t('assistant', 'Please inform the server administrators of this issue.'),
-							)
-						}
+						// the form shows why the task failed
 						console.error('[assistant] Task failed', finishedTask)
 						view.outputs = null
 					}
@@ -1097,7 +1072,7 @@ export async function openAssistantTask(
 				view.showSyncTaskRunning = false
 				view.taskPosition = null
 				console.error('Assistant scheduling error', error?.response?.data?.ocs?.data?.message)
-				showError(t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task'))
+				view.schedulingError = getFriendlyError(error)
 			})
 	}
 	modalMountPoint.addEventListener('sync-submit', (data) => {
@@ -1118,6 +1093,7 @@ export async function openAssistantTask(
 		view.isNotifyEnabled = false
 		view.loading = false
 		view.taskStatus = task.status
+		view.schedulingError = null
 
 		view.selectedTaskTypeId = task.type
 		view.inputs = task.input
@@ -1176,17 +1152,7 @@ export async function openAssistantTask(
 						view.outputs = finishedTask?.output
 						view.selectedTaskId = finishedTask?.id
 					} else if (finishedTask.status === TASK_STATUS_STRING.failed) {
-						if (finishedTask.userFacingErrorMessage) {
-							showError(
-								t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-								+ ': ' + finishedTask.userFacingErrorMessage,
-							)
-						} else {
-							showError(
-								t('assistant', 'The server failed to process your task with ID {id}', { id: finishedTask.id })
-								+ '. ' + t('assistant', 'Please inform the server administrators of this issue.'),
-							)
-						}
+						// the form shows why the task failed
 						console.error('[assistant] Task failed', finishedTask)
 						view.outputs = null
 					}
@@ -1221,6 +1187,7 @@ export async function openAssistantTask(
 	modalMountPoint.addEventListener('new-task', () => {
 		console.debug('[assistant] new task')
 		cancelScheduling()
+		view.schedulingError = null
 		cancelTaskPolling()
 		cancelTaskPositionPolling()
 		view.loading = false

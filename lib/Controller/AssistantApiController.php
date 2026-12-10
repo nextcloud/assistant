@@ -9,6 +9,7 @@ namespace OCA\Assistant\Controller;
 
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\ErrorCode;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Http;
@@ -24,10 +25,13 @@ use OCP\DB\Exception;
 use OCP\Files\File;
 use OCP\Files\GenericFileException;
 use OCP\Files\NotPermittedException;
+use OCP\IGroupManager;
 use OCP\IL10N;
 use OCP\IRequest;
 use OCP\Lock\LockedException;
+use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
 use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
+use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
@@ -48,8 +52,45 @@ class AssistantApiController extends OCSController {
 		private TaskProcessingService $taskProcessingService,
 		private LoggerInterface $logger,
 		private ?string $userId,
+		private ITaskProcessingManager $taskProcessingManager,
+		private IGroupManager $groupManager,
 	) {
 		parent::__construct($appName, $request);
+	}
+
+	/**
+	 * Get why a task failed
+	 *
+	 * @param int $ocpTaskId ID of the failed task
+	 * @return DataResponse<Http::STATUS_OK, array{error_code: string, userFacingErrorMessage: ?string, error_details?: ?string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 *
+	 * 200: The error of the task returned
+	 * 400: The task did not fail
+	 * 404: Task not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['task_management'])]
+	public function getTaskError(int $ocpTaskId): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse(['error' => $this->l10n->t('Task not found')], Http::STATUS_NOT_FOUND);
+		}
+		try {
+			$task = $this->taskProcessingManager->getUserTask($ocpTaskId, $this->userId);
+		} catch (TaskProcessingNotFoundException|TaskProcessingException $e) {
+			return new DataResponse(['error' => $this->l10n->t('Task not found')], Http::STATUS_NOT_FOUND);
+		}
+		if ($task->getStatus() !== Task::STATUS_FAILED) {
+			return new DataResponse(['error' => $this->l10n->t('The task did not fail')], Http::STATUS_BAD_REQUEST);
+		}
+		$response = [
+			'error_code' => ErrorCode::fromProviderMessage($task->getErrorMessage()),
+			'userFacingErrorMessage' => $task->getUserFacingErrorMessage(),
+		];
+		// the raw provider message can contain internal details (URLs, account names): only for admins
+		if ($this->groupManager->isAdmin($this->userId)) {
+			$response['error_details'] = $task->getErrorMessage();
+		}
+		return new DataResponse($response);
 	}
 
 	/**
