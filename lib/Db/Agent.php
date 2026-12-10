@@ -19,6 +19,8 @@ use OCP\DB\Types;
  * @method void setPersonality(?string $personality)
  * @method string|null getScope()
  * @method void setScope(?string $scope)
+ * @method int getRestricted()
+ * @method void setRestricted(int $restricted)
  */
 class Agent extends Entity implements \JsonSerializable {
 	protected $userId;
@@ -26,24 +28,29 @@ class Agent extends Entity implements \JsonSerializable {
 	protected $personality;
 	/** @var ?string */
 	protected $scope;
+	/** @var int */
+	protected $restricted = 0;
 
 	public static $columns = [
 		'id',
 		'user_id',
 		'personality',
 		'scope',
+		'restricted',
 	];
 	public static $fields = [
 		'id',
 		'userId',
 		'personality',
 		'scope',
+		'restricted',
 	];
 
 	public function __construct() {
 		$this->addType('userId', Types::STRING);
 		$this->addType('personality', Types::TEXT);
 		$this->addType('scope', Types::TEXT);
+		$this->addType('restricted', Types::SMALLINT);
 	}
 
 	#[\ReturnTypeWillChange]
