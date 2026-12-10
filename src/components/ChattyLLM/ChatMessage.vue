@@ -72,6 +72,20 @@
 							</div>
 						</template>
 					</NcPopover>
+					<NcButton v-if="canExplain"
+						ref="explainButton"
+						class="message__explain-toggle"
+						variant="tertiary"
+						size="small"
+						:aria-label="t('assistant', 'Why did you do that?')"
+						:title="t('assistant', 'Why did you do that?')"
+						:aria-expanded="explanationOpen ? 'true' : 'false'"
+						:aria-controls="'message-explanation-' + message.id"
+						@click="explanationOpen = !explanationOpen">
+						<template #icon>
+							<NcIconSvgWrapper :svg="psychologyAltSvg" :size="16" />
+						</template>
+					</NcButton>
 				</div>
 			</div>
 			<NcDateTime class="message__header__timestamp" :timestamp="new Date((message?.timestamp ?? 0) * 1000)" :ignore-seconds="true" />
@@ -112,10 +126,16 @@
 				:clickable="true"
 				@click="onPreviewClick(f)" />
 		</div>
+		<MessageExplanation v-if="explanationOpen && canExplain"
+			:id="'message-explanation-' + message.id"
+			:session-id="message.session_id"
+			:message-id="message.id"
+			@close="closeExplanation" />
 	</div>
 </template>
 
 <script>
+import PsychologyAltSvg from '@material-symbols/svg-700/outlined/psychology_alt.svg?raw'
 import AssistantIcon from '../icons/AssistantIcon.vue'
 
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
@@ -124,9 +144,11 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcChip from '@nextcloud/vue/components/NcChip'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import MessageActions from './MessageActions.vue'
+import MessageExplanation from './MessageExplanation.vue'
 import AudioDisplay from '../fields/AudioDisplay.vue'
 import { ReasoningContentIcon, ToolInformationIcon } from '../icons/aliases.js'
 
@@ -154,10 +176,12 @@ export default {
 		NcRichText,
 		NcPopover,
 		NcButton,
+		NcIconSvgWrapper,
 		ReasoningContentIcon,
 		ToolInformationIcon,
 
 		MessageActions,
+		MessageExplanation,
 		NcChip,
 	},
 
@@ -206,6 +230,8 @@ export default {
 			// TODO This can be removed (and all the custom extract+resolve logic) when fixed in NcRichText
 			references: [],
 			streamedMessageContent: '',
+			explanationOpen: false,
+			psychologyAltSvg: PsychologyAltSvg,
 		}
 	},
 
@@ -217,6 +243,10 @@ export default {
 			let parsedSources = JSON.parse(this.message.sources)
 			parsedSources = parsedSources.map((source) => this.getSourceString(source))
 			return [...new Set(parsedSources)]
+		},
+		// the Assistant only reports which tools it used, an explanation is offered for the answers in which it used some
+		canExplain() {
+			return this.message.role === 'assistant' && !!this.message.id && this.parsedSources.length > 0 && !this.streaming
 		},
 		hasAttachments() {
 			return this.message.attachments?.length > 0
@@ -289,6 +319,10 @@ export default {
 				return t('assistant', 'MCP server: {tool_id}', { tool_id: source.substring('mcp_'.length) })
 			}
 			return this.informationSourceNames[source] ? this.informationSourceNames[source] : source
+		},
+		closeExplanation() {
+			this.explanationOpen = false
+			this.$refs.explainButton?.$el.focus()
 		},
 		toViewerPath(path) {
 			// `/userId/files/foo` -> `/foo` (Viewer expects a user-files-relative path)
@@ -408,5 +442,14 @@ export default {
 	max-width: 500px;
 	max-height: 400px;
 	overflow-y: auto;
+}
+
+.message__explain-toggle {
+	color: var(--color-text-maxcontrast);
+
+	&:hover,
+	&:focus-visible {
+		color: var(--color-main-text);
+	}
 }
 </style>
