@@ -442,6 +442,29 @@
                     }
                 }
             },
+            "QuotaExceeded": {
+                "type": "object",
+                "required": [
+                    "error",
+                    "code",
+                    "resetsAt"
+                ],
+                "properties": {
+                    "error": {
+                        "type": "string"
+                    },
+                    "code": {
+                        "type": "string",
+                        "enum": [
+                            "quota_exceeded"
+                        ]
+                    },
+                    "resetsAt": {
+                        "type": "integer",
+                        "format": "int64"
+                    }
+                }
+            },
             "ShapeDescriptor": {
                 "type": "object",
                 "required": [
@@ -655,6 +678,42 @@
                     "preferredProviderName": {
                         "type": "string",
                         "nullable": true
+                    }
+                }
+            },
+            "Usage": {
+                "type": "object",
+                "required": [
+                    "limit",
+                    "used",
+                    "period",
+                    "periodStart",
+                    "resetsAt"
+                ],
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "used": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "period": {
+                        "type": "string",
+                        "enum": [
+                            "day",
+                            "week",
+                            "month"
+                        ]
+                    },
+                    "periodStart": {
+                        "type": "integer",
+                        "format": "int64"
+                    },
+                    "resetsAt": {
+                        "type": "integer",
+                        "format": "int64"
                     }
                 }
             }
@@ -3029,6 +3088,36 @@
                             }
                         }
                     },
+                    "429": {
+                        "description": "The user has reached the AI request limit of the current period",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "$ref": "#/components/schemas/QuotaExceeded"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
                     "401": {
                         "description": "Current user is not logged in",
                         "content": {
@@ -3129,6 +3218,156 @@
                                                     "properties": {
                                                         "path": {
                                                             "type": "string"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Current user is not logged in",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "required": [
+                                                "ocs"
+                                            ],
+                                            "properties": {
+                                                "ocs": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "meta",
+                                                        "data"
+                                                    ],
+                                                    "properties": {
+                                                        "meta": {
+                                                            "$ref": "#/components/schemas/OCSMeta"
+                                                        },
+                                                        "data": {
+                                                            "type": "object",
+                                                            "required": [
+                                                                "error"
+                                                            ],
+                                                            "properties": {
+                                                                "error": {
+                                                                    "type": "string"
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "object",
+                                            "required": [
+                                                "ocs"
+                                            ],
+                                            "properties": {
+                                                "ocs": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "meta",
+                                                        "data"
+                                                    ],
+                                                    "properties": {
+                                                        "meta": {
+                                                            "$ref": "#/components/schemas/OCSMeta"
+                                                        },
+                                                        "data": {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/ocs/v2.php/apps/assistant/api/{apiVersion}/usage": {
+            "get": {
+                "operationId": "assistant_api-get-usage",
+                "summary": "Get the user's AI usage",
+                "description": "Get how many AI requests the user has made in the current period, if the administrator limits them",
+                "tags": [
+                    "task_management"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "parameters": [
+                    {
+                        "name": "apiVersion",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "v1"
+                            ],
+                            "default": "v1"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The usage is returned, null if AI requests are not limited",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "usage"
+                                                    ],
+                                                    "properties": {
+                                                        "usage": {
+                                                            "nullable": true,
+                                                            "allOf": [
+                                                                {
+                                                                    "$ref": "#/components/schemas/Usage"
+                                                                }
+                                                            ]
                                                         }
                                                     }
                                                 }
@@ -7313,6 +7552,16 @@
                                 }
                             }
                         }
+                    },
+                    "429": {
+                        "description": "The user has reached the AI request limit of the current period",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/QuotaExceeded"
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -7483,6 +7732,16 @@
                                             "type": "string"
                                         }
                                     }
+                                }
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "The user has reached the AI request limit of the current period",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/QuotaExceeded"
                                 }
                             }
                         }

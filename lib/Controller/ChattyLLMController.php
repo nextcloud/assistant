@@ -17,7 +17,9 @@ use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\QuotaExceededException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCA\Assistant\Service\UsageLimitService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Http;
@@ -41,6 +43,7 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatAgencyMessage from ResponseDefinitions
  * @psalm-import-type AssistantChatSessionCheck from ResponseDefinitions
  * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
+ * @psalm-import-type AssistantQuotaExceeded from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
 	private array $agencyActionData;
@@ -59,6 +62,7 @@ class ChattyLLMController extends OCSController {
 		private ChatService $chatService,
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
+		private UsageLimitService $usageLimitService,
 	) {
 		parent::__construct($appName, $request);
 		$this->agencyActionData = [
@@ -543,7 +547,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param integer $sessionId The session ID
 	 * @param int $agencyConfirm Potential agency sensitive actions confirmation (1: accept, 0: reject)
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>|JSONResponse<Http::STATUS_TOO_MANY_REQUESTS, AssistantQuotaExceeded, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -553,12 +557,16 @@ class ChattyLLMController extends OCSController {
 	 * 401: Not logged in
 	 * 404: Session was not found
 	 * 400: Task was not scheduled
+	 * 429: The user has reached the AI request limit of the current period
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function generateForSession(int $sessionId, int $agencyConfirm = 0): JSONResponse {
 		try {
+			$this->usageLimitService->checkLimit($this->userId);
 			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, $agencyConfirm);
+		} catch (QuotaExceededException $e) {
+			return new JSONResponse($e->getResponseData(), Http::STATUS_TOO_MANY_REQUESTS);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to schedule message generation', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to schedule message generation')], Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -581,7 +589,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>|JSONResponse<Http::STATUS_TOO_MANY_REQUESTS, AssistantQuotaExceeded, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -591,14 +599,19 @@ class ChattyLLMController extends OCSController {
 	 * 401: Not logged in
 	 * 404: Session was not found
 	 * 400: Task was not scheduled
+	 * 429: The user has reached the AI request limit of the current period
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function regenerateForSession(int $sessionId, int $messageId): JSONResponse {
 		try {
+			// before deleting the message, so it stays when no new one can be generated
+			$this->usageLimitService->checkLimit($this->userId);
 			$this->chatService->deleteSessionMessage($this->userId, $sessionId, $messageId);
 			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, 0);
 			return new JSONResponse(['taskId' => $taskId]);
+		} catch (QuotaExceededException $e) {
+			return new JSONResponse($e->getResponseData(), Http::STATUS_TOO_MANY_REQUESTS);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the last message')], Http::STATUS_INTERNAL_SERVER_ERROR);

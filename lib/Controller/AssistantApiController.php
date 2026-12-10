@@ -9,7 +9,9 @@ namespace OCA\Assistant\Controller;
 
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\QuotaExceededException;
 use OCA\Assistant\Service\TaskProcessingService;
+use OCA\Assistant\Service\UsageLimitService;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
@@ -37,6 +39,8 @@ use Throwable;
 /**
  * @psalm-import-type AssistantTaskProcessingTaskType from ResponseDefinitions
  * @psalm-import-type AssistantTaskProcessingTask from ResponseDefinitions
+ * @psalm-import-type AssistantUsage from ResponseDefinitions
+ * @psalm-import-type AssistantQuotaExceeded from ResponseDefinitions
  */
 class AssistantApiController extends OCSController {
 
@@ -46,6 +50,7 @@ class AssistantApiController extends OCSController {
 		private IL10N $l10n,
 		private AssistantService $assistantService,
 		private TaskProcessingService $taskProcessingService,
+		private UsageLimitService $usageLimitService,
 		private LoggerInterface $logger,
 		private ?string $userId,
 	) {
@@ -463,13 +468,19 @@ class AssistantApiController extends OCSController {
 	 *
 	 * @param int $fileId The input file ID
 	 * @param string $taskTypeId The task type of the operation to perform
-	 * @return DataResponse<Http::STATUS_OK, array{version: float, tooltip: string}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{version: float, tooltip: string}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>|DataResponse<Http::STATUS_TOO_MANY_REQUESTS, AssistantQuotaExceeded, array{}>
 	 *
 	 * 200: The task has been scheduled successfully
 	 * 400: There was an issue while scheduling the task
+	 * 429: The user has reached the AI request limit of the current period
 	 */
 	#[NoAdminRequired]
 	public function runFileAction(int $fileId, string $taskTypeId): DataResponse {
+		try {
+			$this->usageLimitService->checkLimit($this->userId);
+		} catch (QuotaExceededException $e) {
+			return new DataResponse($e->getResponseData(), Http::STATUS_TOO_MANY_REQUESTS);
+		}
 		try {
 			$this->taskProcessingService->runFileAction($this->userId, $fileId, $taskTypeId);
 			$message = $this->l10n->t('Assistant task submitted');
@@ -513,5 +524,23 @@ class AssistantApiController extends OCSController {
 
 		$folder = $this->assistantService->getAssistantDataFolder($this->userId);
 		return new DataResponse(['path' => $folder->getPath()]);
+	}
+
+	/**
+	 * Get the user's AI usage
+	 *
+	 * Get how many AI requests the user has made in the current period, if the administrator limits them
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array{usage: ?AssistantUsage}, array{}>|DataResponse<Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The usage is returned, null if AI requests are not limited
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['task_management'])]
+	public function getUsage(): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse(['error' => 'User should be logged in'], Http::STATUS_UNAUTHORIZED);
+		}
+		return new DataResponse(['usage' => $this->usageLimitService->getUsage($this->userId)]);
 	}
 }
