@@ -7470,7 +7470,7 @@
             "get": {
                 "operationId": "chattyllm-regenerate-for-session",
                 "summary": "Regenerate response for a message",
-                "description": "Delete the message with the given message ID and all following ones, then schedule a task to generate a new message for the session",
+                "description": "Delete the message with the given message ID and all following ones, then schedule a task to generate a new message for the session. The runs of a scheduled task cannot be regenerated.",
                 "tags": [
                     "chat_api"
                 ],
@@ -7601,7 +7601,7 @@
                         }
                     },
                     "400": {
-                        "description": "Task was not scheduled",
+                        "description": "Task was not scheduled, e.g. because the session belongs to a scheduled task",
                         "content": {
                             "application/json": {
                                 "schema": {

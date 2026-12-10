@@ -608,7 +608,8 @@ class ChattyLLMController extends OCSController {
 	 * Regenerate response for a message
 	 *
 	 * Delete the message with the given message ID and all following ones,
-	 * then schedule a task to generate a new message for the session
+	 * then schedule a task to generate a new message for the session.
+	 * The runs of a scheduled task cannot be regenerated.
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
@@ -621,14 +622,13 @@ class ChattyLLMController extends OCSController {
 	 * 200: The task has been successfully scheduled
 	 * 401: Not logged in
 	 * 404: Session was not found
-	 * 400: Task was not scheduled
+	 * 400: Task was not scheduled, e.g. because the session belongs to a scheduled task
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function regenerateForSession(int $sessionId, int $messageId): JSONResponse {
 		try {
-			$this->chatService->deleteSessionMessage($this->userId, $sessionId, $messageId);
-			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, 0);
+			$taskId = $this->chatService->regenerateSessionMessage($this->userId, $sessionId, $messageId);
 			return new JSONResponse(['taskId' => $taskId]);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);

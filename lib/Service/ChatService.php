@@ -462,6 +462,36 @@ class ChatService {
 	}
 
 	/**
+	 * Delete a message and the ones after it, then schedule a task to generate the answer again
+	 *
+	 * Not for scheduled tasks: their runs act unattended, so generating an answer again would run the task
+	 * once more, or reject the actions a run waits to have confirmed.
+	 *
+	 * @return int The ID of the generation task
+	 * @throws InternalException
+	 * @throws BadRequestException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function regenerateSessionMessage(?string $userId, int $sessionId, int $messageId): int {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($session->getAssignmentId() !== null) {
+			throw new BadRequestException('assignment_run_not_regenerable');
+		}
+		$this->deleteSessionMessage($userId, $sessionId, $messageId);
+		return $this->scheduleMessageGeneration($userId, $sessionId, 0);
+	}
+
+	/**
 	 * @throws InternalException
 	 * @throws BadRequestException
 	 * @throws NotFoundException
