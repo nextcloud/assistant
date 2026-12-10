@@ -10,6 +10,7 @@ namespace OCA\Assistant\Controller;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\TalkBotService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -33,6 +34,7 @@ class ConfigController extends Controller {
 		private AgentSkillsService $agentSkillsService,
 		private ?string $userId,
 		private IEventDispatcher $eventDispatcher,
+		private TalkBotService $talkBotService,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -110,6 +112,12 @@ class ConfigController extends Controller {
 				],
 				'assistant.admin_setting.updated',
 			);
+			if ($key === TalkBotService::CONFIG_ENABLED && $newValue === '1') {
+				$this->talkBotService->install();
+			} elseif ($key === TalkBotService::CONFIG_ENABLED) {
+				// this also removes the bot from all conversations
+				$this->talkBotService->uninstall();
+			}
 		}
 		return new DataResponse(1);
 	}

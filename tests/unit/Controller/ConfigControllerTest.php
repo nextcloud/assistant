@@ -13,6 +13,7 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Controller\ConfigController;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\TalkBotService;
 use OCP\AppFramework\Http;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
@@ -28,6 +29,7 @@ class ConfigControllerTest extends TestCase {
 	private IAppConfig&MockObject $appConfig;
 	private AgentSkillsService&MockObject $agentSkillsService;
 	private IEventDispatcher&MockObject $eventDispatcher;
+	private TalkBotService&MockObject $talkBotService;
 	/** @var list<CriticalActionPerformedEvent> */
 	private array $auditEvents = [];
 	private ConfigController $controller;
@@ -39,6 +41,7 @@ class ConfigControllerTest extends TestCase {
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->agentSkillsService = $this->createMock(AgentSkillsService::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->talkBotService = $this->createMock(TalkBotService::class);
 		$this->auditEvents = [];
 		$this->eventDispatcher->method('dispatchTyped')
 			->willReturnCallback(function (object $event): void {
@@ -55,6 +58,7 @@ class ConfigControllerTest extends TestCase {
 			$this->agentSkillsService,
 			'admin',
 			$this->eventDispatcher,
+			$this->talkBotService,
 		);
 	}
 
@@ -124,6 +128,15 @@ class ConfigControllerTest extends TestCase {
 			['setting' => 'chat_last_n_messages', 'oldValue' => null, 'newValue' => '5', 'user' => 'admin'],
 			$this->auditEvents[0]->getParameters(),
 		);
+	}
+
+	public function testSetAdminConfigRegistersOrRemovesTheTalkBot(): void {
+		$this->mockAppConfig([TalkBotService::CONFIG_ENABLED => '1']);
+		$this->talkBotService->expects($this->once())->method('uninstall');
+		$this->talkBotService->expects($this->never())->method('install');
+
+		$this->controller->setAdminConfig([TalkBotService::CONFIG_ENABLED => '1']);
+		$this->controller->setAdminConfig([TalkBotService::CONFIG_ENABLED => '0']);
 	}
 
 	public function testSetAdminConfigDoesNotAuditUnchangedValues(): void {

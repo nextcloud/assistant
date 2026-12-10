@@ -33,10 +33,12 @@ class TalkAssistantServiceTest extends TestCase {
 	private IManager&MockObject $taskProcessingManager;
 	private IAppManager&MockObject $appManager;
 	private TalkAssistantService $service;
+	private bool $botEnabled = true;
 
 	protected function setUp(): void {
 		$this->commentsManager = $this->createMock(ICommentsManager::class);
 		$this->talkBotService = $this->createMock(TalkBotService::class);
+		$this->talkBotService->method('isEnabled')->willReturnCallback(fn (): bool => $this->botEnabled);
 		$this->taskProcessingManager = $this->createMock(IManager::class);
 		$this->appManager = $this->createMock(IAppManager::class);
 		$alice = $this->createMock(IUser::class);
@@ -155,12 +157,49 @@ class TalkAssistantServiceTest extends TestCase {
 		);
 	}
 
-	public function testHandleMessageIgnoresGuestsAndMessagesWithoutMention(): void {
+	public function testHandleMessageAddsTheQuotedMessage(): void {
 		$this->appManager->method('isEnabledForUser')->willReturn(true);
+		$this->mockConversation([]);
+		$this->taskProcessingManager->expects($this->once())
+			->method('scheduleTask')
+			->with($this->callback(function (Task $task): bool {
+				$this->assertSame("Request from Alice Martin: translate this\n\n(This is a reply to the message of Bob Jensen: Bonjour)", $task->getInput()['input']);
+				return true;
+			}));
+
+		$message = $this->message('users/alice', '@assistant translate this');
+		$message['object']['inReplyTo'] = [
+			'type' => 'Note',
+			'actor' => ['type' => 'Person', 'id' => 'users/bob', 'name' => 'Bob Jensen'],
+			'object' => ['type' => 'Note', 'id' => '99', 'name' => 'message', 'content' => '{"message":"Bonjour","parameters":[]}', 'mediaType' => 'text/markdown'],
+		];
+		$this->service->handleMessage($message);
+	}
+
+	public function testHandleMessageAnswersWithoutSchedulingATask(): void {
+		$this->appManager->method('isEnabledForUser')->willReturn(true);
+		$this->taskProcessingManager->method('getTasks')->willReturnCallback(
+			static fn (?string $userId, ?string $type, ?string $appId, ?string $customId, ?int $status): array => $status === Task::STATUS_RUNNING
+				? [new Task('core:text2text:chat', [], TalkAssistantService::TASK_APP_ID, 'alice', 'talk-bot:abc123:90')]
+				: [],
+		);
 		$this->taskProcessingManager->expects($this->never())->method('scheduleTask');
 
-		$this->assertSame([], $this->service->handleMessage($this->message('guests/abc', '@assistant summarize this')));
+		$this->assertSame(
+			['answer' => 'Sorry, I can only help people who have an account on this server and can use the Assistant.'],
+			$this->service->handleMessage($this->message('guests/abc', '@assistant summarize this')),
+		);
+		$this->assertSame(
+			['answer' => 'Hi! Mention me with a request, for example: @assistant summarize what we decided today'],
+			$this->service->handleMessage($this->message('users/alice', '@assistant')),
+		);
+		$this->assertSame(
+			['answer' => 'I am still working on your previous request in this conversation. Please wait for my answer.'],
+			$this->service->handleMessage($this->message('users/alice', '@assistant summarize this')),
+		);
 		$this->assertSame([], $this->service->handleMessage($this->message('users/alice', 'summarize this')));
+		$this->botEnabled = false;
+		$this->assertSame([], $this->service->handleMessage($this->message('users/alice', '@assistant summarize this')));
 	}
 
 	public function testHandleTaskFinishedPostsTheAnswerAsReply(): void {
