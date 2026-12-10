@@ -186,6 +186,29 @@ class DocumentComparisonServiceTest extends TestCase {
 		$this->service->startComparison('alice', $fileIds, ['Price']);
 	}
 
+	public function testAspectSuggestionRefusesDocumentsWithoutText(): void {
+		$this->mockUserFiles([1 => $this->mockDocument(1, 'offer.pdf'), 2 => $this->mockDocument(2, 'scan.pdf')]);
+		$this->assistantService->method('parseTextFromFile')->willReturnCallback(static fn (string $userId, ?string $filePath, int $fileId) => $fileId === 2 ? " \n" : self::OFFER);
+		$this->taskProcessingManager->expects(self::never())->method('scheduleTask');
+
+		$this->expectException(BadRequestException::class);
+		$this->expectExceptionMessage('“scan.pdf” contains no text. Scanned documents cannot be compared.');
+		$this->service->scheduleAspectSuggestion('alice', [1, 2]);
+	}
+
+	public function testAspectSuggestionSchedulesATextTask(): void {
+		$this->mockUserFiles([1 => $this->mockDocument(1, 'a.pdf'), 2 => $this->mockDocument(2, 'b.pdf')]);
+		$this->assistantService->method('parseTextFromFile')->willReturn(self::OFFER);
+		$this->taskProcessingManager->expects(self::once())->method('scheduleTask')->willReturnCallback(static function (Task $task) {
+			self::assertSame(TextToText::ID, $task->getTaskTypeId());
+			self::assertSame('alice', $task->getUserId());
+			self::assertStringContainsString(self::OFFER, $task->getInput()['input']);
+			$task->setId(42);
+		});
+
+		self::assertSame(42, $this->service->scheduleAspectSuggestion('alice', [1, 2]));
+	}
+
 	public function testStartComparisonPostsTheQuestionAndSchedulesTheComparisonForTheSession(): void {
 		$this->mockUserFiles([1 => $this->mockDocument(1, 'a.pdf'), 2 => $this->mockDocument(2, 'b.pdf')]);
 		$session = new Session();

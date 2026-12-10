@@ -33,6 +33,33 @@ class DocumentComparisonApiController extends OCSController {
 	}
 
 	/**
+	 * Suggest aspects to compare documents by
+	 *
+	 * Schedule a text generation task whose output is a comma-separated list of aspects
+	 *
+	 * @param list<int> $fileIds The documents to compare
+	 * @return DataResponse<Http::STATUS_OK, array{taskId: int}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 *
+	 * 200: The task has been scheduled
+	 * 400: The documents cannot be compared
+	 * 401: Not logged in
+	 */
+	#[NoAdminRequired]
+	public function suggestAspects(array $fileIds): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+		try {
+			return new DataResponse(['taskId' => $this->documentComparisonService->scheduleAspectSuggestion($this->userId, $fileIds)]);
+		} catch (BadRequestException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\Throwable $e) {
+			$this->logger->error('Failed to suggest aspects to compare documents by', ['exception' => $e]);
+			return new DataResponse(['error' => $this->l10n->t('Failed to suggest aspects')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
 	 * Compare documents
 	 *
 	 * Start the comparison in a new chat session. The result is posted as the answer of the session.

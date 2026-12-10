@@ -41,6 +41,8 @@ class DocumentComparisonService {
 	];
 	/** Shorter quotes, like a single number, would occur in almost any document */
 	private const MIN_QUOTE_LENGTH = 5;
+	/** Number of characters of each document that the aspect suggestion is based on */
+	private const SUGGESTION_EXCERPT_LENGTH = 2000;
 
 	public function __construct(
 		private IRootFolder $rootFolder,
@@ -53,6 +55,32 @@ class DocumentComparisonService {
 		private IFactory $l10nFactory,
 		private LoggerInterface $logger,
 	) {
+	}
+
+	/**
+	 * Schedule a text2text task that proposes aspects to compare the documents by
+	 *
+	 * @param list<int> $fileIds
+	 * @return int The task ID, its output is a comma-separated list of aspects
+	 * @throws BadRequestException
+	 * @throws \OCP\TaskProcessing\Exception\Exception
+	 */
+	public function scheduleAspectSuggestion(string $userId, array $fileIds): int {
+		$excerpts = '';
+		foreach ($this->getDocuments($userId, $fileIds) as $document) {
+			$text = $this->getText($userId, $document);
+			if ($text === '') {
+				throw new BadRequestException($this->l10n->t('“%1$s” contains no text. Scanned documents cannot be compared.', [$document->getName()]));
+			}
+			$excerpts .= "<document>\n" . mb_substr($text, 0, self::SUGGESTION_EXCERPT_LENGTH) . "\n</document>\n";
+		}
+		$prompt = 'Below are excerpts of documents that the user wants to compare. '
+			. 'Propose 4 to 6 short aspects (one to three words each) by which these documents can be compared, for example the price or the delivery time. '
+			. 'Write the aspects in the language of the documents. Answer only with the aspects separated by commas, nothing else.'
+			. "\n\n" . $excerpts;
+		$task = new Task(TextToText::ID, ['input' => $prompt], Application::APP_ID . ':compare-aspects', $userId);
+		$this->taskProcessingManager->scheduleTask($task);
+		return (int)$task->getId();
 	}
 
 	/**
