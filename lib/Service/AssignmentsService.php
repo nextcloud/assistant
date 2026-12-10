@@ -46,6 +46,7 @@ class AssignmentsService {
 		private IUserManager $userManager,
 		private IDBConnection $db,
 		private ITaskProcessingManager $taskProcessingManager,
+		private AgentsService $agentsService,
 	) {
 	}
 
@@ -226,6 +227,13 @@ class AssignmentsService {
 				return;
 			}
 			$assignment = $this->assignmentMapper->find($userId, $assignmentId);
+			if ($assignment->getRequesterUserId() !== null
+				&& !$this->agentsService->canRequesterAccessAgent($session, $assignment->getRequesterUserId())) {
+				// the requester lost the access to the agent since they ordered the task:
+				// skip the run, it resumes automatically if the access is granted again
+				$this->logger->debug('Skipping assignment ' . $assignmentId . ' as its requester lost the access to the agent');
+				return;
+			}
 			$assignment->setLastRunAt($this->timeFactory->now()->getTimestamp());
 			$this->assignmentMapper->update($assignment);
 			if ($assignment->getRequesterUserId() !== null) {

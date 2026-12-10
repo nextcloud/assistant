@@ -11,6 +11,7 @@ namespace OCA\Assistant\Service;
 
 use OCA\Assistant\Db\Agent;
 use OCA\Assistant\Db\AgentMapper;
+use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
@@ -354,6 +355,20 @@ class AgentsService {
 			$user->getUID(),
 			$this->groupManager->getUserGroupIds($user),
 		);
+	}
+
+	/**
+	 * Whether the human requester of an agent session still has the access to the agent:
+	 * the ACL is re-checked on every interaction, the requester may have been
+	 * removed from the agent access list since the session was created.
+	 */
+	public function canRequesterAccessAgent(Session $session, string $humanUserId): bool {
+		$agent = $this->getAgentByUserId($session->getUserId());
+		if ($agent === null) {
+			return false;
+		}
+		$humanUser = $this->userManager->get($humanUserId);
+		return $humanUser !== null && $this->canUserAccessAgent($agent, $humanUser);
 	}
 
 	/**

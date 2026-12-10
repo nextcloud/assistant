@@ -14,6 +14,7 @@ use OCA\Assistant\Db\Assignment;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\AgentsService;
 use OCA\Assistant\Service\AgentTalkService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\BadRequestException;
@@ -59,6 +60,7 @@ class AssignmentsServiceTest extends TestCase {
 	private IJobList&MockObject $jobList;
 	private IDBConnection&MockObject $db;
 	private ITaskProcessingManager&MockObject $taskProcessingManager;
+	private AgentsService&MockObject $agentsService;
 	private AssignmentsService $service;
 
 	protected function setUp(): void {
@@ -71,6 +73,7 @@ class AssignmentsServiceTest extends TestCase {
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->agentTalkService = $this->createMock(AgentTalkService::class);
 		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->agentsService = $this->createMock(AgentsService::class);
 
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnCallback(
@@ -93,6 +96,7 @@ class AssignmentsServiceTest extends TestCase {
 			$this->createMock(IUserManager::class),
 			$this->db,
 			$this->taskProcessingManager,
+			$this->agentsService,
 		);
 	}
 
@@ -216,6 +220,13 @@ class AssignmentsServiceTest extends TestCase {
 		$assignment->setPrompt('Make the report');
 		$assignment->setRecurrence('');
 		$assignment->setTimezone('UTC');
+		return $assignment;
+	}
+
+	private function assignmentWithRequester(int $id): Assignment {
+		$assignment = $this->makeAssignment($id);
+		$assignment->setRequesterUserId(self::REQUESTER_USER_ID);
+		$assignment->setTalkThreadId(self::THREAD_ID);
 		return $assignment;
 	}
 
@@ -430,5 +441,56 @@ class AssignmentsServiceTest extends TestCase {
 		$this->assignmentMapper->expects($this->never())->method('find');
 
 		$this->service->storeScheduledTaskThread($session, [9]);
+	}
+
+	/**
+	 * The agent access of the requester is re-checked on every run: a requester
+	 * who lost it must not get further runs of the task they ordered, delivered
+	 * into their Talk thread with their memories.
+	 */
+	public function testScheduledRunIsSkippedWhenTheRequesterLostTheAgentAccess(): void {
+		$session = $this->makeSession();
+		$this->sessionMapper->method('getUserSessionForAssignment')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($session);
+		$this->assignmentMapper->method('find')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($this->assignmentWithRequester(9));
+		$this->agentsService->method('canRequesterAccessAgent')
+			->with($session, self::REQUESTER_USER_ID)
+			->willReturn(false);
+
+		// the run is skipped without consuming the scheduling slot,
+		// so it resumes if the access is granted again
+		$this->assignmentMapper->expects(self::never())->method('update');
+		$this->sessionMapper->expects(self::never())->method('update');
+		$this->agentTalkService->expects(self::never())->method('postAssignmentRunMarker');
+		$this->chatService->expects(self::never())->method('createMessage');
+		$this->chatService->expects(self::never())->method('scheduleAssignmentMessageGeneration');
+
+		$this->service->scheduleAssignmentRun(self::AGENT_USER_ID, 9);
+	}
+
+	public function testScheduledRunProceedsWhenTheRequesterHasTheAgentAccess(): void {
+		$session = $this->makeSession();
+		$this->sessionMapper->method('getUserSessionForAssignment')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($session);
+		$this->assignmentMapper->method('find')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($this->assignmentWithRequester(9));
+		$this->agentsService->method('canRequesterAccessAgent')
+			->with($session, self::REQUESTER_USER_ID)
+			->willReturn(true);
+
+		$this->assignmentMapper->expects(self::once())->method('update');
+		$this->sessionMapper->expects(self::once())->method('update')
+			->with(self::callback(static fn (Session $session): bool => $session->getThreadId() === self::THREAD_ID));
+		$this->agentTalkService->expects(self::once())->method('postAssignmentRunMarker')
+			->with($session, self::STARTS_AT, self::REQUESTER_USER_ID, 'Scheduled task');
+		$this->chatService->expects(self::once())->method('createMessage');
+		$this->chatService->expects(self::once())->method('scheduleAssignmentMessageGeneration');
+
+		$this->service->scheduleAssignmentRun(self::AGENT_USER_ID, 9);
 	}
 }
