@@ -66,6 +66,8 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 
 import Creation from 'vue-material-design-icons/Creation.vue'
 
+import { checkUsageLimit, getQuotaErrorMessage } from '../../usage.js'
+
 export default {
 	name: 'GenerateImageDialog',
 
@@ -110,7 +112,7 @@ export default {
 	},
 
 	methods: {
-		submitPrompt() {
+		async submitPrompt() {
 			if (this.prompt.trim() === '') {
 				showError(t('assistant', 'Prompt cannot be empty.'))
 				return
@@ -127,15 +129,15 @@ export default {
 				customId: 'new-image-file:' + this.context.fileid,
 			}
 
-			axios.post(url, params)
-				.then(() => {
-					this.$emit('close')
-					showSuccess(t('assistant', 'Image generation task has been scheduled.'))
-				})
-				.catch((error) => {
-					console.error('[ERROR] GenerateImageDialog: Error scheduling image generation:', error)
-					showError(t('assistant', 'Failed to schedule image generation task.'))
-				})
+			try {
+				await checkUsageLimit()
+				await axios.post(url, params)
+				this.$emit('close')
+				showSuccess(t('assistant', 'Image generation task has been scheduled.'))
+			} catch (error) {
+				console.error('[ERROR] GenerateImageDialog: Error scheduling image generation:', error)
+				showError(getQuotaErrorMessage(error) ?? t('assistant', 'Failed to schedule image generation task.'))
+			}
 		},
 	},
 }

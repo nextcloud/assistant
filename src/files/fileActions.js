@@ -71,7 +71,8 @@ function registerSummarizeAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				const { getQuotaErrorMessage } = await import('../usage.js')
+				showError(getQuotaErrorMessage(error) ?? t('assistant', 'Failed to launch the AI file action'))
 			}
 			return null
 		},
@@ -110,7 +111,8 @@ function registerTtsAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				const { getQuotaErrorMessage } = await import('../usage.js')
+				showError(getQuotaErrorMessage(error) ?? t('assistant', 'Failed to launch the AI file action'))
 			}
 			return null
 		},
@@ -149,7 +151,8 @@ function registerSttAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				const { getQuotaErrorMessage } = await import('../usage.js')
+				showError(getQuotaErrorMessage(error) ?? t('assistant', 'Failed to launch the AI file action'))
 			}
 			return null
 		},
@@ -188,7 +191,8 @@ function registerSttSubtitlesAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				const { getQuotaErrorMessage } = await import('../usage.js')
+				showError(getQuotaErrorMessage(error) ?? t('assistant', 'Failed to launch the AI file action'))
 			}
 			return null
 		},

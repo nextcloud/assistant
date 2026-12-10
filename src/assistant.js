@@ -5,6 +5,7 @@
 
 import { TASK_STATUS_STRING, TASK_STATUS_INT } from './constants.js'
 import { showError } from '@nextcloud/dialogs'
+import { checkUsageLimit, getQuotaErrorMessage } from './usage.js'
 import { emit } from '@nextcloud/event-bus'
 import PrimeVue from 'primevue/config'
 import Aura from '@primeuix/themes/aura'
@@ -291,7 +292,7 @@ export async function openAssistantForm({
 					view.showSyncTaskRunning = false
 					view.taskPosition = null
 					console.error('Assistant scheduling error', error?.response?.data?.ocs?.data?.message)
-					showError(t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task'))
+					showError(getQuotaErrorMessage(error) ?? (t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task')))
 				})
 		}
 		modalMountPoint.addEventListener('sync-submit', (data) => {
@@ -769,6 +770,7 @@ export async function cancelTask(taskId) {
 export async function scheduleTask(appId, customId, taskType, inputs, signal = null) {
 	const { default: axios } = await import('@nextcloud/axios')
 	const { generateOcsUrl } = await import('@nextcloud/router')
+	await checkUsageLimit()
 	if (taskType === 'core:text2text:translate') {
 		saveLastTargetLanguage(inputs.target_language)
 	}
@@ -1000,10 +1002,10 @@ export async function openAssistantTask(
 				app.unmount()
 				OCA.Assistant.isAssistantDialogOpen = false
 				console.error('Assistant scheduling error', error)
-				showError(
+				showError(getQuotaErrorMessage(error) ?? (
 					t('assistant', 'Assistant failed to schedule your task')
-					+ '. ' + t('assistant', 'Please try again and inform the server administrators if this issue persists.'),
-				)
+					+ '. ' + t('assistant', 'Please try again and inform the server administrators if this issue persists.')
+				))
 			})
 	})
 	const syncSubmit = (inputs, taskTypeId, newTaskCustomId = '') => {
@@ -1097,7 +1099,7 @@ export async function openAssistantTask(
 				view.showSyncTaskRunning = false
 				view.taskPosition = null
 				console.error('Assistant scheduling error', error?.response?.data?.ocs?.data?.message)
-				showError(t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task'))
+				showError(getQuotaErrorMessage(error) ?? (t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task')))
 			})
 	}
 	modalMountPoint.addEventListener('sync-submit', (data) => {
