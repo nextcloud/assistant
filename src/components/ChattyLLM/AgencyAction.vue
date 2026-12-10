@@ -37,16 +37,24 @@
 		<NcDialog v-model:open="detailsOpen"
 			:name="action.name"
 			size="normal">
-			<p v-for="(value, name) in labels"
-				:key="'label-' + name"
-				class="details-param details-label">
-				<strong>{{ getParamName(name) }}:</strong> {{ getLabelValue(value) }}
-			</p>
-			<p v-for="(argValue, argName) in action.args"
-				:key="argName"
-				class="details-param">
-				<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
-			</p>
+			<div v-if="labels" class="details-labels">
+				<p v-for="(value, name) in labels"
+					:key="'label-' + name"
+					class="details-param details-label">
+					<strong>{{ getParamName(name) }}:</strong> {{ getLabelValue(value) }}
+				</p>
+			</div>
+			<!-- what the action is actually called with: set apart from the labels, which only name it,
+				also for screen readers, which do not see the visual separation -->
+			<div :class="{ 'details-arguments': labels }"
+				:role="labels ? 'group' : undefined"
+				:aria-label="labels ? t('assistant', 'Parameters') : undefined">
+				<p v-for="(argValue, argName) in action.args"
+					:key="argName"
+					class="details-param">
+					<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
+				</p>
+			</div>
 			<template #actions>
 				<NcButton variant="tertiary"
 					@click="detailsOpen = false">
@@ -65,10 +73,6 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 
 const maxDisplayedArgs = 3
-
-function isIdArgument(argName) {
-	return argName === 'id' || argName.endsWith('_id') || argName.endsWith('_ids')
-}
 
 export default {
 	name: 'AgencyAction',
@@ -110,10 +114,12 @@ export default {
 			return entries.length > 0 ? Object.fromEntries(entries) : null
 		},
 		previewArguments() {
-			// the labels stand in for the ids, but not for what the action sets: a new title, a due date
-			const entries = Object.entries(this.action.args)
-				.filter(([argName]) => !this.labels || !isIdArgument(argName))
-			return Object.fromEntries(entries.slice(0, maxDisplayedArgs))
+			// with labels the card names what the action touches and leaves every argument to the
+			// details, so the two are never read as one list
+			if (this.labels) {
+				return {}
+			}
+			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
 		},
 		hiddenArgsCount() {
 			return Object.keys(this.action.args).length - Object.keys(this.previewArguments).length
@@ -217,5 +223,14 @@ export default {
 
 .details-label {
 	font-weight: bold;
+}
+
+.details-labels {
+	margin-bottom: 24px;
+}
+
+.details-arguments {
+	font-size: var(--font-size-small, 13px);
+	color: var(--color-text-maxcontrast);
 }
 </style>
