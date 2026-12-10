@@ -125,7 +125,7 @@ class ResearchRunner {
 	}
 
 	/**
-	 * Moves the job to its next step, unless it was deleted or ran out of time
+	 * Moves the job to its next step, unless it was stopped, deleted or ran out of time
 	 */
 	private function advance(ResearchJob $job, string $status, int $deadline): void {
 		$this->checkActive($job, $deadline);
@@ -136,9 +136,13 @@ class ResearchRunner {
 
 	private function checkActive(ResearchJob $job, int $deadline): void {
 		try {
-			// the research is deleted with its chat session
-			$this->researchJobMapper->findById($job->getId());
+			$stored = $this->researchJobMapper->findById($job->getId());
 		} catch (DoesNotExistException|MultipleObjectsReturnedException) {
+			// deleted with its chat session
+			throw new ResearchEndedException();
+		}
+		if ($stored->getStatus() === ResearchJob::STATUS_STOPPED) {
+			// the stop request already answered in the chat
 			throw new ResearchEndedException();
 		}
 		if ($this->timeFactory->now()->getTimestamp() > $deadline) {

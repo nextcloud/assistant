@@ -12,7 +12,7 @@ namespace OCA\Assistant\Service;
 use OCA\Assistant\Db\ResearchJob;
 
 /**
- * The research ends early. Without an error code it was deleted with its chat session and ends quietly.
+ * The research ends early. Without an error code it was stopped by the user or deleted with its chat session and ends quietly.
  */
 class ResearchEndedException extends \Exception {
 	/**

@@ -105,6 +105,10 @@ class ResearchJob extends Entity implements \JsonSerializable {
 		$this->addType('updatedAt', Types::BIGINT);
 	}
 
+	public function isActive(): bool {
+		return in_array($this->getStatus(), self::ACTIVE_STATUSES, true);
+	}
+
 	/**
 	 * @return list<string>
 	 */

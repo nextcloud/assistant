@@ -25,7 +25,7 @@ class ResearchJobMapper extends QBMapper {
 	}
 
 	/**
-	 * Only for the background job, it runs on behalf of the job's user
+	 * Only for the background job, every request on behalf of a user goes through find()
 	 *
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -37,6 +37,34 @@ class ResearchJobMapper extends QBMapper {
 			->from($this->getTableName())
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
 		return $this->findEntity($qb);
+	}
+
+	/**
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function find(string $userId, int $id): ResearchJob {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(ResearchJob::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)));
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * @return list<ResearchJob>
+	 * @throws Exception
+	 */
+	public function findForSession(string $userId, int $sessionId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(ResearchJob::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('session_id', $qb->createNamedParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
 	}
 
 	/**

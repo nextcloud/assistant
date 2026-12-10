@@ -263,6 +263,11 @@
 						:slow-pickup="slowPickup"
 						@regenerate="runRegenerationTask"
 						@delete="deleteMessage" />
+					<ResearchProgress v-if="active && !isAssignment"
+						ref="researchProgress"
+						:session-id="active.id"
+						@finished="onResearchFinished"
+						@message="onResearchMessage" />
 					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
 						<NcButton
 							:aria-label="t('assistant', 'Retry response generation')"
@@ -349,6 +354,7 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
+import ResearchProgress from './ResearchProgress.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
@@ -422,6 +428,7 @@ export default {
 		ConversationBox,
 		EditableTextField,
 		InputArea,
+		ResearchProgress,
 		NoSession,
 		WelcomeScreen,
 	},
@@ -1048,6 +1055,8 @@ export default {
 				this.messages.push(...messages)
 				this.chatContent = ''
 				this.researchMode = false
+				await this.$nextTick()
+				this.$refs.researchProgress?.track()
 				this.scrollToLastMessage()
 			} catch (error) {
 				console.error('startResearch error:', error)
@@ -1056,6 +1065,27 @@ export default {
 			} finally {
 				this.loading.newHumanMessage = false
 			}
+		},
+
+		async onResearchFinished() {
+			const sessionId = this.active?.id
+			try {
+				// the research added its result to the end of the chat
+				const response = await axios.get(getChatURL('/messages'), { params: { sessionId, limit: 5 } })
+				if (sessionId !== this.active?.id) {
+					return
+				}
+				const knownIds = this.messages.map(message => message.id)
+				this.messages.push(...response.data.filter(message => !knownIds.includes(message.id)))
+				this.scrollToLastMessage()
+			} catch (error) {
+				console.error('Could not get the research result', error)
+			}
+		},
+
+		onResearchMessage(message) {
+			this.messages.push(message)
+			this.scrollToLastMessage()
 		},
 
 		async handleSubmitAudio(fileId) {
