@@ -57,8 +57,8 @@ class ConfigController extends Controller {
 		if (array_key_exists(McpServersService::USER_CONFIG_KEY, $values)) {
 			return new DataResponse('MCP servers cannot be set here', Http::STATUS_BAD_REQUEST);
 		}
-		// managed by SmartAlertsService, which validates them
-		if (array_key_exists(SmartAlertsService::USER_CONFIG_KEY, $values)) {
+		// managed by SmartAlertsService, which validates them and counts the daily checks
+		if (array_key_exists(SmartAlertsService::USER_CONFIG_KEY, $values) || array_key_exists(SmartAlertsService::CHECKS_CONFIG_KEY, $values)) {
 			return new DataResponse('Smart alerts cannot be set here', Http::STATUS_BAD_REQUEST);
 		}
 		foreach ($values as $key => $value) {
