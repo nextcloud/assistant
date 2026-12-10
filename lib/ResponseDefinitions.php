@@ -130,6 +130,11 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     headers: array<string, string>,
  * }
+ *
+ * @psalm-type AssistantMeetingTimeSlots = array{
+ *     participants: list<array{userId: string, displayName: string, timezone: string}>,
+ *     slots: list<array{start: int, end: int, outsideWorkingHours: list<string>}>,
+ * }
  */
 class ResponseDefinitions {
 }
