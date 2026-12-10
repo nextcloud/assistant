@@ -293,7 +293,7 @@
 			</div>
 			<div class="agents">
 				<h4>
-					{{ t('assistant', 'Talk agents') }}
+					{{ t('assistant', 'Agent accounts') }}
 				</h4>
 				<TalkAgentUsers :agents="state.agents"
 					@agent-created="onAgentCreated"
