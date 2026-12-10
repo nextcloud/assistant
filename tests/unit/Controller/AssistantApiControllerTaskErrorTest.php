@@ -14,10 +14,13 @@ use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\ErrorCode;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCP\AppFramework\Http;
+use OCP\Files\NotPermittedException;
 use OCP\IGroupManager;
 use OCP\IL10N;
 use OCP\IRequest;
+use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
 use OCP\TaskProcessing\Exception\NotFoundException;
+use OCP\TaskProcessing\Exception\PreConditionNotMetException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\Task;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -28,12 +31,14 @@ class AssistantApiControllerTaskErrorTest extends TestCase {
 
 	private ITaskProcessingManager&MockObject $taskProcessingManager;
 	private IGroupManager&MockObject $groupManager;
+	private TaskProcessingService&MockObject $taskProcessingService;
 	private AssistantApiController $controller;
 
 	protected function setUp(): void {
 		parent::setUp();
 		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
 		$this->groupManager = $this->createMock(IGroupManager::class);
+		$this->taskProcessingService = $this->createMock(TaskProcessingService::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
@@ -42,7 +47,7 @@ class AssistantApiControllerTaskErrorTest extends TestCase {
 			$this->createMock(IRequest::class),
 			$l10n,
 			$this->createMock(AssistantService::class),
-			$this->createMock(TaskProcessingService::class),
+			$this->taskProcessingService,
 			$this->createMock(LoggerInterface::class),
 			'alice',
 			$this->taskProcessingManager,
@@ -106,5 +111,26 @@ class AssistantApiControllerTaskErrorTest extends TestCase {
 			'userFacingErrorMessage' => null,
 			'error_details' => 'cURL error 28: Operation timed out',
 		], $response->getData());
+	}
+
+	/**
+	 * @dataProvider fileActionErrorDataProvider
+	 */
+	public function testFileActionErrorCode(?\Throwable $previous, string $expected): void {
+		$this->taskProcessingService->method('runFileAction')
+			->willThrowException(new TaskProcessingException('Impossible to schedule the task', previous: $previous));
+
+		$response = $this->controller->runFileAction(42, 'core:text2text:summary');
+
+		self::assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		self::assertSame($expected, $response->getData()['error_code']);
+	}
+
+	public function fileActionErrorDataProvider(): array {
+		return [
+			[new PreConditionNotMetException(), ErrorCode::NO_PROVIDER],
+			[new NotPermittedException(), ErrorCode::UNSUPPORTED_FILE],
+			[null, ErrorCode::UNKNOWN],
+		];
 	}
 }

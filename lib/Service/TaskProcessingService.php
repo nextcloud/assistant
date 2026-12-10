@@ -119,7 +119,7 @@ class TaskProcessingService {
 				: ['input' => $this->assistantService->parseTextFromFile($userId, fileId: $fileId)];
 		} catch (NotPermittedException|GenericFileException|LockedException|\OCP\Files\NotFoundException|Exception $e) {
 			$this->logger->warning('Assistant runFileAction, impossible to read the file action input file', ['exception' => $e]);
-			throw new Exception('Impossible to read the file action input file');
+			throw new Exception('Impossible to read the file action input file', previous: $e);
 		}
 		$task = new Task(
 			$taskTypeId,
@@ -132,7 +132,7 @@ class TaskProcessingService {
 			$this->taskProcessingManager->scheduleTask($task);
 		} catch (PreConditionNotMetException|ValidationException|Exception|UnauthorizedException $e) {
 			$this->logger->warning('Assistant runFileAction, impossible to schedule the task', ['exception' => $e]);
-			throw new Exception('Impossible to schedule the task');
+			throw new Exception('Impossible to schedule the task', previous: $e);
 		}
 		$taskId = $task->getId();
 		if ($taskId === null) {

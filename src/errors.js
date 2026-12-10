@@ -200,3 +200,16 @@ export function getFriendlyError(error, { taskId = null } = {}) {
 		details: details.join('\n'),
 	}
 }
+
+/**
+ * Text for a toast about a failed action: what failed, what happened and what to do
+ *
+ * @param {string} action What failed, like "Error deleting message"
+ * @param {object|string} error See getFriendlyError()
+ * @return {string}
+ */
+export function getFriendlyErrorText(action, error) {
+	const { title, description } = getFriendlyError(error)
+	// shown as plain text, nothing to escape
+	return t('assistant', '{action}. {title}. {description}', { action, title, description }, undefined, { escape: false })
+}
