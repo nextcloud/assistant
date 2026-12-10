@@ -10,6 +10,7 @@ namespace OCA\Assistant\Controller;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\MeetingPrepService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
@@ -33,6 +34,7 @@ class ConfigController extends Controller {
 		private AgentSkillsService $agentSkillsService,
 		private ?string $userId,
 		private IEventDispatcher $eventDispatcher,
+		private MeetingPrepService $meetingPrepService,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -56,8 +58,15 @@ class ConfigController extends Controller {
 		if (array_key_exists(McpServersService::USER_CONFIG_KEY, $values)) {
 			return new DataResponse('MCP servers cannot be set here', Http::STATUS_BAD_REQUEST);
 		}
+		if (isset($values[MeetingPrepService::MINUTES_CONFIG_KEY])
+			&& !in_array($values[MeetingPrepService::MINUTES_CONFIG_KEY], MeetingPrepService::MINUTES_OPTIONS, true)) {
+			return new DataResponse('Invalid meeting preparation time', Http::STATUS_BAD_REQUEST);
+		}
 		foreach ($values as $key => $value) {
 			$this->config->setUserValue($this->userId, Application::APP_ID, $key, $value);
+		}
+		if (($values[MeetingPrepService::ENABLED_CONFIG_KEY] ?? null) === '1') {
+			$this->meetingPrepService->scheduleJob($this->userId);
 		}
 		return new DataResponse(1);
 	}

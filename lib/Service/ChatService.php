@@ -57,10 +57,11 @@ class ChatService {
 	}
 
 	/**
+	 * @param string $context added to the instructions, e.g. what the conversation is about
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = ''): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -75,7 +76,7 @@ class ChatService {
 			$timestamp = intdiv($timestamp, 1000);
 		}
 
-		$userInstructions = $this->getInstructions($userId, $user, 'chat');
+		$userInstructions = self::joinInstructions([$this->getInstructions($userId, $user, 'chat'), $context]);
 
 		$session = new Session();
 		$session->setUserId($userId);
@@ -801,7 +802,7 @@ class ChatService {
 	/**
 	 * Instruct the model to write in the language the user has configured for the Nextcloud UI
 	 */
-	private function getUserLanguageInstructions(?IUser $user): string {
+	public function getUserLanguageInstructions(?IUser $user): string {
 		$languageCode = $this->l10nFactory->getUserLanguage($user);
 		// e.g. "German (de)", or just the code if the intl extension is missing or does not know it
 		$languageName = class_exists(\Locale::class) ? \Locale::getDisplayLanguage($languageCode, 'en') : '';

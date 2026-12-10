@@ -209,6 +209,22 @@ class NotificationService {
 		$manager->notify($notification);
 	}
 
+	public function sendMeetingPrepNotification(string $userId, int $sessionId, string $eventTitle, string $startTime): void {
+		$manager = $this->notificationManager;
+		$notification = $manager->createNotification();
+		$notification->setApp(Application::APP_ID)
+			->setUser($userId)
+			->setDateTime(new DateTime())
+			->setSubject('meeting_prep', [
+				'sessionId' => (string)$sessionId,
+				'eventTitle' => $eventTitle,
+				'startTime' => $startTime,
+			])
+			->setObject('session', (string)$sessionId);
+
+		$manager->notify($notification);
+	}
+
 	private function shouldNotifyOnSuccess(string $userId, Session $session): bool {
 		$assignmentId = $session->getAssignmentId();
 		if ($assignmentId === null) {

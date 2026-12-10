@@ -455,6 +455,26 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
+			case 'meeting_prep':
+				$subject = $l->t('Your meeting "%1$s" starts at %2$s', [$params['eventTitle'], $params['startTime']]);
+
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
+
+				$notification
+					->setParsedSubject($subject)
+					->setLink($this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId']]))
+					->setIcon($iconUrl);
+
+				$actionLabel = $l->t('Prepare');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
 			default:
 				// Unknown subject => Unknown notification => throw
 				throw new UnknownNotificationException();

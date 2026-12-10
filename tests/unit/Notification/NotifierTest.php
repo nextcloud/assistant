@@ -126,6 +126,21 @@ class NotifierTest extends TestCase {
 		$this->assertCount(1, $this->recorded['actions']);
 	}
 
+	public function testPrepareMeetingPrep(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('meeting_prep', [
+			'sessionId' => '42',
+			'eventTitle' => 'Launch planning',
+			'startTime' => '2:30 PM',
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Your meeting "Launch planning" starts at 2:30 PM', $this->recorded['parsedSubject']);
+		$this->assertSame('/route/assistant.assistant.getAssistantStandalonePage?sessionId=42', $this->recorded['link']);
+		$this->assertSame('Prepare', $this->recorded['actionLabel']);
+	}
+
 	public function testPrepareChatSuccessWithoutTarget(): void {
 		$notifier = $this->getNotifier();
 		$notification = $this->getNotification('chat_success', [
