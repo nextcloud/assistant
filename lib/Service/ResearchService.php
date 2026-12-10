@@ -9,12 +9,14 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Service;
 
+use OCA\Assistant\BackgroundJob\RunResearchJob;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Db\ResearchJob;
 use OCA\Assistant\Db\ResearchJobMapper;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\DB\Exception;
 use OCP\IDBConnection;
 use OCP\IL10N;
@@ -34,6 +36,7 @@ class ResearchService {
 		private SessionMapper $sessionMapper,
 		private ChatService $chatService,
 		private IManager $taskProcessingManager,
+		private IJobList $jobList,
 		private IL10N $l10n,
 		private ITimeFactory $timeFactory,
 		private IDBConnection $db,
@@ -45,7 +48,7 @@ class ResearchService {
 	}
 
 	/**
-	 * Adds the request to the chat session and creates the research
+	 * Adds the request to the chat session and queues the research, see ResearchRunner
 	 *
 	 * @return array{job: ResearchJob, messages: list<Message>}
 	 * @throws BadRequestException
@@ -84,6 +87,7 @@ class ResearchService {
 				$job->setCreatedAt($now);
 				$job->setUpdatedAt($now);
 				$this->researchJobMapper->insert($job);
+				$this->jobList->add(RunResearchJob::class, ['jobId' => $job->getId()]);
 				$reply = $this->chatService->createMessage(
 					$userId, $sessionId, Message::ROLE_ASSISTANT,
 					$this->l10n->t('I am researching this in your files. You can close this page, you will get a notification when the report is ready.'),

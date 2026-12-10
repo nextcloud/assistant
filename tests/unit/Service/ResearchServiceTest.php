@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
+use OCA\Assistant\BackgroundJob\RunResearchJob;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Db\ResearchJob;
@@ -19,6 +20,7 @@ use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\ResearchService;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\BackgroundJob\IJobList;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\TaskProcessing\IManager;
@@ -35,6 +37,7 @@ class ResearchServiceTest extends TestCase {
 	private ResearchJobMapper&MockObject $mapper;
 	private SessionMapper&MockObject $sessionMapper;
 	private ChatService&MockObject $chatService;
+	private IJobList&MockObject $jobList;
 	/** @var list<string> the available task types */
 	private array $taskTypes = [TextToTextChat::ID];
 
@@ -53,6 +56,7 @@ class ResearchServiceTest extends TestCase {
 			return $message;
 		});
 
+		$this->jobList = $this->createMock(IJobList::class);
 		$taskProcessingManager = $this->createMock(IManager::class);
 		$taskProcessingManager->method('getAvailableTaskTypeIds')->willReturnCallback(fn () => $this->taskTypes);
 
@@ -67,19 +71,21 @@ class ResearchServiceTest extends TestCase {
 			$this->sessionMapper,
 			$this->chatService,
 			$taskProcessingManager,
+			$this->jobList,
 			$l10n,
 			$timeFactory,
 			$this->createMock(IDBConnection::class),
 		);
 	}
 
-	public function testStartAddsTheRequestToTheChatAndCreatesTheResearch(): void {
+	public function testStartAddsTheRequestToTheChatAndQueuesTheResearch(): void {
 		$this->sessionMapper->method('exists')->with(self::USER_ID, self::SESSION_ID)->willReturn(true);
 		$this->chatService->method('getSessionMessages')->willReturn([]);
 		$this->mapper->expects($this->once())->method('insert')->willReturnCallback(static function (ResearchJob $job): ResearchJob {
 			$job->setId(self::JOB_ID);
 			return $job;
 		});
+		$this->jobList->expects($this->once())->method('add')->with(RunResearchJob::class, ['jobId' => self::JOB_ID]);
 
 		['job' => $job, 'messages' => $messages] = $this->service->start(self::USER_ID, self::SESSION_ID, '  Compare the CRM vendors ');
 

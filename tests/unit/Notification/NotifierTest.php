@@ -170,6 +170,38 @@ class NotifierTest extends TestCase {
 		$this->assertStringContainsString('has finished', $this->recorded['parsedSubject']);
 	}
 
+	public function testPrepareResearchSuccessLinksTheReport(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('research_success', [
+			'sessionId' => '42',
+			'title' => 'CRM options comparison',
+			'fileId' => 1234,
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Your research report is ready', $this->recorded['parsedSubject']);
+		$this->assertSame('CRM options comparison', $this->recorded['parsedMessage']);
+		$this->assertSame('/route/files.View.showFile?fileid=1234', $this->recorded['link']);
+		$this->assertSame('Open report', $this->recorded['actionLabel']);
+	}
+
+	public function testPrepareResearchFailureLinksTheChat(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('research_failure', [
+			'sessionId' => '42',
+			'title' => 'CRM options comparison',
+			'fileId' => null,
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Your research could not be finished', $this->recorded['parsedSubject']);
+		$this->assertSame('/route/assistant.assistant.getAssistantStandalonePage?sessionId=42', $this->recorded['link']);
+		$this->assertSame('https://cloud.example/apps/core/actions/error.svg', $this->recorded['icon']);
+		$this->assertSame('View chat', $this->recorded['actionLabel']);
+	}
+
 	public function testPrepareForeignAppThrows(): void {
 		$this->expectException(UnknownNotificationException::class);
 		$notifier = $this->getNotifier();

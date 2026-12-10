@@ -455,6 +455,27 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
+			case 'research_success':
+			case 'research_failure':
+				$succeeded = $notification->getSubject() === 'research_success';
+				$sessionLink = $this->url->linkToRouteAbsolute(Application::APP_ID . '.assistant.getAssistantStandalonePage', ['sessionId' => $params['sessionId']]);
+				$notification
+					->setParsedSubject($succeeded ? $l->t('Your research report is ready') : $l->t('Your research could not be finished'))
+					->setParsedMessage($params['title'])
+					->setLink($succeeded ? $this->url->linkToRouteAbsolute('files.View.showFile', ['fileid' => $params['fileId']]) : $sessionLink)
+					->setIcon($this->url->getAbsoluteURL($succeeded
+						? $this->url->imagePath(Application::APP_ID, 'app-dark.svg')
+						: $this->url->imagePath('core', 'actions/error.svg')));
+
+				$actionLabel = $succeeded ? $l->t('Open report') : $l->t('View chat');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($notification->getLink(), IAction::TYPE_WEB)
+					->setPrimary(true);
+				$notification->addParsedAction($action);
+
+				return $notification;
 			default:
 				// Unknown subject => Unknown notification => throw
 				throw new UnknownNotificationException();

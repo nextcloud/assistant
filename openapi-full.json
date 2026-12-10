@@ -9447,7 +9447,7 @@
             "post": {
                 "operationId": "research_api-start-research",
                 "summary": "Start a research",
-                "description": "Adds the request to the chat session and creates a research of it in the user's files.",
+                "description": "Adds the request to the chat session and researches it in the user's files in the background. The report is saved to the user's Assistant folder and linked in the chat session when it is ready.",
                 "tags": [
                     "research"
                 ],

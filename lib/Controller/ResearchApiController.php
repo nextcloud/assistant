@@ -43,7 +43,8 @@ class ResearchApiController extends OCSController {
 	/**
 	 * Start a research
 	 *
-	 * Adds the request to the chat session and creates a research of it in the user's files.
+	 * Adds the request to the chat session and researches it in the user's files in the background.
+	 * The report is saved to the user's Assistant folder and linked in the chat session when it is ready.
 	 *
 	 * @param int $sessionId The chat session to add the request and the result to
 	 * @param string $prompt What to research

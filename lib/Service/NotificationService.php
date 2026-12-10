@@ -11,6 +11,7 @@ use DateTime;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
+use OCA\Assistant\Db\ResearchJob;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\DB\Exception;
@@ -205,6 +206,28 @@ class NotificationService {
 			->setDateTime(new DateTime())
 			->setSubject($subject, $params)
 			->setObject('session', (string)$session->getId());
+
+		$manager->notify($notification);
+	}
+
+	public function sendResearchNotification(ResearchJob $job): void {
+		$params = [
+			'sessionId' => (string)$job->getSessionId(),
+			// the prompt can be too long for the notification table
+			'title' => mb_substr($job->getTitle() ?? $job->getPrompt(), 0, 256),
+			'fileId' => $job->getReportFileId(),
+		];
+		$subject = $job->getStatus() === ResearchJob::STATUS_SUCCEEDED
+			? 'research_success'
+			: 'research_failure';
+
+		$manager = $this->notificationManager;
+		$notification = $manager->createNotification();
+		$notification->setApp(Application::APP_ID)
+			->setUser($job->getUserId())
+			->setDateTime(new DateTime())
+			->setSubject($subject, $params)
+			->setObject('research', (string)$job->getId());
 
 		$manager->notify($notification);
 	}
