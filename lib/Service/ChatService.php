@@ -71,7 +71,7 @@ class ChatService {
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = '', ?string $systemPrompt = null, ?string $requesterUserId = null): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = '', ?string $systemPrompt = null, ?string $requesterUserId = null, ?string $roomToken = null): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -101,6 +101,7 @@ class ChatService {
 		$session->setAgencyConversationToken(null);
 		$session->setAgencyPendingActions(null);
 		$session->setRequesterUserId($requesterUserId);
+		$session->setRoomToken($roomToken);
 		try {
 			$this->sessionMapper->insert($session);
 		} catch (Exception $e) {

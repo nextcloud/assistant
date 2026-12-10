@@ -147,6 +147,27 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Lock the agent session rows of the given agent user and requester, so
+	 * that a concurrent get-or-create waits for the transaction to end before
+	 * it creates a second session for the same context. No-op on SQLite.
+	 *
+	 * @param string $userId The agent user id (owner of the sessions)
+	 * @param string $requesterUserId
+	 * @return void
+	 * @throws Exception
+	 */
+	public function lockAgentSessionsForRequester(string $userId, string $requesterUserId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)))
+			->forUpdate();
+		$result = $qb->executeQuery();
+		$result->closeCursor();
+	}
+
+	/**
 	 * Get the agent session owned by the given agent user that posts in the given Talk thread.
 	 *
 	 * @param string $userId The agent user id (owner of the session)

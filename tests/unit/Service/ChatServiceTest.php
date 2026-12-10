@@ -304,6 +304,28 @@ class ChatServiceTest extends TestCase {
 		$this->service->regenerateMessage(null, 1, 1);
 	}
 
+	public function testCreateChatSessionStoresTheRoomToken(): void {
+		$session = $this->service->createChatSession(
+			self::TEST_USER,
+			title: 'My session',
+			requesterUserId: self::OTHER_USER,
+			roomToken: 'the-room-token',
+		);
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertSame('the-room-token', $stored->getRoomToken());
+		$this->assertSame(self::OTHER_USER, $stored->getRequesterUserId());
+	}
+
+	public function testCreateChatSessionWithoutRoomToken(): void {
+		$session = $this->service->createChatSession(self::TEST_USER, title: 'My session');
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertNull($stored->getRoomToken());
+	}
+
 	public function testDeleteSessions(): void {
 		$session1 = $this->createSession(self::TEST_USER);
 		$session2 = $this->createSession(self::TEST_USER);
