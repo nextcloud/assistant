@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Service;
 
+use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\BackgroundJob\RunResearchJob;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
@@ -20,6 +21,7 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\DB\Exception;
+use OCP\IAppConfig;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\TaskProcessing\IManager;
@@ -42,11 +44,32 @@ class ResearchService {
 		private IL10N $l10n,
 		private ITimeFactory $timeFactory,
 		private IDBConnection $db,
+		private IAppConfig $appConfig,
+		private TaskRuntimeEstimator $taskRuntimeEstimator,
 	) {
 	}
 
 	public function isAvailable(): bool {
 		return in_array(TextToTextChat::ID, $this->taskProcessingManager->getAvailableTaskTypeIds(), true);
+	}
+
+	/**
+	 * Estimates a research before it is started: the number of files it reads at most, and the seconds it takes,
+	 * from how long the chat model takes on this server, or null if that is not known
+	 *
+	 * @return array{max_files: int, duration: ?int}
+	 * @throws InternalException
+	 */
+	public function estimate(): array {
+		try {
+			$modelCallDuration = $this->taskRuntimeEstimator->estimate(TextToTextChat::ID, ResearchRunner::TASK_APP_ID);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		return [
+			'max_files' => max(1, $this->appConfig->getValueInt(Application::APP_ID, 'research_max_files', ResearchRunner::DEFAULT_MAX_FILES, lazy: true)),
+			'duration' => $modelCallDuration !== null ? $modelCallDuration * ResearchRunner::MODEL_CALLS : null,
+		];
 	}
 
 	/**

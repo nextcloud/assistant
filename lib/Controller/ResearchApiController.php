@@ -82,6 +82,32 @@ class ResearchApiController extends OCSController {
 	}
 
 	/**
+	 * Estimate a research
+	 *
+	 * Tells the user what a research involves before it is started. The duration is based on how long the chat model
+	 * took for earlier tasks on this server, or on what the chat provider expects.
+	 *
+	 * @return DataResponse<Http::STATUS_OK, array{max_files: int, duration: ?int}, array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>
+	 *
+	 * 200: The number of files a research reads at most and its usual duration in seconds, null if unknown
+	 * 403: User not logged in
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['research'])]
+	#[ApiRoute(verb: 'GET', url: '/research/estimate')]
+	public function getResearchEstimate(): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse('', Http::STATUS_FORBIDDEN);
+		}
+		try {
+			return new DataResponse($this->researchService->estimate());
+		} catch (InternalException $e) {
+			$this->logger->error('Error while estimating a research for user ' . $this->userId, ['exception' => $e]);
+			return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
 	 * Get the researches of a chat session
 	 *
 	 * @param int $sessionId The chat session
