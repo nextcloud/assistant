@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\AgentMapper;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
@@ -63,6 +64,7 @@ class ChatService {
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
 		private readonly IDateTimeZone $dateTimeZone,
+		private readonly AgentMapper $agentMapper,
 	) {
 	}
 
@@ -744,6 +746,9 @@ class ChatService {
 		// agent sessions belong to the agent user account: the memories to inject
 		// come from the human requester, not from the agent
 		$memoriesUserId = $session->getRequesterUserId() ?? $userId;
+		// agent sessions are scheduled with the agent's current personality,
+		// regular sessions use the instructions stored in the session
+		$sessionUserInstructions = $this->getAgentSessionUserInstructions($session);
 
 		// in the Talk integration a new human message supersedes the one currently
 		// being answered: the pending generation is cancelled (the task processing
@@ -787,23 +792,23 @@ class ChatService {
 			) {
 				// audio agency
 				$fileId = $audioAttachment['file_id'];
-				$taskId = $this->scheduleAgencyAudioTask($userId, $fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId(), $memoriesUserId, $identityLine);
+				$taskId = $this->scheduleAgencyAudioTask($userId, $fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId(), $memoriesUserId, $identityLine, $sessionUserInstructions);
 			} elseif ($this->isMultimodalContextAgentAvailable()) {
 				// multimodal agency
 				$prompt = $this->getAgencyTurnInput($session, $lastUserMessage->getContent());
 				$inputAttachments = array_map(static function (array $attachment) {
 					return $attachment['file_id'];
 				}, $lastAttachments);
-				$taskId = $this->scheduleAgencyMultimodalTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, $inputAttachments, $memoriesUserId, $identityLine);
+				$taskId = $this->scheduleAgencyMultimodalTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, $inputAttachments, $memoriesUserId, $identityLine, $sessionUserInstructions);
 			} else {
 				// classic agency
 				$prompt = $this->getAgencyTurnInput($session, $lastUserMessage->getContent());
-				$taskId = $this->scheduleAgencyTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
+				$taskId = $this->scheduleAgencyTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, userInstructions: $sessionUserInstructions, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
 			}
 		} else {
 			// classic chat
 			$identityLine = $this->getIdentityLine($session, $originRoomInfo);
-			$systemPrompt = $this->getSessionSystemPrompt($sessionId);
+			$systemPrompt = $sessionUserInstructions ?? $this->getSessionSystemPrompt($sessionId);
 			if ($identityLine !== null) {
 				$systemPrompt = $identityLine . "\n\n" . $systemPrompt;
 			}
@@ -1186,6 +1191,34 @@ class ChatService {
 	}
 
 	/**
+	 * The user instructions to use when scheduling a generation of an agent session:
+	 * the agent's current personality, so that a personality change also applies
+	 * to the sessions that were created with the previous one.
+	 * The stored system message is only used as a fallback, e.g. when the agent
+	 * user or the agent row is gone.
+	 *
+	 * @param Session $session
+	 * @return string|null Null when the session is not an agent session or the agent personality is not available
+	 */
+	private function getAgentSessionUserInstructions(Session $session): ?string {
+		$requesterUserId = $session->getRequesterUserId();
+		if ($requesterUserId === null) {
+			return null;
+		}
+		try {
+			$agent = $this->agentMapper->getByUserId($session->getUserId());
+		} catch (DoesNotExistException|Exception $e) {
+			return null;
+		}
+		$personality = $agent->getPersonality();
+		if ($personality === null || trim($personality) === '') {
+			return null;
+		}
+		// agent personalities can also address the human requester with {user}
+		return str_replace('{user}', $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId, $personality);
+	}
+
+	/**
 	 * Agent sessions are owned by the agent user account: without an explicit
 	 * statement, the model neither knows which agent it is, nor which human
 	 * user it is talking with. This describes both identities.
@@ -1521,6 +1554,7 @@ class ChatService {
 	 * Schedule a multimodal agency chat task
 	 *
 	 * @param list<int> $inputAttachments
+	 * @param string|null $userInstructions Instructions to pass to the agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1533,6 +1567,7 @@ class ChatService {
 		array $inputAttachments,
 		?string $memoriesUserId = null,
 		?string $identityLine = null,
+		?string $userInstructions = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
 		$this->checkIfSessionIsThinking($userId, $sessionId);
@@ -1545,7 +1580,7 @@ class ChatService {
 		$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID]['optionalInputShape'] ?? [];
-		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId);
+		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
 			\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID,
@@ -1621,6 +1656,8 @@ class ChatService {
 
 	/**
 	 * Schedule an agency audio chat task
+	 *
+	 * @param string|null $userInstructions Instructions to pass to the agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1633,6 +1670,7 @@ class ChatService {
 		int $queryMessageId,
 		?string $memoriesUserId = null,
 		?string $identityLine = null,
+		?string $userInstructions = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
 		$this->checkIfSessionIsThinking($userId, $sessionId);
@@ -1646,7 +1684,7 @@ class ChatService {
 		if (isset($optionalInputShape['memories'])) {
 			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		}
-		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId);
+		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
 			\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID,
