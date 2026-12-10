@@ -61,6 +61,7 @@ function registerSummarizeAction() {
 			const { default: axios } = await import('@nextcloud/axios')
 			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
+			const { getFriendlyErrorText } = await import('../errors.js')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2text:summary', { fileId: node.fileid })
 			try {
 				await axios.post(url)
@@ -71,7 +72,7 @@ function registerSummarizeAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				showError(getFriendlyErrorText(t('assistant', 'Failed to launch the AI file action'), error))
 			}
 			return null
 		},
@@ -100,6 +101,7 @@ function registerTtsAction() {
 			const { default: axios } = await import('@nextcloud/axios')
 			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
+			const { getFriendlyErrorText } = await import('../errors.js')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2speech', { fileId: node.fileid })
 			try {
 				await axios.post(url)
@@ -110,7 +112,7 @@ function registerTtsAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				showError(getFriendlyErrorText(t('assistant', 'Failed to launch the AI file action'), error))
 			}
 			return null
 		},
@@ -139,6 +141,7 @@ function registerSttAction() {
 			const { default: axios } = await import('@nextcloud/axios')
 			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
+			const { getFriendlyErrorText } = await import('../errors.js')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text', { fileId: node.fileid })
 			try {
 				await axios.post(url)
@@ -149,7 +152,7 @@ function registerSttAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				showError(getFriendlyErrorText(t('assistant', 'Failed to launch the AI file action'), error))
 			}
 			return null
 		},
@@ -178,6 +181,7 @@ function registerSttSubtitlesAction() {
 			const { default: axios } = await import('@nextcloud/axios')
 			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
+			const { getFriendlyErrorText } = await import('../errors.js')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text:subtitles', { fileId: node.fileid })
 			try {
 				await axios.post(url)
@@ -188,7 +192,7 @@ function registerSttSubtitlesAction() {
 				)
 			} catch (error) {
 				console.error(error)
-				showError(t('assistant', 'Failed to launch the AI file action'))
+				showError(getFriendlyErrorText(t('assistant', 'Failed to launch the AI file action'), error))
 			}
 			return null
 		},

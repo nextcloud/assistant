@@ -361,7 +361,7 @@ import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
 import { SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
-import { getFriendlyError } from '../../errors.js'
+import { getFriendlyError, getFriendlyErrorText } from '../../errors.js'
 import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
@@ -759,7 +759,7 @@ export default {
 			} catch (error) {
 				win?.close()
 				console.error('openAgentFolder error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error opening the folder'))
+				showError(getFriendlyErrorText(t('assistant', 'Error opening the folder'), error))
 			}
 		},
 		onUserScroll() {
@@ -835,7 +835,7 @@ export default {
 				}
 			} catch (error) {
 				console.error('check session error:', error)
-				showError(t('assistant', 'Error checking if the session is thinking'))
+				showError(getFriendlyErrorText(t('assistant', 'Error checking if the session is thinking'), error))
 			} finally {
 				if (this.pollPositionSessionId === sessionId) {
 					cancelTaskPositionPolling()
@@ -976,7 +976,7 @@ export default {
 				session.title = newTitle
 			} catch (error) {
 				console.error('updateTitle error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error updating title of conversation'))
+				showError(getFriendlyErrorText(t('assistant', 'Error updating title of conversation'), error))
 			} finally {
 				this.loading.updateTitle = false
 			}
@@ -1081,7 +1081,7 @@ export default {
 			} catch (error) {
 				console.error('generateSessionTitle error:', error)
 				if (!silent) {
-					showError(error?.response?.data?.error ?? t('assistant', 'Error generating a title for the conversation'))
+					showError(getFriendlyErrorText(t('assistant', 'Error generating a title for the conversation'), error))
 				}
 			} finally {
 				this.updateTitleGenerationCount(sessionId, -1)
@@ -1112,7 +1112,7 @@ export default {
 				}
 				console.error('Title generation error:', error)
 				if (!silent) {
-					showError(error?.response?.data?.error ?? t('assistant', 'Error getting the generated title for the conversation'))
+					showError(getFriendlyErrorText(t('assistant', 'Error getting the generated title for the conversation'), error))
 				}
 			} finally {
 				this.updateTitleGenerationCount(sessionId, -1)
@@ -1288,7 +1288,7 @@ export default {
 				}
 			} catch (error) {
 				console.error('deleteSessions error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error deleting conversations'))
+				showError(getFriendlyErrorText(t('assistant', 'Error deleting conversations'), error))
 			} finally {
 				this.loading.sessionsDelete = false
 				this.sessionIdsToDelete = null
@@ -1373,7 +1373,7 @@ export default {
 				console.error('searchMessages error:', error)
 				this.searchedQuery = query
 				this.searchResults = []
-				showError(error?.response?.data?.error ?? t('assistant', 'Error searching messages'))
+				showError(getFriendlyErrorText(t('assistant', 'Error searching messages'), error))
 			} finally {
 				if (this.searchAxiosController === controller) {
 					this.searchAxiosController = null
@@ -1481,7 +1481,7 @@ export default {
 				this.sessions = []
 				console.error('fetchSessions error:', error)
 				const fallbackError = this.isAssignment ? t('assistant', 'Error fetching assignments') : t('assistant', 'Error fetching conversations')
-				showError(error?.response?.data?.error ?? fallbackError)
+				showError(getFriendlyErrorText(fallbackError, error))
 				return null
 			}
 		},
@@ -1495,7 +1495,7 @@ export default {
 				this.messages = this.messages.filter((message) => message.id !== messageId)
 			} catch (error) {
 				console.error('deleteMessage error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error deleting message'))
+				showError(getFriendlyErrorText(t('assistant', 'Error deleting message'), error))
 			} finally {
 				this.loading.messageDelete = false
 			}
@@ -1562,7 +1562,7 @@ export default {
 				this.messages = null
 				this.messagesAxiosController = null
 				console.error('fetchMessages error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error fetching messages'))
+				showError(getFriendlyErrorText(t('assistant', 'Error fetching messages'), error))
 				return false
 			}
 		},
@@ -1604,7 +1604,7 @@ export default {
 			} catch (error) {
 				this.loading.newHumanMessage = false
 				console.error('newMessage error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new message'))
+				showError(getFriendlyErrorText(t('assistant', 'Error creating a new message'), error))
 			}
 		},
 
@@ -1631,7 +1631,7 @@ export default {
 			} catch (error) {
 				this.loading.newSession = false
 				console.error('newSession error:', error)
-				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new conversation'))
+				showError(getFriendlyErrorText(t('assistant', 'Error creating a new conversation'), error))
 			}
 		},
 

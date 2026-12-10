@@ -3218,10 +3218,14 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "error"
+                                                        "error",
+                                                        "error_code"
                                                     ],
                                                     "properties": {
                                                         "error": {
+                                                            "type": "string"
+                                                        },
+                                                        "error_code": {
                                                             "type": "string"
                                                         }
                                                     }

@@ -31,6 +31,9 @@ use OCP\IRequest;
 use OCP\Lock\LockedException;
 use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
 use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
+use OCP\TaskProcessing\Exception\PreConditionNotMetException;
+use OCP\TaskProcessing\Exception\UnauthorizedException as TaskProcessingUnauthorizedException;
+use OCP\TaskProcessing\Exception\ValidationException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
@@ -504,7 +507,7 @@ class AssistantApiController extends OCSController {
 	 *
 	 * @param int $fileId The input file ID
 	 * @param string $taskTypeId The task type of the operation to perform
-	 * @return DataResponse<Http::STATUS_OK, array{version: float, tooltip: string}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{version: float, tooltip: string}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string, error_code: string}, array{}>
 	 *
 	 * 200: The task has been scheduled successfully
 	 * 400: There was an issue while scheduling the task
@@ -532,7 +535,16 @@ class AssistantApiController extends OCSController {
 				'tooltip' => $message,
 			]);
 		} catch (Exception|Throwable $e) {
-			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+			$previous = $e->getPrevious();
+			$errorCode = match (true) {
+				$previous instanceof PreConditionNotMetException => ErrorCode::NO_PROVIDER,
+				$previous instanceof ValidationException => ErrorCode::INVALID_INPUT,
+				$previous instanceof TaskProcessingUnauthorizedException => ErrorCode::FORBIDDEN,
+				$previous instanceof NotPermittedException, $previous instanceof GenericFileException,
+				$previous instanceof LockedException, $previous instanceof \OCP\Files\NotFoundException => ErrorCode::UNSUPPORTED_FILE,
+				default => ErrorCode::UNKNOWN,
+			};
+			return new DataResponse(['error' => $e->getMessage(), 'error_code' => $errorCode], Http::STATUS_BAD_REQUEST);
 		}
 	}
 
