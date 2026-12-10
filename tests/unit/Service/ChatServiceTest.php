@@ -231,24 +231,10 @@ class ChatServiceTest extends TestCase {
 		$this->assertSame($sourceMessage->getContent(), $messages[1]->getContent());
 	}
 
-	public function testCreateSessionFromMessageWithoutTextDoesNotQuoteIt(): void {
-		$sourceSession = $this->createSession(self::TEST_USER);
-		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null, '');
-		$plainSession = $this->service->createChatSession(self::TEST_USER);
-		$this->createdSessionIds[self::TEST_USER][] = $plainSession->getId();
-
-		$session = $this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $sourceMessage->getId());
-		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
-
-		$this->assertSame(
-			$this->getAllMessages($plainSession->getId())[0]->getContent(),
-			$this->getAllMessages($session->getId())[0]->getContent(),
-		);
-	}
-
 	public function testCreateSessionFromMessageRefusesOtherMessages(): void {
 		$sourceSession = $this->createSession(self::TEST_USER);
 		$humanMessage = $this->createMessage($sourceSession->getId());
+		$messageWithoutText = $this->createAssistantMessage($sourceSession->getId(), null, " \n ");
 		$otherSession = $this->createSession(self::TEST_USER);
 		$messageOfOtherSession = $this->createAssistantMessage($otherSession->getId(), null);
 		$sessionCount = count($this->sessionMapper->getUserSessions(self::TEST_USER, false));
@@ -256,6 +242,11 @@ class ChatServiceTest extends TestCase {
 		try {
 			$this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $humanMessage->getId());
 			$this->fail('A human message must not start a conversation');
+		} catch (BadRequestException) {
+		}
+		try {
+			$this->service->createSessionFromMessage(self::TEST_USER, $sourceSession->getId(), $messageWithoutText->getId());
+			$this->fail('A message without text must not start a conversation');
 		} catch (BadRequestException) {
 		}
 		try {

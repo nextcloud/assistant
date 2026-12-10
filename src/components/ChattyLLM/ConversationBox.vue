@@ -59,8 +59,6 @@ import NoSession from './NoSession.vue'
 
 import { loadState } from '@nextcloud/initial-state'
 
-import { SHAPE_TYPE_NAMES } from '../../constants.js'
-
 export default {
 	name: 'ConversationBox',
 
@@ -143,12 +141,12 @@ export default {
 	methods: {
 		/**
 		 * @param {object} message A chat message
-		 * @return {boolean} Whether the message is a task output with text or files a new chat can start from
+		 * @return {boolean} Whether the message is a task output with text a new chat can start from
 		 */
 		canChatAbout(message) {
 			return message.role === 'assistant'
 				&& !!message.ocp_task_id
-				&& (!!message.content?.trim() || (message.attachments ?? []).some(a => a.type === SHAPE_TYPE_NAMES.File))
+				&& !!message.content?.trim()
 		},
 		deleteMessage(messageId) {
 			console.debug('Convo box deleteMessage id:', messageId)

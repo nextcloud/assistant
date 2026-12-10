@@ -457,6 +457,9 @@ class ChatService {
 		if ($sourceMessage->getRole() !== Message::ROLE_ASSISTANT) {
 			throw new BadRequestException($this->l10n->t('Only an assistant message can start a conversation'));
 		}
+		if (trim($sourceMessage->getContent()) === '') {
+			throw new BadRequestException($this->l10n->t('Only a message with text can start a conversation'));
+		}
 		try {
 			$sourceSession = $this->sessionMapper->getUserSession($userId, $sessionId);
 		} catch (DoesNotExistException $e) {
@@ -528,10 +531,8 @@ class ChatService {
 	 * Quote the message a conversation starts with, for an agent that does not get it from a previous conversation
 	 */
 	private static function getCopiedMessageContext(Message $message): string {
-		$content = self::truncate(trim($message->getContent()), self::MAX_COPIED_MESSAGE_LENGTH);
-		return $content !== ''
-			? "The conversation starts with this message of yours:\n\n" . $content
-			: '';
+		return "The conversation starts with this message of yours:\n\n"
+			. self::truncate(trim($message->getContent()), self::MAX_COPIED_MESSAGE_LENGTH);
 	}
 
 	private static function truncate(string $text, int $maxLength): string {
