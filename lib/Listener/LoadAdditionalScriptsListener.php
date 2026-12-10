@@ -16,6 +16,8 @@ use OCP\IAppConfig;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToImage;
+use OCP\TaskProcessing\TaskTypes\TextToText;
+use OCP\TaskProcessing\TaskTypes\TextToTextChat;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
 use OCP\Util;
 
@@ -49,6 +51,9 @@ class LoadAdditionalScriptsListener implements IEventListener {
 		$this->initialStateService->provideInitialState('stt-subtitles-available', $sttSubtitlesAvailable);
 		$this->initialStateService->provideInitialState('tts-available', $ttsAvailable);
 		$this->initialStateService->provideInitialState('summarize-available', $summarizeAvailable);
+		// the comparison runs text2text tasks and is shown in the chat
+		$compareAvailable = array_key_exists(TextToText::ID, $availableTaskTypes) && array_key_exists(TextToTextChat::ID, $availableTaskTypes);
+		$this->initialStateService->provideInitialState('compare-available', $compareAvailable);
 		Util::addInitScript(Application::APP_ID, Application::APP_ID . '-fileActions');
 
 		// New file menu to generate images
