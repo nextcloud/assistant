@@ -424,6 +424,10 @@ class ChatServiceAgencyTest extends TestCase {
 	/**
 	 * The generation tasks of agent sessions must describe the human requester
 	 * and the agent: without it, the model would not know either identity.
+	 *
+	 * The agency tools run under the agent user account: the line must tell
+	 * the model that "my" refers to the requester, and that the tool results
+	 * are the agent's data, not the requester's.
 	 */
 	public function testAgentSessionsGetTheIdentityLine(): void {
 		$session = new Session();
@@ -445,6 +449,11 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->assertStringContainsString('agent_user_id', $userInstructions);
 		$this->assertStringContainsString(self::USER_ID, $userInstructions);
 		$this->assertStringContainsString('My Group Room', $userInstructions);
+		// the tools run as the agent: "my" means the requester, the tool
+		// results are the agent's data and must not be passed off as theirs
+		$this->assertStringContainsString('my", "mine" or "me", they mean themselves', $userInstructions);
+		$this->assertStringContainsString('Your tools run under your own account', $userInstructions);
+		$this->assertStringContainsString('not the data of the user you are assisting', $userInstructions);
 		// the session instructions must still be part of the agent context
 		$this->assertStringContainsString(self::USER_INSTRUCTIONS, $userInstructions);
 	}

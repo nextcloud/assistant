@@ -1140,6 +1140,10 @@ class ChatService {
 	 * statement, the model neither knows which agent it is, nor which human
 	 * user it is talking with. This describes both identities.
 	 *
+	 * The agency tools run under the agent user account, so their data is the
+	 * agent's: the line also tells the model that "my" refers to the requester
+	 * and that it must not pass off the tool results as the requester's data.
+	 *
 	 * @param Session $session
 	 * @param string|null $originRoomInfo The name of the Talk room where the
 	 *                                    conversation started, when it is not
@@ -1154,11 +1158,14 @@ class ChatService {
 		$agentUserId = $session->getUserId();
 		$agentDisplayName = $this->userManager->get($agentUserId)?->getDisplayName() ?: $agentUserId;
 		$requesterDisplayName = $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId;
-		$identityLine = $this->l10n->t('You, the assistant, are "%1$s" (account "@%2$s").', [$agentDisplayName, $agentUserId])
-			. ' ' . $this->l10n->t('You are assisting %1$s (account "@%2$s") through Talk.', [$requesterDisplayName, $requesterUserId])
-			. ' ' . $this->l10n->t('When asked who you are talking with, e.g. "who am I" or "who are you talking to", refer to the human identity. When asked "who are you", refer to your own assistant identity.');
+		$identityLine = sprintf('You, the assistant, are "%s" (account "@%s").', $agentDisplayName, $agentUserId)
+			. ' ' . sprintf('You are assisting %s (account "@%s") through Talk.', $requesterDisplayName, $requesterUserId)
+			. ' When asked who you are talking with, e.g. "who am I" or "who are you talking to", refer to the human identity. When asked "who are you", refer to your own assistant identity.'
+			. ' When the user says "my", "mine" or "me", they mean themselves, not you.'
+			. ' Your tools run under your own account: data listed or found by a tool (conversations, calendar events, mails, files, ...) is your data, not the data of the user you are assisting.'
+			. ' When the user asks about their own data, say that you cannot access their account, and do not present your own data as theirs.';
 		if ($originRoomInfo !== null) {
-			$identityLine .= ' ' . $this->l10n->t('The conversation started in the Talk room "%s".', [$originRoomInfo]);
+			$identityLine .= ' ' . sprintf('The conversation started in the Talk room "%s".', $originRoomInfo);
 		}
 		return $identityLine;
 	}
