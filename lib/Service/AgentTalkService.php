@@ -1718,7 +1718,7 @@ class AgentTalkService {
 			// only the human user the agent session is dedicated to may stop it
 			return;
 		}
-		if (!$this->canRequesterAccessAgent($session, $humanUserId)) {
+		if (!$this->agentsService->canRequesterAccessAgent($session, $humanUserId)) {
 			// the requester may have lost the access to the agent since the message was sent
 			return;
 		}
@@ -1787,7 +1787,7 @@ class AgentTalkService {
 			// the reaction was not added by the human user the agent session is dedicated to
 			return;
 		}
-		if (!$this->canRequesterAccessAgent($session, $humanUserId)) {
+		if (!$this->agentsService->canRequesterAccessAgent($session, $humanUserId)) {
 			// the requester may have lost the access to the agent since the confirmation
 			// was requested: they must not be able to run an action with the agent's rights
 			return;
@@ -2233,20 +2233,6 @@ class AgentTalkService {
 			throw new AgentUserException('Agent user ' . $session->getUserId() . ' not found');
 		}
 		return $agent;
-	}
-
-	/**
-	 * Whether the human requester of an agent session still has the access to the agent:
-	 * the ACL is re-checked on every interaction, the requester may have been
-	 * removed from the agent access list since the session was created.
-	 */
-	private function canRequesterAccessAgent(Session $session, string $humanUserId): bool {
-		$agent = $this->agentsService->getAgentByUserId($session->getUserId());
-		if ($agent === null) {
-			return false;
-		}
-		$humanUser = $this->userManager->get($humanUserId);
-		return $humanUser !== null && $this->agentsService->canUserAccessAgent($agent, $humanUser);
 	}
 
 }
