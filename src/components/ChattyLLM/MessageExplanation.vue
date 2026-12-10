@@ -7,16 +7,17 @@
 		:aria-labelledby="titleId"
 		@keydown.esc.stop="$emit('close')">
 		<div class="message-explanation__header">
-			<NcIconSvgWrapper class="message-explanation__icon" :svg="psychologyAltSvg" :size="20" />
+			<NcIconSvgWrapper class="message-explanation__icon" :svg="psychologyAltSvg" :size="16" />
 			<span :id="titleId" class="message-explanation__title">
 				{{ t('assistant', 'Why did you do that?') }}
 			</span>
 			<NcButton variant="tertiary"
+				size="small"
 				:aria-label="t('assistant', 'Close explanation')"
 				:title="t('assistant', 'Close explanation')"
 				@click="$emit('close')">
 				<template #icon>
-					<NcIconSvgWrapper :svg="closeSvg" :size="20" />
+					<NcIconSvgWrapper :svg="closeSvg" :size="16" />
 				</template>
 			</NcButton>
 		</div>
@@ -27,7 +28,7 @@
 			</div>
 			<div v-else-if="error !== null" class="message-explanation__error">
 				<p>{{ error }}</p>
-				<NcButton @click="load">
+				<NcButton variant="tertiary" size="small" @click="load">
 					{{ t('assistant', 'Try again') }}
 				</NcButton>
 			</div>
@@ -195,10 +196,8 @@ export default {
 <style lang="scss" scoped>
 .message-explanation {
 	margin: calc(var(--default-grid-baseline) * 2) 0 var(--default-grid-baseline) 2.6em;
-	padding: var(--default-grid-baseline) calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 3);
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-container);
-	background-color: var(--color-main-background);
+	padding-inline-start: calc(var(--default-grid-baseline) * 3);
+	border-inline-start: 2px solid var(--color-border);
 
 	&__header {
 		display: flex;
@@ -212,7 +211,8 @@ export default {
 
 	&__title {
 		flex: 1 1 auto;
-		font-weight: bold;
+		color: var(--color-text-maxcontrast);
+		font-size: var(--font-size-small, 13px);
 	}
 
 	&__loading {

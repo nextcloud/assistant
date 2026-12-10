@@ -74,13 +74,16 @@
 					</NcPopover>
 					<NcButton v-if="canExplain"
 						ref="explainButton"
+						class="message__explain-toggle"
+						variant="tertiary"
+						size="small"
 						:aria-label="t('assistant', 'Why did you do that?')"
 						:title="t('assistant', 'Why did you do that?')"
 						:aria-expanded="explanationOpen ? 'true' : 'false'"
 						:aria-controls="'message-explanation-' + message.id"
 						@click="explanationOpen = !explanationOpen">
 						<template #icon>
-							<NcIconSvgWrapper :svg="psychologyAltSvg" :size="20" />
+							<NcIconSvgWrapper :svg="psychologyAltSvg" :size="16" />
 						</template>
 					</NcButton>
 				</div>
@@ -439,5 +442,14 @@ export default {
 	max-width: 500px;
 	max-height: 400px;
 	overflow-y: auto;
+}
+
+.message__explain-toggle {
+	color: var(--color-text-maxcontrast);
+
+	&:hover,
+	&:focus-visible {
+		color: var(--color-main-text);
+	}
 }
 </style>
