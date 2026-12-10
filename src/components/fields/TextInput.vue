@@ -235,6 +235,9 @@ export default {
 		onEditorUpdate(rawValue) {
 			const editable = this.$refs.input?.$refs?.contenteditable
 				?? this.$refs.input?.$el?.querySelector?.('[contenteditable]')
+			if (!editable) {
+				console.warn('[Assistant] Editable element of NcRichContenteditable not found, HTML entities in the value are not decoded')
+			}
 			const text = editable ? richEditorHtmlToText(editable.innerHTML) : rawValue
 			this.editorRawValue = rawValue
 			this.editorTextValue = text
