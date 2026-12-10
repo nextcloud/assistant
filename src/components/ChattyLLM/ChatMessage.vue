@@ -34,11 +34,13 @@
 				<div style="display: flex; gap: 5px">
 					<NcPopover v-if="message.reasoning">
 						<template #trigger>
-							<NcButton
+							<NcButton class="message__header__info-button"
+								variant="tertiary"
+								size="small"
 								:aria-label="t('assistant', 'Reasoning content')"
 								:title="t('assistant', 'Reasoning content')">
 								<template #icon>
-									<ReasoningContentIcon :size="20" />
+									<ReasoningContentIcon :size="16" />
 								</template>
 							</NcButton>
 						</template>
@@ -53,11 +55,13 @@
 					</NcPopover>
 					<NcPopover v-if="parsedSources.length && !streaming">
 						<template #trigger>
-							<NcButton
+							<NcButton class="message__header__info-button"
+								variant="tertiary"
+								size="small"
 								:aria-label="t('assistant', 'Information sources & actions')"
 								:title="t('assistant', 'Information sources & actions')">
 								<template #icon>
-									<ToolInformationIcon :size="20" />
+									<ToolInformationIcon :size="16" />
 								</template>
 							</NcButton>
 						</template>
@@ -408,5 +412,14 @@ export default {
 	max-width: 500px;
 	max-height: 400px;
 	overflow-y: auto;
+}
+
+.message__header__info-button {
+	color: var(--color-text-maxcontrast);
+
+	&:hover,
+	&:focus-visible {
+		color: var(--color-main-text);
+	}
 }
 </style>
