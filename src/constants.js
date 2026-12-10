@@ -99,6 +99,11 @@ export const TASK_TYPE_INPUT_MIME_TYPES = {
 	'core:audio2text:subtitles': VALID_AUDIO_AND_VIDEO_MIME_TYPES,
 }
 
+export const TRANSLATABLE_DOCUMENT_MIME_TYPES = [
+	'application/vnd.openxmlformats-officedocument.wordprocessingml.document', // docx
+	'application/vnd.oasis.opendocument.text', // odt
+]
+
 export const VALID_TEXT_MIME_TYPES = [
 	'text/rtf',
 	'text/plain',

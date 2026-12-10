@@ -10,7 +10,8 @@ import CreationSvgIcon from '@mdi/svg/svg/creation.svg?raw'
 import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?raw'
 import TTSSymbol from '@material-symbols/svg-700/outlined/text_to_speech.svg?raw'
 import STTSymbol from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
-import { VALID_AUDIO_AND_VIDEO_MIME_TYPES, VALID_TEXT_MIME_TYPES } from '../constants.js'
+import TranslateSymbol from '@material-symbols/svg-700/outlined/translate.svg?raw'
+import { TRANSLATABLE_DOCUMENT_MIME_TYPES, VALID_AUDIO_AND_VIDEO_MIME_TYPES, VALID_TEXT_MIME_TYPES } from '../constants.js'
 import { isMimeTypeAccepted } from '../utils.js'
 
 const actionIgnoreLists = [
@@ -196,20 +197,48 @@ function registerSttSubtitlesAction() {
 	registerFileAction(sttSubtitlesAction)
 }
 
+function registerTranslateAction() {
+	const translateAction = {
+		id: 'assistant-translate',
+		parent: 'assistant-group',
+		displayName: () => t('assistant', 'Translate…'),
+		enabled({ nodes, view }) {
+			return !actionIgnoreLists.includes(view.id)
+				&& nodes.length === 1
+				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
+				&& nodes.every(({ type }) => type === FileType.File)
+				&& nodes.every(({ mime }) => TRANSLATABLE_DOCUMENT_MIME_TYPES.includes(mime))
+		},
+		iconSvgInline: () => TranslateSymbol,
+		order: 0,
+		async exec({ nodes }) {
+			const { spawnDialog } = await import('@nextcloud/vue/functions/dialog')
+			const { default: TranslateDocumentDialog } = await import('../components/Translate/TranslateDocumentDialog.vue')
+			await spawnDialog(TranslateDocumentDialog, { fileId: nodes[0].fileid, fileName: nodes[0].basename })
+			return null
+		},
+	}
+	registerFileAction(translateAction)
+}
+
 const assistantEnabled = loadState('assistant', 'assistant-enabled', false)
 const summarizeAvailable = loadState('assistant', 'summarize-available', false)
 const sttAvailable = loadState('assistant', 'stt-available', false)
 const sttSubtitlesAvailable = loadState('assistant', 'stt-subtitles-available', false)
 const ttsAvailable = loadState('assistant', 'tts-available', false)
+const translateAvailable = loadState('assistant', 'translate-available', false)
 
 if (assistantEnabled) {
-	if (summarizeAvailable || sttAvailable || sttSubtitlesAvailable || ttsAvailable) {
+	if (summarizeAvailable || sttAvailable || sttSubtitlesAvailable || ttsAvailable || translateAvailable) {
 		const groupMimeTypes = []
 		if (summarizeAvailable || ttsAvailable) {
 			groupMimeTypes.push(...VALID_TEXT_MIME_TYPES)
 		}
 		if (sttAvailable || sttSubtitlesAvailable) {
 			groupMimeTypes.push(...VALID_AUDIO_AND_VIDEO_MIME_TYPES)
+		}
+		if (translateAvailable) {
+			groupMimeTypes.push(...TRANSLATABLE_DOCUMENT_MIME_TYPES)
 		}
 		registerGroupAction(groupMimeTypes)
 	}
@@ -224,5 +253,8 @@ if (assistantEnabled) {
 	}
 	if (ttsAvailable) {
 		registerTtsAction()
+	}
+	if (translateAvailable) {
+		registerTranslateAction()
 	}
 }
