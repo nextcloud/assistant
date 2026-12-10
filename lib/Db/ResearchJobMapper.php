@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Db;
 
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Db\QBMapper;
 use OCP\DB\Exception;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -20,6 +22,21 @@ use OCP\IDBConnection;
 class ResearchJobMapper extends QBMapper {
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'assistant_research', ResearchJob::class);
+	}
+
+	/**
+	 * Only for the background job, it runs on behalf of the job's user
+	 *
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function findById(int $id): ResearchJob {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(ResearchJob::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)));
+		return $this->findEntity($qb);
 	}
 
 	/**
