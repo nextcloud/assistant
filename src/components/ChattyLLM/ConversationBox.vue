@@ -28,6 +28,7 @@
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
+				:group-start="isGroupStart(message, messages[idx - 1])"
 				:information-source-names="informationSourceNames"
 				@regenerate="regenerate(message.id)"
 				@delete="deleteMessage(message.id)" />
@@ -35,6 +36,7 @@
 				id="message-streaming"
 				key="message-streaming"
 				:message="streamingMessage"
+				:group-start="isGroupStart(streamingMessage, messages[messages.length - 1])"
 				:information-source-names="informationSourceNames"
 				:streaming="true" />
 			<LoadingPlaceholder v-else-if="loading.llmGeneration"
@@ -55,6 +57,10 @@ import ChatMessage from './ChatMessage.vue'
 import NoSession from './NoSession.vue'
 
 import { loadState } from '@nextcloud/initial-state'
+
+// consecutive messages of the same author are grouped (one avatar and name)
+// unless they are further apart than this, e.g. runs of a scheduled task
+const MESSAGE_GROUP_MAX_GAP = 30 * 60
 
 export default {
 	name: 'ConversationBox',
@@ -122,6 +128,11 @@ export default {
 	},
 
 	methods: {
+		isGroupStart(message, previousMessage) {
+			return !previousMessage
+				|| previousMessage.role !== message.role
+				|| Math.abs((message.timestamp ?? 0) - (previousMessage.timestamp ?? 0)) > MESSAGE_GROUP_MAX_GAP
+		},
 		deleteMessage(messageId) {
 			console.debug('Convo box deleteMessage id:', messageId)
 			this.deleteMessageId = messageId
@@ -141,6 +152,12 @@ export default {
 	flex-direction: column;
 	gap: 0.5em;
 	height: 100%;
+
+	// more space between groups than between the messages of a group
+	.message--group-start:not(:first-child),
+	.placeholder-list {
+		margin-top: calc(var(--default-grid-baseline) * 3);
+	}
 
 	&__message--dim {
 		opacity: 0.5;

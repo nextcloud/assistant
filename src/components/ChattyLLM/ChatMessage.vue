@@ -5,33 +5,39 @@
 <template>
 	<div v-if="message.content || message.reasoning || streamedMessageContent || parsedSources.length || hasAttachments"
 		class="message"
-		@mouseover="showMessageActions = true"
-		@mouseleave="showMessageActions = false">
-		<MessageActions v-show="showMessageActions"
-			class="message__actions"
+		:class="{
+			'message--human': isHuman,
+			'message--group-start': groupStart,
+		}">
+		<MessageActions class="message__actions"
+			:timestamp="message.timestamp ?? 0"
 			:show-regenerate="showRegenerate"
 			:delete-loading="deleteLoading"
 			:regenerate-loading="regenerateLoading"
 			@copy="copyMessage(message.content)"
 			@regenerate="$emit('regenerate')"
 			@delete="$emit('delete')" />
-		<div class="message__header">
-			<div class="message__header__role">
-				<!-- we change the user prop when newMessageLoading changes to re-render the avatar without the icon template -->
-				<NcAvatar
-					:user="message.role === 'human' ? (newMessageLoading ? '' : userId) : 'Nextcloud Assistant'"
-					:display-name="message.role === 'human' ? displayName : t('assistant', 'Nextcloud Assistant')"
-					:is-no-user="message.role === 'assistant'"
-					:hide-status="true">
-					<template v-if="(message.role === 'human' && newMessageLoading) || message.role === 'assistant'" #icon>
-						<NcLoadingIcon v-if="(message.role === 'human' && newMessageLoading) || streaming" :size="32" />
-						<AssistantIcon v-else-if="message.role === 'assistant'" :size="20" />
-					</template>
-				</NcAvatar>
-				<div class="message__header__role__name">
-					{{ message.role === 'human' ? displayName : t('assistant', 'Nextcloud Assistant') }}
+		<div class="message__gutter">
+			<!-- we change the user prop when newMessageLoading changes to re-render the avatar without the icon template -->
+			<NcAvatar v-if="groupStart"
+				:user="isHuman ? (newMessageLoading ? '' : userId) : 'Nextcloud Assistant'"
+				:display-name="authorName"
+				:is-no-user="message.role === 'assistant'"
+				:hide-status="true">
+				<template v-if="(isHuman && newMessageLoading) || message.role === 'assistant'" #icon>
+					<NcLoadingIcon v-if="(isHuman && newMessageLoading) || streaming" :size="32" />
+					<AssistantIcon v-else-if="message.role === 'assistant'" :size="20" />
+				</template>
+			</NcAvatar>
+			<!-- follow-up message in a group: no avatar, only the sending/streaming indicator -->
+			<NcLoadingIcon v-else-if="(isHuman && newMessageLoading) || streaming" :size="20" />
+		</div>
+		<div class="message__body">
+			<div v-if="groupStart || message.reasoning || (parsedSources.length && !streaming)" class="message__header">
+				<div v-if="groupStart" class="message__header__name">
+					{{ authorName }}
 				</div>
-				<div style="display: flex; gap: 5px">
+				<div class="message__header__info">
 					<NcPopover v-if="message.reasoning">
 						<template #trigger>
 							<NcButton
@@ -74,43 +80,44 @@
 					</NcPopover>
 				</div>
 			</div>
-			<NcDateTime class="message__header__timestamp" :timestamp="new Date((message?.timestamp ?? 0) * 1000)" :ignore-seconds="true" />
-		</div>
-		<div v-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
-			<NcChip :text="t('assistant', 'Reasoning…')"
-				no-close
-				:variant="!parsedSources.length ? 'primary' : 'secondary'"
-				style="display: block; margin-bottom: 0.5em;" />
-		</div>
-		<div v-if="streaming" class="message__streamed-sources">
-			<NcChip v-for="(source, index) in parsedSources"
-				:key="source"
-				:text="source"
-				no-close
-				:variant="index === parsedSources.length - 1 ? 'primary' : 'secondary'"
-				style="display: block; margin-bottom: 0.5em;" />
-		</div>
-		<NcRichText class="message__content"
-			:text="streaming ? streamedMessageContent : message.content"
-			:use-extended-markdown="true"
-			:reference-limit="1"
-			:references="references"
-			:autolink="true" />
-		<AudioDisplay v-for="a in audioAttachments"
-			:key="a.type + '-' + a.file_id"
-			class="message__content"
-			:autoplay="message.autoPlay"
-			:file-id="a.file_id"
-			:task-id="message.role === 'human' ? undefined : (a.ocp_task_id ?? message.ocp_task_id)"
-			:is-output="isOutput" />
-		<div v-if="fileAttachments.length" class="message__content message__files">
-			<FileDisplay v-for="f in fileAttachments"
-				:key="f.type + '-' + f.file_id"
-				:file-id="f.file_id"
-				:task-id="message.role === 'human' ? undefined : (f.ocp_task_id ?? message.ocp_task_id)"
-				:is-output="isOutput"
-				:clickable="true"
-				@click="onPreviewClick(f)" />
+			<div v-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
+				<NcChip :text="t('assistant', 'Reasoning…')"
+					no-close
+					:variant="!parsedSources.length ? 'primary' : 'secondary'"
+					style="display: block; margin-bottom: 0.5em;" />
+			</div>
+			<div v-if="streaming" class="message__streamed-sources">
+				<NcChip v-for="(source, index) in parsedSources"
+					:key="source"
+					:text="source"
+					no-close
+					:variant="index === parsedSources.length - 1 ? 'primary' : 'secondary'"
+					style="display: block; margin-bottom: 0.5em;" />
+			</div>
+			<!-- audio-only messages of the user have no text, don't show an empty bubble -->
+			<NcRichText v-if="!isHuman || message.content"
+				class="message__content"
+				:text="streaming ? streamedMessageContent : message.content"
+				:use-extended-markdown="true"
+				:reference-limit="1"
+				:references="references"
+				:autolink="true" />
+			<AudioDisplay v-for="a in audioAttachments"
+				:key="a.type + '-' + a.file_id"
+				class="message__attachment"
+				:autoplay="message.autoPlay"
+				:file-id="a.file_id"
+				:task-id="message.role === 'human' ? undefined : (a.ocp_task_id ?? message.ocp_task_id)"
+				:is-output="isOutput" />
+			<div v-if="fileAttachments.length" class="message__attachment message__files">
+				<FileDisplay v-for="f in fileAttachments"
+					:key="f.type + '-' + f.file_id"
+					:file-id="f.file_id"
+					:task-id="message.role === 'human' ? undefined : (f.ocp_task_id ?? message.ocp_task_id)"
+					:is-output="isOutput"
+					:clickable="true"
+					@click="onPreviewClick(f)" />
+			</div>
 		</div>
 	</div>
 </template>
@@ -119,7 +126,6 @@
 import AssistantIcon from '../icons/AssistantIcon.vue'
 
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
-import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -149,7 +155,6 @@ export default {
 		AssistantIcon,
 
 		NcAvatar,
-		NcDateTime,
 		NcLoadingIcon,
 		NcRichText,
 		NcPopover,
@@ -183,6 +188,11 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		// first message of a group of consecutive messages of the same author: shows the avatar and name
+		groupStart: {
+			type: Boolean,
+			default: true,
+		},
 		streaming: {
 			type: Boolean,
 			default: false,
@@ -199,7 +209,6 @@ export default {
 		return {
 			displayName: getCurrentUser()?.displayName ?? getCurrentUser()?.uid ?? t('assistant', 'You'),
 			userId: getCurrentUser()?.uid ?? t('assistant', 'You'),
-			showMessageActions: false,
 			// we could initialize this with undefined but then NcRichText will try to find links
 			// and resolve them before we had a chance to do so, resulting in unnecessary requests to references/resolve
 			// with [] we inhibit the extract+resolve mechanism on NcRichText
@@ -229,6 +238,12 @@ export default {
 		},
 		isOutput() {
 			return this.message.role === 'assistant'
+		},
+		isHuman() {
+			return this.message.role === 'human'
+		},
+		authorName() {
+			return this.isHuman ? this.displayName : t('assistant', 'Nextcloud Assistant')
 		},
 	},
 
@@ -329,48 +344,81 @@ export default {
 
 <style lang="scss" scoped>
 .message {
+	--message-avatar-size: 32px;
+	display: flex;
+	gap: calc(var(--default-grid-baseline) * 3);
 	border-radius: var(--border-radius-large);
-	padding: 0.5em;
+	padding: var(--default-grid-baseline) calc(var(--default-grid-baseline) * 2);
 	position: relative;
 
-	&:hover {
+	&--group-start {
+		padding-top: calc(var(--default-grid-baseline) * 2);
+	}
+
+	&:hover,
+	&:focus-within {
 		background-color: var(--color-background-hover);
+	}
+
+	// time and actions only show up on hover or keyboard focus,
+	// they stay in the accessibility tree and reachable with the keyboard
+	&__actions {
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity var(--animation-quick);
+
+		@media (prefers-reduced-motion: reduce) {
+			transition: none;
+		}
+	}
+
+	&:hover &__actions,
+	&:focus-within &__actions {
+		opacity: 1;
+		pointer-events: auto;
+	}
+
+	&__gutter {
+		flex: 0 0 var(--message-avatar-size);
+		display: flex;
+		justify-content: center;
+
+		:deep(.assistant-icon) {
+			height: 100%;
+		}
+	}
+
+	&__body {
+		flex: 1 1 auto;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: var(--default-grid-baseline);
+
+		> * {
+			max-width: 100%;
+		}
 	}
 
 	&__header {
 		display: flex;
-		flex-direction: row;
-		flex-wrap: wrap;
 		align-items: center;
-		justify-content: space-between;
+		gap: calc(var(--default-grid-baseline) * 2);
+		min-height: var(--message-avatar-size);
 
-		&__role {
+		&__name {
+			font-weight: bold;
+		}
+
+		&__info {
 			display: flex;
-			flex-direction: row;
-			align-items: center;
-			gap: 0.5em;
-
-			&__name {
-				font-weight: bold;
-			}
-
-			:deep(.assistant-icon) {
-				height: 100%;
-			}
+			gap: var(--default-grid-baseline);
 		}
-
-		&__timestamp {
-			color: var(--color-text-maxcontrast);
-		}
-	}
-
-	&__streamed-sources,
-	&__streamed-reasoning {
-		margin-left: 2.6em;
 	}
 
 	&__content {
-		margin-left: 2.6em;
+		align-self: stretch;
 		overflow: auto;
 
 		:deep(ol) {
@@ -380,6 +428,17 @@ export default {
 		:deep(.widget-default), :deep(.widget-custom) {
 			width: auto !important;
 		}
+	}
+
+	// the user's own messages get a subtle bubble, the answers stay full width
+	&--human &__content {
+		align-self: flex-start;
+		box-sizing: border-box;
+		padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 3);
+		border-radius: var(--border-radius-container);
+		background-color: var(--color-primary-element-light);
+		color: var(--color-primary-element-light-text);
+		overflow-wrap: anywhere;
 	}
 
 	&__files {
