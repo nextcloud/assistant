@@ -18,6 +18,8 @@ use OCA\Assistant\Listener\LoadAdditionalScriptsListener;
 use OCA\Assistant\Listener\NewFileMenuTaskFailedListener;
 use OCA\Assistant\Listener\NewFileMenuTaskSuccessfulListener;
 use OCA\Assistant\Listener\SpeechToText\SpeechToTextReferenceListener;
+use OCA\Assistant\Listener\TalkBotInvokeListener;
+use OCA\Assistant\Listener\TalkBotTaskListener;
 use OCA\Assistant\Listener\TaskFailedListener;
 use OCA\Assistant\Listener\TaskOutputFileReferenceListener;
 use OCA\Assistant\Listener\TaskSuccessfulListener;
@@ -38,6 +40,7 @@ use OCA\Assistant\TaskProcessing\ImageToTextTranslateTaskType;
 use OCA\Assistant\TaskProcessing\TextToStickerProvider;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCA\Files\Event\LoadAdditionalScriptsEvent;
+use OCA\Talk\Events\BotInvokeEvent;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
@@ -106,6 +109,9 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(TaskSuccessfulEvent::class, NewFileMenuTaskSuccessfulListener::class);
 		$context->registerEventListener(TaskFailedEvent::class, FileActionTaskFailedListener::class);
 		$context->registerEventListener(TaskFailedEvent::class, NewFileMenuTaskFailedListener::class);
+		$context->registerEventListener(TaskSuccessfulEvent::class, TalkBotTaskListener::class);
+		$context->registerEventListener(TaskFailedEvent::class, TalkBotTaskListener::class);
+		$context->registerEventListener(BotInvokeEvent::class, TalkBotInvokeListener::class);
 
 		$context->registerNotifierService(Notifier::class);
 
