@@ -17,7 +17,6 @@ use OCA\Assistant\Service\AgentsService;
 use OCA\Assistant\Service\AgentTalkFileService;
 use OCA\Assistant\Service\AgentTalkService;
 use OCA\Assistant\Service\ChatService;
-use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Comments\IComment;
@@ -114,7 +113,7 @@ class AgentTalkServiceTest extends TestCase {
 	/**
 	 * (Re-)build the service from the current mocks.
 	 */
-	private function rebuildService(?SessionMapper $sessionMapper = null): AgentTalkService {
+	private function rebuildService(?SessionMapper $sessionMapper = null, ?\OCP\IDBConnection $db = null): AgentTalkService {
 		$l10nFactory = $this->createMock(IFactory::class);
 		$l10nFactory->method('get')->willReturn($this->l10n);
 		return new AgentTalkService(
@@ -132,6 +131,7 @@ class AgentTalkServiceTest extends TestCase {
 			$l10nFactory,
 			$this->createMock(ISetupManager::class),
 			$this->createMock(\OCP\IDateTimeZone::class),
+			$db ?? $this->createMock(\OCP\IDBConnection::class),
 		);
 	}
 
@@ -214,8 +214,8 @@ class AgentTalkServiceTest extends TestCase {
 
 	/**
 	 * A concurrent request can create the agent session for the same agent,
-	 * requester and origin room first (unique index): the insert fails and
-	 * the existing session is used instead of failing the interaction.
+	 * requester and origin room first: when it appears while the lock is
+	 * held, it is used instead of creating a second one.
 	 */
 	public function testConcurrentSessionCreationFallsBackToTheExistingSession(): void {
 		// a real entity: the getters of a database entity are magic (__call),
@@ -231,14 +231,56 @@ class AgentTalkServiceTest extends TestCase {
 				$this->throwException(new DoesNotExistException('no session yet')),
 				$existingSession,
 			);
-		$this->chatService->method('createChatSession')
-			->willThrowException(new InternalException('unique violation'));
+		$this->sessionMapper->expects($this->once())
+			->method('lockAgentSessionsForRequester')
+			->with(self::AGENT_USER_ID, self::HUMAN_USER_ID);
+		$this->chatService->expects($this->never())->method('createChatSession');
 
 		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
 		$session = $method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
 
 		$this->assertSame(99, $session->getId());
 		$this->assertNull($session->getRoomToken(), 'the fallback session is returned as it is');
+	}
+
+	public function testAgentSessionIsCreatedInsideTheLockWithItsRoom(): void {
+		$agent = new Agent();
+		$agent->setId(1);
+		$agent->setUserId(self::AGENT_USER_ID);
+
+		$newSession = new Session();
+		$newSession->setId(100);
+		$this->sessionMapper->method('getAgentSession')
+			->willThrowException(new DoesNotExistException('no session yet'));
+		$lockSequence = [];
+		$this->sessionMapper->expects($this->once())
+			->method('lockAgentSessionsForRequester')
+			->willReturnCallback(static function () use (&$lockSequence): void {
+				$lockSequence[] = 'lock';
+			});
+		$this->chatService->expects($this->once())
+			->method('createChatSession')
+			->with(
+				self::AGENT_USER_ID,
+				timestamp: null,
+				title: 'agent_user - Room name',
+				systemPrompt: null,
+				requesterUserId: self::HUMAN_USER_ID,
+				roomToken: self::ROOM_TOKEN,
+			)
+			->willReturnCallback(static function () use (&$lockSequence, $newSession): Session {
+				$lockSequence[] = 'create';
+				return $newSession;
+			});
+		$db = $this->createMock(\OCP\IDBConnection::class);
+		$db->expects($this->once())->method('commit');
+
+		$service = $this->rebuildService(null, $db);
+		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
+		$session = $method->invoke($service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+
+		$this->assertSame(100, $session->getId());
+		$this->assertSame(['lock', 'create'], $lockSequence, 'the lock is taken before the insert');
 	}
 
 	public function testStopReactionOnUnhandledMessageIsIgnored(): void {
@@ -417,6 +459,7 @@ class AgentTalkServiceTest extends TestCase {
 			$this->createMock(IFactory::class),
 			$this->createMock(ISetupManager::class),
 			$this->createMock(\OCP\IDateTimeZone::class),
+			$this->createMock(\OCP\IDBConnection::class),
 		);
 
 		$room = $this->createMock(\OCA\Talk\Room::class);
@@ -574,6 +617,7 @@ class AgentTalkServiceTest extends TestCase {
 				$this->createMock(IFactory::class),
 				$setupManager,
 				$this->createMock(\OCP\IDateTimeZone::class),
+				$this->createMock(\OCP\IDBConnection::class),
 			])
 			->onlyMethods(['doPostAgentTalkFileMessage'])
 			->getMock();

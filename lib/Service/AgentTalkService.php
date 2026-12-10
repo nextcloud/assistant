@@ -20,6 +20,7 @@ use OCP\DB\Exception;
 use OCP\Files\ISetupManager;
 use OCP\IConfig;
 use OCP\IDateTimeZone;
+use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IURLGenerator;
@@ -68,6 +69,7 @@ class AgentTalkService {
 		private IFactory $l10nFactory,
 		private ISetupManager $setupManager,
 		private IDateTimeZone $dateTimeZone,
+		private IDBConnection $db,
 	) {
 	}
 
@@ -952,31 +954,50 @@ class AgentTalkService {
 		$agentName = $this->getAgentDisplayName($agent);
 		$sessionTitle = $agentName . self::THREAD_TITLE_SEPARATOR . $contextRoomName;
 
+		// the session must not be created twice by concurrent messages: the
+		// agent's sessions for this requester are locked and re-checked within
+		// a transaction before a new one is inserted, the row is stored
+		// complete, including the origin room. The row locking is a no-op on
+		// SQLite and does not block inserts of not yet existing rows on
+		// PostgreSQL and Oracle, the re-check keeps the race window small there.
 		try {
+			$this->db->beginTransaction();
+		} catch (Exception $e) {
+			throw new InternalException($e->getMessage(), previous: $e);
+		}
+		try {
+			$this->sessionMapper->lockAgentSessionsForRequester($agent->getUserId(), $humanUserId);
+			try {
+				$session = $this->sessionMapper->getAgentSession(
+					$agent->getUserId(), $humanUserId, $originRoomToken
+				);
+				$this->db->commit();
+				return $session;
+			} catch (DoesNotExistException) {
+				// continue with session creation inside the lock
+			} catch (Exception $e) {
+				throw new InternalException($e->getMessage(), previous: $e);
+			}
 			$session = $this->chatService->createChatSession(
 				$agent->getUserId(),
 				timestamp: null,
 				title: $sessionTitle,
 				systemPrompt: $agent->getPersonality(),
 				requesterUserId: $humanUserId,
+				roomToken: $originRoomToken,
 			);
-		} catch (InternalException $e) {
+			$this->db->commit();
+			return $session;
+		} catch (\Throwable $e) {
+			$this->db->rollBack();
 			// a concurrent request can have created the session for this
-			// agent/room context first (unique index on the requester and
-			// origin room): use it instead of failing the interaction
+			// agent/room context anyway: use it instead of failing the interaction
 			try {
 				return $this->sessionMapper->getAgentSession($agent->getUserId(), $humanUserId, $originRoomToken);
 			} catch (DoesNotExistException|\OCP\DB\Exception $e2) {
 				throw new InternalException('Failed to create the agent chat session and no concurrent one could be found', previous: $e);
 			}
 		}
-		$session->setRoomToken($originRoomToken);
-		try {
-			$this->sessionMapper->update($session);
-		} catch (Exception $e) {
-			throw new InternalException('Failed to store the agent context on the chat session', previous: $e);
-		}
-		return $session;
 	}
 
 	public function getAgentDisplayName(Agent $agent): string {

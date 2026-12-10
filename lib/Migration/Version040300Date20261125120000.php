@@ -164,16 +164,13 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 				]);
 				$schemaChanged = true;
 			}
-			if ($table->hasIndex('assistant_chat_requester_idx')) {
-				// replaced by the unique index below in the same migration step
-				$table->dropIndex('assistant_chat_requester_idx');
-				$schemaChanged = true;
-			}
-			if (!$table->hasIndex('assistant_chat_requester_unique')) {
-				// one agent session per agent user, requester and origin room:
-				// the Talk integration looks sessions up with these three columns
-				// and concurrent messages must not create two of them
-				$table->addUniqueIndex(['user_id', 'requester_user_id', 'room_token'], 'assistant_chat_requester_unique');
+			if (!$table->hasIndex('assistant_chat_requester_idx')) {
+				// speeds up the agent session lookups by agent user, requester
+				// and origin room. Not unique: Oracle considers the rows of a
+				// composite unique index as duplicates when their non-null
+				// columns match and the others are NULL, and the concurrent
+				// creation of two sessions is prevented in the code instead
+				$table->addIndex(['user_id', 'requester_user_id', 'room_token'], 'assistant_chat_requester_idx');
 				$schemaChanged = true;
 			}
 			// the agent session of a Talk thread is looked up on every
