@@ -14,16 +14,14 @@
 			</div>
 			<div v-if="type === 'messages'" class="placeholder-item__info" />
 		</li>
-		<NcNoteCard
-			v-if="slowPickup"
-			type="warning">
-			{{ t('assistant', 'This chat response is taking longer to start generating than expected. Please contact your administrator to ensure that Assistant is correctly configured.') }}
-		</NcNoteCard>
+		<FriendlyError v-if="slowPickup" :error="slowPickupError" />
 	</ul>
 </template>
 
 <script>
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import FriendlyError from '../FriendlyError.vue'
+
+import { ERROR_CODES, getFriendlyError } from '../../errors.js'
 
 const AVATAR = {
 	SIZE: {
@@ -42,7 +40,7 @@ export default {
 	name: 'LoadingPlaceholder',
 
 	components: {
-		NcNoteCard,
+		FriendlyError,
 	},
 
 	props: {
@@ -64,6 +62,9 @@ export default {
 	},
 
 	computed: {
+		slowPickupError() {
+			return getFriendlyError(ERROR_CODES.SLOW_PICKUP)
+		},
 		placeholderData() {
 			const data = []
 			for (let i = 0; i < this.count; i++) {

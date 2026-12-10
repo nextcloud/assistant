@@ -41,6 +41,10 @@
 				id="message-placeholder"
 				key="message-placeholder"
 				:slow-pickup="slowPickup" />
+			<FriendlyError v-else-if="generationError"
+				id="message-error"
+				:error="generationError"
+				@retry="$emit('retry-generation')" />
 		</div>
 	</div>
 </template>
@@ -50,6 +54,7 @@ import AlertOutlineIcon from 'vue-material-design-icons/AlertOutline.vue'
 
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 
+import FriendlyError from '../FriendlyError.vue'
 import LoadingPlaceholder from './LoadingPlaceholder.vue'
 import ChatMessage from './ChatMessage.vue'
 import NoSession from './NoSession.vue'
@@ -64,6 +69,7 @@ export default {
 
 		NcLoadingIcon,
 
+		FriendlyError,
 		LoadingPlaceholder,
 		ChatMessage,
 		NoSession,
@@ -96,9 +102,14 @@ export default {
 			type: Object,
 			default: null,
 		},
+		// getFriendlyError() result of a failed answer, shown in place of the answer
+		generationError: {
+			type: Object,
+			default: null,
+		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['delete', 'regenerate', 'retry-generation'],
 
 	data: () => {
 		return {
