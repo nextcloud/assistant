@@ -57,6 +57,7 @@ import {
 	TaskPollCancelledError,
 } from '../assistant.js'
 import { TASK_STATUS_STRING } from '../constants.js'
+import { getQuotaErrorMessage } from '../usage.js'
 
 export default {
 	name: 'AssistantPage',
@@ -253,7 +254,7 @@ export default {
 					this.showSyncTaskRunning = false
 					this.taskPosition = null
 					console.error('Assistant scheduling error', error?.response?.data?.ocs?.data?.message)
-					showError(t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task'))
+					showError(getQuotaErrorMessage(error) ?? (t('assistant', 'Assistant error') + ': ' + t('assistant', 'Something went wrong when scheduling the task')))
 				})
 				.then(() => {
 				})
