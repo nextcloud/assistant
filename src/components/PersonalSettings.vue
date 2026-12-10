@@ -45,6 +45,22 @@
 					</NcFormBoxSwitch>
 				</NcFormBox>
 			</NcFormGroup>
+			<div v-if="usage" class="usage">
+				<h3 id="assistant-usage-title">
+					{{ t('assistant', 'AI usage') }}
+				</h3>
+				<p>{{ t('assistant', 'Your administrator limits how many AI requests you can make. Requests that fail are not counted.') }}</p>
+				<NcProgressBar class="usage__bar"
+					:value="usagePercent"
+					size="medium"
+					:color="usagePercent >= 80 && usagePercent < 100 ? 'var(--color-element-warning)' : undefined"
+					:error="usagePercent >= 100"
+					aria-labelledby="assistant-usage-title"
+					aria-describedby="assistant-usage-text" />
+				<p id="assistant-usage-text">
+					{{ formatUsedRequests(usage) }} · {{ t('assistant', 'Resets on {date}', { date: formatResetDate(usage) }) }}
+				</p>
+			</div>
 			<NcNoteCard v-if="noProvidersAvailable" type="warning">
 				{{ t('assistant', 'No suitable providers are available. They must first be enabled by your administrator.') }}
 			</NcNoteCard>
@@ -222,6 +238,7 @@ import NcFormBox from '@nextcloud/vue/components/NcFormBox'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcFormBoxButton from '@nextcloud/vue/components/NcFormBoxButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcProgressBar from '@nextcloud/vue/components/NcProgressBar'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
@@ -232,6 +249,7 @@ import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 
 import { loadState } from '@nextcloud/initial-state'
 import { delay } from '../utils.js'
+import { formatResetDate, formatUsedRequests } from '../usage.js'
 import { generateUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 import { showSuccess, showError } from '@nextcloud/dialogs'
@@ -248,6 +266,7 @@ export default {
 		NcFormBoxSwitch,
 		NcFormBoxButton,
 		NcNoteCard,
+		NcProgressBar,
 		NcTextArea,
 		NcTextField,
 		CheckIcon,
@@ -266,6 +285,7 @@ export default {
 			agentContent: loadState('assistant', 'agentContent', false),
 			mcpServers: loadState('assistant', 'mcpServers', false),
 			contextAgentMcpUrl: loadState('assistant', 'contextAgentMcpUrl', null),
+			usage: loadState('assistant', 'usage', null),
 			mcpUrlCopied: false,
 			optionsToSave: {},
 		}
@@ -277,6 +297,9 @@ export default {
 				&& this.state.task_processing_available === false
 				&& this.state.speech_to_text_picker_available === false
 		},
+		usagePercent() {
+			return Math.min(100, Math.round(this.usage.used / this.usage.limit * 100))
+		},
 	},
 
 	watch: {
@@ -286,6 +309,8 @@ export default {
 	},
 
 	methods: {
+		formatResetDate,
+		formatUsedRequests,
 		getFileUrl(fileId) {
 			return generateUrl('/f/{fileId}', { fileId })
 		},
@@ -360,11 +385,16 @@ export default {
 	}
 
 	.switch-group,
+	.usage,
 	.chat-instructions__field,
 	.context-agent-mcp__field,
 	.agent-content {
 		max-width: 800px;
 		margin-top: 12px;
+	}
+
+	.usage__bar {
+		margin-block: calc(var(--default-grid-baseline) * 2);
 	}
 
 	.agent-content__empty {

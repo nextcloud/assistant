@@ -131,6 +131,41 @@
 					:label="t('assistant', 'Default data folder name')"
 					@update:model-value="delayedValueUpdate(state.default_data_folder, 'default_data_folder')" />
 			</div>
+			<div class="usage-limit">
+				<h4>
+					{{ t('assistant', 'AI usage limit') }}
+				</h4>
+				<NcFormBox>
+					<NcFormBoxSwitch :model-value="state.usage_limit_enabled"
+						@update:model-value="onCheckboxChanged($event, 'usage_limit_enabled')">
+						{{ t('assistant', 'Limit AI requests per user') }}
+					</NcFormBoxSwitch>
+				</NcFormBox>
+				<div v-if="state.usage_limit_enabled" class="usage-limit__fields">
+					<NcTextField id="usage_limit"
+						v-model="state.usage_limit"
+						class="usage-limit__limit"
+						type="number"
+						min="1"
+						:label="t('assistant', 'Requests per user')"
+						:error="!isPositiveIntStr(state.usage_limit)"
+						:helper-text="isPositiveIntStr(state.usage_limit) ? '' : t('assistant', 'Enter a whole number of 1 or more')"
+						@update:model-value="onUsageLimitChanged" />
+					<NcRadioGroup v-model="state.usage_limit_period"
+						:label="t('assistant', 'Period')"
+						hide-label
+						@update:model-value="saveOptions({ usage_limit_period: $event })">
+						<NcRadioGroupButton value="day" :label="t('assistant', 'Day')" />
+						<NcRadioGroupButton value="week" :label="t('assistant', 'Week')" />
+						<NcRadioGroupButton value="month" :label="t('assistant', 'Month')" />
+					</NcRadioGroup>
+				</div>
+				<NcNoteCard type="info">
+					{{ t('assistant', 'Every AI task of a user counts as a request, also those started by other apps. Failed requests are not counted. Periods start at midnight in the user\'s time zone, weeks on Monday. Users see their usage in their personal settings.') }}
+					<br>
+					{{ t('assistant', 'Only the Assistant stops new requests when the limit is reached. Other apps that use AI directly keep working: limiting them needs support in Nextcloud itself.') }}
+				</NcNoteCard>
+			</div>
 			<div class="chat-with-ai">
 				<h4>
 					{{ t('assistant', 'Chat with AI') }}
@@ -328,6 +363,8 @@ import NcFormBox from '@nextcloud/vue/components/NcFormBox'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
@@ -349,6 +386,8 @@ export default {
 		NcAvatar,
 		NcButton,
 		NcNoteCard,
+		NcRadioGroup,
+		NcRadioGroupButton,
 		NcRichContenteditable,
 		NcTextField,
 		NcFormGroup,
@@ -372,6 +411,15 @@ export default {
 	methods: {
 		isUnsignedIntStr(value) {
 			return /^\d+$/.test(value)
+		},
+		isPositiveIntStr(value) {
+			return /^\d+$/.test(value) && parseInt(value) > 0
+		},
+		onUsageLimitChanged(value) {
+			// an invalid number is not saved, the limit stays as it was
+			if (this.isPositiveIntStr(value)) {
+				this.delayedValueUpdate(value, 'usage_limit')
+			}
 		},
 		onCheckboxChanged(newValue, key) {
 			this.state[key] = newValue
@@ -518,6 +566,22 @@ export default {
 		.chat-auto-title-switch {
 			max-width: 900px;
 			margin-top: 12px;
+		}
+	}
+
+	.usage-limit {
+		margin-top: 16px;
+
+		&__fields {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: flex-end;
+			gap: calc(var(--default-grid-baseline) * 4);
+			margin-block: calc(var(--default-grid-baseline) * 3);
+		}
+
+		&__limit {
+			max-width: 200px;
 		}
 	}
 
