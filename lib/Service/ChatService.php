@@ -1132,7 +1132,14 @@ class ChatService {
 			return null;
 		}
 		// agent personalities can also address the human requester with {user}
-		return str_replace('{user}', $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId, $personality);
+		$personality = str_replace('{user}', $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId, $personality);
+		// the personality may have been changed during the conversation: state
+		// its precedence so the model does not keep the style of the messages
+		// that were generated with the previous personality
+		return $personality
+			. "\nThese instructions may have changed during this conversation. They take precedence"
+			. ' over the tone, style and behavior seen in the earlier messages: follow them now,'
+			. ' instead of continuing how the conversation has gone so far.';
 	}
 
 	/**

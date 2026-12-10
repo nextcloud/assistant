@@ -249,6 +249,8 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->assertStringContainsString('Always answer like a ' . self::USER_ID . '.', $userInstructions);
 		// the identity line is still prepended
 		$this->assertStringContainsString('You, the assistant', $userInstructions);
+		// a mid-conversation personality change must win over the style of the earlier messages
+		$this->assertStringContainsString('take precedence', $userInstructions);
 	}
 
 	public function testAgentSessionsFallBackToTheStoredInstructionsWhenTheAgentIsGone(): void {
