@@ -15,6 +15,7 @@ use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
+use OCA\Assistant\Service\ChatExplanationService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\UnauthorizedException;
@@ -41,6 +42,7 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatAgencyMessage from ResponseDefinitions
  * @psalm-import-type AssistantChatSessionCheck from ResponseDefinitions
  * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
+ * @psalm-import-type AssistantChatExplanation from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
 	private array $agencyActionData;
@@ -59,6 +61,7 @@ class ChattyLLMController extends OCSController {
 		private ChatService $chatService,
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
+		private ChatExplanationService $chatExplanationService,
 	) {
 		parent::__construct($appName, $request);
 		$this->agencyActionData = [
@@ -836,6 +839,39 @@ class ChattyLLMController extends OCSController {
 			return new JSONResponse(['error' => 'task_failed_or_canceled', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
 		}
 		return new JSONResponse(['error' => 'unknown_error', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
+	}
+
+	/**
+	 * Explain an answer
+	 *
+	 * Get a short explanation of which tools the Assistant used for an answer and what the answer is based on.
+	 * If it was not generated yet, a text generation task is scheduled and its ID is returned: poll it with the task processing API.
+	 * Once the task succeeded, this endpoint returns its output without scheduling a new task.
+	 *
+	 * @param int $sessionId The chat session ID
+	 * @param int $messageId The ID of the assistant message to explain
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatExplanation, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: The explanation, or the ID of the task that generates it
+	 * 400: The message is not an answer for which the Assistant used tools, or no text generation provider is available, or the task could not be scheduled
+	 * 401: Not logged in
+	 * 404: The session or the message was not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function explainMessage(int $sessionId, int $messageId): JSONResponse {
+		try {
+			return new JSONResponse($this->chatExplanationService->requestExplanation($this->userId, $sessionId, $messageId));
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to explain a chat message', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to explain the message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
 	}
 
 	/**

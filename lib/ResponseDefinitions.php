@@ -79,6 +79,11 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     sessionAgencyPendingActions: array<string, mixed>,
  * }
  *
+ * @psalm-type AssistantChatExplanation = array{
+ *     explanation: ?string,
+ *     taskId: ?int,
+ * }
+ *
  * @psalm-type AssistantChatSearchMatch = array{
  *     session_id: int,
  *     count: int,
