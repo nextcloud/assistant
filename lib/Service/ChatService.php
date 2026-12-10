@@ -13,6 +13,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\ResearchJobMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -53,6 +54,7 @@ class ChatService {
 		private readonly LoggerInterface $logger,
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
+		private readonly ResearchJobMapper $researchJobMapper,
 	) {
 	}
 
@@ -213,6 +215,7 @@ class ChatService {
 			$this->deleteAssignmentsOfSessions($userId, $ownedSessions);
 			$this->sessionMapper->deleteSessionsByUser($userId, $ownedSessionIds);
 			$this->messageMapper->deleteMessagesBySessions($ownedSessionIds);
+			$this->researchJobMapper->deleteBySessions($userId, $ownedSessionIds);
 			$this->db->commit();
 		} catch (Exception|\RuntimeException $e) {
 			if ($this->db->inTransaction()) {
@@ -243,6 +246,7 @@ class ChatService {
 				$this->messageMapper->deleteMessagesBySession($session->getId());
 			}
 			$this->sessionMapper->deleteAllSessionsForUser($userId);
+			$this->researchJobMapper->deleteAllForUser($userId);
 		} catch (Exception|\RuntimeException $e) {
 			throw new InternalException(previous: $e);
 		}

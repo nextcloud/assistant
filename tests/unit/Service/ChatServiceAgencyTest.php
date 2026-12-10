@@ -15,6 +15,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\ResearchJobMapper;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\SessionSummaryService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -96,6 +97,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(ITimeFactory::class),
 			$l10nFactory,
+			$this->createMock(ResearchJobMapper::class),
 		);
 	}
 

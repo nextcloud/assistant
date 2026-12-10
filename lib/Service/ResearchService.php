@@ -1,0 +1,97 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+namespace OCA\Assistant\Service;
+
+use OCA\Assistant\Db\ChattyLLM\Message;
+use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\ResearchJob;
+use OCA\Assistant\Db\ResearchJobMapper;
+use OCP\AppFramework\Db\TTransactional;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\DB\Exception;
+use OCP\IDBConnection;
+use OCP\IL10N;
+use OCP\TaskProcessing\IManager;
+use OCP\TaskProcessing\TaskTypes\TextToTextChat;
+
+/**
+ * Researches a request in the user's files in the background, started from a chat session
+ */
+class ResearchService {
+	use TTransactional;
+
+	public const MAX_ACTIVE_JOBS = 3;
+
+	public function __construct(
+		private ResearchJobMapper $researchJobMapper,
+		private SessionMapper $sessionMapper,
+		private ChatService $chatService,
+		private IManager $taskProcessingManager,
+		private IL10N $l10n,
+		private ITimeFactory $timeFactory,
+		private IDBConnection $db,
+	) {
+	}
+
+	public function isAvailable(): bool {
+		return in_array(TextToTextChat::ID, $this->taskProcessingManager->getAvailableTaskTypeIds(), true);
+	}
+
+	/**
+	 * Adds the request to the chat session and creates the research
+	 *
+	 * @return array{job: ResearchJob, messages: list<Message>}
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function start(?string $userId, int $sessionId, string $prompt): array {
+		if ($userId === null) {
+			throw new UnauthorizedException();
+		}
+		$prompt = trim($prompt);
+		if ($prompt === '') {
+			throw new BadRequestException($this->l10n->t('Describe what to research'));
+		}
+		if (!$this->isAvailable()) {
+			throw new BadRequestException($this->l10n->t('Research needs a chat provider, ask your administrator to install one'));
+		}
+		try {
+			if (!$this->sessionMapper->exists($userId, $sessionId)) {
+				throw new NotFoundException($this->l10n->t('Session not found'));
+			}
+			if ($this->researchJobMapper->countActive($userId) >= self::MAX_ACTIVE_JOBS) {
+				throw new BadRequestException($this->l10n->t('You can run up to %d researches at the same time', [self::MAX_ACTIVE_JOBS]));
+			}
+			$firstMessage = $this->chatService->getSessionMessages($userId, $sessionId, 2) === [];
+			return $this->atomic(function () use ($userId, $sessionId, $prompt, $firstMessage): array {
+				$request = $this->chatService->createMessage($userId, $sessionId, Message::ROLE_HUMAN, $prompt, firstHumanMessage: $firstMessage);
+				$now = $this->timeFactory->now()->getTimestamp();
+				$job = new ResearchJob();
+				$job->setUserId($userId);
+				$job->setSessionId($sessionId);
+				$job->setPrompt($prompt);
+				$job->setStatus(ResearchJob::STATUS_SCHEDULED);
+				$job->setSourceCount(0);
+				$job->setCreatedAt($now);
+				$job->setUpdatedAt($now);
+				$this->researchJobMapper->insert($job);
+				$reply = $this->chatService->createMessage(
+					$userId, $sessionId, Message::ROLE_ASSISTANT,
+					$this->l10n->t('I am researching this in your files. You can close this page, you will get a notification when the report is ready.'),
+				);
+				return ['job' => $job, 'messages' => [$request, $reply]];
+			}, $this->db);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+}
