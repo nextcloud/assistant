@@ -13,6 +13,8 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\ResearchJob;
+use OCA\Assistant\Db\ResearchJobMapper;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
@@ -115,6 +117,32 @@ class ChatServiceTest extends TestCase {
 		$this->assertCount(0, $this->messageMapper->getMessages($session1->getId(), 0, 100));
 		$this->assertCount(0, $this->messageMapper->getMessages($session2->getId(), 0, 100));
 		$this->assertCount(0, $this->messageMapper->getMessages($session3->getId(), 0, 100));
+	}
+
+	public function testDeleteSessionsDeletesTheirResearches(): void {
+		$researchJobMapper = Server::get(ResearchJobMapper::class);
+		$createResearch = static function (string $userId, int $sessionId) use ($researchJobMapper): void {
+			$job = new ResearchJob();
+			$job->setUserId($userId);
+			$job->setSessionId($sessionId);
+			$job->setPrompt('Compare the CRM vendors');
+			$job->setStatus(ResearchJob::STATUS_SCHEDULED);
+			$job->setSourceCount(0);
+			$job->setCreatedAt(time());
+			$job->setUpdatedAt(time());
+			$researchJobMapper->insert($job);
+		};
+		$session = $this->createSession(self::TEST_USER);
+		$otherSession = $this->createSession(self::OTHER_USER);
+		$createResearch(self::TEST_USER, $session->getId());
+		$createResearch(self::OTHER_USER, $otherSession->getId());
+
+		$this->service->deleteSessions(self::TEST_USER, [$session->getId(), $otherSession->getId()]);
+
+		$this->assertSame(0, $researchJobMapper->countActive(self::TEST_USER));
+		$this->assertSame(1, $researchJobMapper->countActive(self::OTHER_USER));
+		$this->service->deleteAllUserChatData(self::OTHER_USER);
+		$this->assertSame(0, $researchJobMapper->countActive(self::OTHER_USER));
 	}
 
 	public function testDeleteSessionsLeavesOtherUsersDataAlone(): void {

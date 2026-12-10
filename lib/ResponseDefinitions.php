@@ -130,6 +130,20 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     headers: array<string, string>,
  * }
+ *
+ * @psalm-type AssistantResearchJob = array{
+ *     id: int,
+ *     session_id: int,
+ *     prompt: string,
+ *     title: ?string,
+ *     status: 'scheduled'|'planning'|'searching'|'writing'|'succeeded'|'failed'|'stopped',
+ *     queries: list<string>,
+ *     source_count: int,
+ *     report_file_id: ?int,
+ *     error_code: 'no_sources'|'time_limit'|null,
+ *     created_at: int,
+ *     updated_at: int,
+ * }
  */
 class ResponseDefinitions {
 }
