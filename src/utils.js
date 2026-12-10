@@ -38,6 +38,7 @@ export function parseSpecialSymbols(text) {
  * would reach the task as &lt; or &gt;. Here the tags are removed first and every entity is
  * decoded once afterwards, so a typed "<" and a typed "&lt;" stay distinct.
  * FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
+ * Remove together with the "&" escape in TextInput's editorValue once fixed.
  *
  * @param {string} html The innerHTML of the contenteditable element
  * @return {string}
