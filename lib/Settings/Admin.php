@@ -10,6 +10,7 @@ namespace OCA\Assistant\Settings;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\TalkBotService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -28,6 +29,7 @@ class Admin implements ISettings {
 		private ITaskProcessingManager $taskProcessingManager,
 		private AgentSkillsService $agentSkillsService,
 		private McpServersService $mcpServersService,
+		private TalkBotService $talkBotService,
 	) {
 	}
 
@@ -94,6 +96,8 @@ class Admin implements ISettings {
 			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
 			'mcp_only_presets' => $this->mcpServersService->onlyPresets(),
 			'mcp_server_presets' => $this->mcpServersService->listPresets(),
+			'talk_available' => $this->talkBotService->isTalkAvailable(),
+			'talk_bot_enabled' => $this->talkBotService->isEnabled(),
 		];
 		$this->initialStateService->provideInitialState('admin-config', $adminConfig);
 

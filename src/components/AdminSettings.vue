@@ -49,6 +49,12 @@
 							@update:model-value="onCheckboxChanged($event, 'speech_to_text_picker_enabled')">
 							{{ t('assistant', 'Speech-to-text in the smart picker') }}
 						</NcFormBoxSwitch>
+						<NcFormBoxSwitch :model-value="state.talk_bot_enabled"
+							:disabled="!state.talk_available"
+							:description="talkBotDescription"
+							@update:model-value="onCheckboxChanged($event, 'talk_bot_enabled')">
+							{{ t('assistant', 'Allow the Assistant in Talk conversations') }}
+						</NcFormBoxSwitch>
 					</NcFormBox>
 				</NcFormGroup>
 				<NcNoteCard v-if="!state.task_processing_available" type="warning">
@@ -367,6 +373,11 @@ export default {
 	},
 
 	computed: {
+		talkBotDescription() {
+			return this.state.talk_available
+				? t('assistant', 'Moderators add the bot "Nextcloud Assistant" in the conversation settings under "Bots". People can then mention @assistant there. It acts with the permissions of the person who asked and sends the recent messages of the conversation to the AI provider. Turning this off removes the bot from all conversations.')
+				: t('assistant', 'This requires the Talk app.')
+		},
 	},
 
 	methods: {

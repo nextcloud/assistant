@@ -63,28 +63,40 @@ class TalkAssistantService {
 	 * @return array{reaction?: string, answer?: string} What the bot posts right away as a reaction to or a reply to the message
 	 */
 	public function handleMessage(array $message): array {
-		if ($message['type'] !== 'Create' || $message['object']['name'] !== 'message') {
+		if ($message['type'] !== 'Create' || $message['object']['name'] !== 'message' || !$this->talkBotService->isEnabled()) {
 			return [];
 		}
 		$request = self::extractRequest(self::renderMessage($message['object']['content']));
-		if ($request === null || $request === '') {
+		if ($request === null) {
 			return [];
 		}
 
 		// guests and federated users have no account here to run the task with
 		[$actorType, $actorId] = explode('/', $message['actor']['id'], 2) + ['', ''];
 		$user = $actorType === 'users' ? $this->userManager->get($actorId) : null;
+		$l10n = $this->getL10n($user);
 		if ($user === null || !$this->appManager->isEnabledForUser(Application::APP_ID, $user)) {
-			return [];
+			return ['answer' => $l10n->t('Sorry, I can only help people who have an account on this server and can use the Assistant.')];
+		}
+		if ($request === '') {
+			return ['answer' => $l10n->t('Hi! Mention me with a request, for example: @assistant summarize what we decided today')];
 		}
 
+		$token = $message['target']['id'];
 		$messageId = (int)$message['object']['id'];
 		try {
+			if ($this->hasPendingRequest($user->getUID(), $token)) {
+				return ['answer' => $l10n->t('I am still working on your previous request in this conversation. Please wait for my answer.')];
+			}
 			$context = $this->getConversationContext($messageId);
-			$this->scheduleTask($user, self::getCustomId($message['target']['id'], $messageId), $message['target']['name'], $context, $request);
+			if (isset($message['object']['inReplyTo'])) {
+				$parent = $message['object']['inReplyTo'];
+				$request .= "\n\n" . sprintf('(This is a reply to the message of %s: %s)', $parent['actor']['name'], self::renderMessage($parent['object']['content']));
+			}
+			$this->scheduleTask($user, self::getCustomId($token, $messageId), $message['target']['name'], $context, $request);
 		} catch (\Exception $e) {
 			$this->logger->error('Could not schedule the task for a request to the Assistant in Talk', ['exception' => $e]);
-			return ['answer' => $this->getL10n($user)->t('Sorry, I could not process your request. Please try again later.')];
+			return ['answer' => $l10n->t('Sorry, I could not process your request. Please try again later.')];
 		}
 		return ['reaction' => self::WORKING_REACTION];
 	}
@@ -171,6 +183,23 @@ class TalkAssistantService {
 
 	public static function getCustomId(string $token, int $messageId): string {
 		return 'talk-bot:' . $token . ':' . $messageId;
+	}
+
+	/**
+	 * Whether the user already has a request in this conversation that is not answered yet
+	 *
+	 * @throws \OCP\TaskProcessing\Exception\Exception
+	 */
+	private function hasPendingRequest(string $userId, string $token): bool {
+		$prefix = 'talk-bot:' . $token . ':';
+		foreach ([Task::STATUS_SCHEDULED, Task::STATUS_RUNNING] as $status) {
+			foreach ($this->taskProcessingManager->getTasks($userId, null, self::TASK_APP_ID, null, $status) as $task) {
+				if (str_starts_with($task->getCustomId() ?? '', $prefix)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/**

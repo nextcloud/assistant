@@ -29,6 +29,7 @@ use Psr\Log\LoggerInterface;
 class TalkBotService {
 	public const BOT_URL = 'nextcloudapp://' . Application::APP_ID;
 	public const BOT_NAME = 'Nextcloud Assistant';
+	public const CONFIG_ENABLED = 'talk_bot_enabled';
 	private const CONFIG_SECRET = 'talk_bot_secret';
 	// Talk's Bot::FEATURE_RESPONSE | Bot::FEATURE_EVENT
 	private const BOT_FEATURES = 2 | 4;
@@ -50,6 +51,13 @@ class TalkBotService {
 	}
 
 	/**
+	 * Whether the admin allows the Assistant in Talk conversations
+	 */
+	public function isEnabled(): bool {
+		return $this->appConfig->getValueString(Application::APP_ID, self::CONFIG_ENABLED, '1', lazy: true) === '1';
+	}
+
+	/**
 	 * The actor ID of the bot's messages in Talk
 	 */
 	public static function getBotActorId(): string {
@@ -61,7 +69,7 @@ class TalkBotService {
 	 * Moderators can then add it to their conversations.
 	 */
 	public function install(): void {
-		if (!$this->isTalkAvailable()) {
+		if (!$this->isTalkAvailable() || !$this->isEnabled()) {
 			return;
 		}
 		$description = $this->l10n->t('Mention @assistant to ask the Assistant. It answers in the conversation with the permissions of the person who asked. The recent messages of the conversation are sent to the AI provider as context.');
