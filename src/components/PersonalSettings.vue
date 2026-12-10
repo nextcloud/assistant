@@ -43,8 +43,24 @@
 						@update:model-value="onCheckboxChanged($event, 'speech_to_text_picker_enabled')">
 						{{ t('assistant', 'AI transcription in smart picker') }}
 					</NcFormBoxSwitch>
+					<NcFormBoxSwitch v-if="state.assistant_available"
+						:model-value="state.meeting_prep_enabled"
+						:description="t('assistant', 'Get a short brief before calendar events with other attendees')"
+						@update:model-value="onCheckboxChanged($event, 'meeting_prep_enabled')">
+						{{ t('assistant', 'Prepare me for meetings') }}
+					</NcFormBoxSwitch>
 				</NcFormBox>
 			</NcFormGroup>
+			<NcRadioGroup v-if="state.assistant_available && state.meeting_prep_enabled"
+				v-model="state.meeting_prep_minutes"
+				class="meeting-prep-minutes"
+				:label="t('assistant', 'Time before the meeting')"
+				@update:model-value="saveOptions({ meeting_prep_minutes: $event })">
+				<NcRadioGroupButton v-for="minutes in ['5', '10', '15']"
+					:key="minutes"
+					:value="minutes"
+					:label="n('assistant', '%n minute', '%n minutes', Number(minutes))" />
+			</NcRadioGroup>
 			<NcNoteCard v-if="noProvidersAvailable" type="warning">
 				{{ t('assistant', 'No suitable providers are available. They must first be enabled by your administrator.') }}
 			</NcNoteCard>
@@ -222,6 +238,8 @@ import NcFormBox from '@nextcloud/vue/components/NcFormBox'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcFormBoxButton from '@nextcloud/vue/components/NcFormBoxButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
@@ -248,6 +266,8 @@ export default {
 		NcFormBoxSwitch,
 		NcFormBoxButton,
 		NcNoteCard,
+		NcRadioGroup,
+		NcRadioGroupButton,
 		NcTextArea,
 		NcTextField,
 		CheckIcon,
@@ -365,6 +385,11 @@ export default {
 	.agent-content {
 		max-width: 800px;
 		margin-top: 12px;
+	}
+
+	.meeting-prep-minutes {
+		max-width: calc(var(--default-grid-baseline) * 100);
+		margin-top: calc(var(--default-grid-baseline) * 3);
 	}
 
 	.agent-content__empty {

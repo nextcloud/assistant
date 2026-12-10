@@ -13,6 +13,7 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Controller\ConfigController;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\MeetingPrepService;
 use OCP\AppFramework\Http;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
@@ -28,6 +29,7 @@ class ConfigControllerTest extends TestCase {
 	private IAppConfig&MockObject $appConfig;
 	private AgentSkillsService&MockObject $agentSkillsService;
 	private IEventDispatcher&MockObject $eventDispatcher;
+	private MeetingPrepService&MockObject $meetingPrepService;
 	/** @var list<CriticalActionPerformedEvent> */
 	private array $auditEvents = [];
 	private ConfigController $controller;
@@ -39,6 +41,7 @@ class ConfigControllerTest extends TestCase {
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->agentSkillsService = $this->createMock(AgentSkillsService::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->meetingPrepService = $this->createMock(MeetingPrepService::class);
 		$this->auditEvents = [];
 		$this->eventDispatcher->method('dispatchTyped')
 			->willReturnCallback(function (object $event): void {
@@ -55,6 +58,7 @@ class ConfigControllerTest extends TestCase {
 			$this->agentSkillsService,
 			'admin',
 			$this->eventDispatcher,
+			$this->meetingPrepService,
 		);
 	}
 
@@ -215,5 +219,28 @@ class ConfigControllerTest extends TestCase {
 			McpServersService::PRESETS_KEY => '[{"url": "https://127.0.0.1"}]',
 		])->getStatus());
 		self::assertCount(0, $this->auditEvents);
+	}
+
+	public function testEnablingMeetingPrepSchedulesTheJob(): void {
+		$this->config->expects($this->exactly(2))->method('setUserValue');
+		$this->meetingPrepService->expects($this->once())->method('scheduleJob')->with('admin');
+
+		$response = $this->controller->setConfig(['meeting_prep_enabled' => '1', 'meeting_prep_minutes' => '15']);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testDisablingMeetingPrepDoesNotScheduleTheJob(): void {
+		$this->meetingPrepService->expects($this->never())->method('scheduleJob');
+
+		$this->controller->setConfig(['meeting_prep_enabled' => '0']);
+	}
+
+	public function testInvalidMeetingPrepMinutesAreRejected(): void {
+		$this->config->expects($this->never())->method('setUserValue');
+
+		$response = $this->controller->setConfig(['meeting_prep_minutes' => '60']);
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 	}
 }

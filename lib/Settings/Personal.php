@@ -13,6 +13,7 @@ use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\MeetingPrepService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -108,6 +109,8 @@ class Personal implements ISettings {
 			'personal_instructions_max_length' => Application::MAX_PERSONAL_INSTRUCTIONS_LENGTH,
 			'data_folder' => $dataFolder,
 			'default_data_folder' => $defaultDataFolder,
+			'meeting_prep_enabled' => $this->config->getUserValue($this->userId, Application::APP_ID, MeetingPrepService::ENABLED_CONFIG_KEY, '0') === '1',
+			'meeting_prep_minutes' => $this->config->getUserValue($this->userId, Application::APP_ID, MeetingPrepService::MINUTES_CONFIG_KEY, MeetingPrepService::DEFAULT_MINUTES),
 		];
 		foreach (Application::PERSONAL_INSTRUCTIONS_KEYS as $instructionsKey) {
 			$userConfig[$instructionsKey] = $this->config->getUserValue($this->userId, Application::APP_ID, $instructionsKey, '');
