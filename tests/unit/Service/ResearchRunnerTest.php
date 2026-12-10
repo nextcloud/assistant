@@ -53,6 +53,7 @@ class ResearchRunnerTest extends TestCase {
 	/** @var list<string> the statuses the job was stored with, in order */
 	private array $storedStatuses = [];
 	private bool $deletedWhilePlanning = false;
+	private bool $stoppedWhilePlanning = false;
 	/** @var list<array{system: string, input: string}> */
 	private array $chatTasks = [];
 	private string $planOutput = '';
@@ -84,7 +85,7 @@ class ResearchRunnerTest extends TestCase {
 				return $this->job;
 			}
 			$stored = new ResearchJob();
-			$stored->setStatus(end($this->storedStatuses));
+			$stored->setStatus($this->stoppedWhilePlanning && $this->chatTasks !== [] ? ResearchJob::STATUS_STOPPED : end($this->storedStatuses));
 			return $stored;
 		});
 		$this->mapper->method('update')->willReturnCallback(function (ResearchJob $job): ResearchJob {
@@ -268,6 +269,19 @@ class ResearchRunnerTest extends TestCase {
 		$this->assertCount(1, $this->chatTasks);
 		$this->assertNull($this->savedReport);
 		$this->assertSame([], $this->chatMessages);
+	}
+
+	public function testRunEndsWhenTheUserStopsIt(): void {
+		$this->addUserFile(11, 'CRM vendor notes.md', 'Northwind costs 95 EUR per user.');
+		// the user stops the research while the plan is written
+		$this->stoppedWhilePlanning = true;
+		$this->notificationService->expects($this->never())->method('sendResearchNotification');
+
+		$this->runner->run(self::JOB_ID);
+
+		$this->assertSame([ResearchJob::STATUS_PLANNING], $this->storedStatuses);
+		$this->assertNull($this->savedReport);
+		$this->assertSame([], $this->chatMessages, 'the stop request answers in the chat');
 	}
 
 	public function testRunFailsAfterTheTimeLimit(): void {

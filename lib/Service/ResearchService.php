@@ -14,6 +14,8 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Db\ResearchJob;
 use OCA\Assistant\Db\ResearchJobMapper;
+use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
@@ -95,6 +97,35 @@ class ResearchService {
 				return ['job' => $job, 'messages' => [$request, $reply]];
 			}, $this->db);
 		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
+	 * Stops an active research, it ends after its current step without a report
+	 *
+	 * @return array{job: ResearchJob, message: ?Message}
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function stop(?string $userId, int $jobId): array {
+		if ($userId === null) {
+			throw new UnauthorizedException();
+		}
+		try {
+			$job = $this->researchJobMapper->find($userId, $jobId);
+			if (!$job->isActive()) {
+				return ['job' => $job, 'message' => null];
+			}
+			$job->setStatus(ResearchJob::STATUS_STOPPED);
+			$job->setUpdatedAt($this->timeFactory->now()->getTimestamp());
+			$this->researchJobMapper->update($job);
+			$message = $this->chatService->createMessage($userId, $job->getSessionId(), Message::ROLE_ASSISTANT, $this->l10n->t('Research stopped.'));
+			return ['job' => $job, 'message' => $message];
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Research not found'), previous: $e);
+		} catch (Exception|MultipleObjectsReturnedException|BadRequestException $e) {
 			throw new InternalException(previous: $e);
 		}
 	}

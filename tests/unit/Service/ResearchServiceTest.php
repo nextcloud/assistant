@@ -19,6 +19,7 @@ use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\ResearchService;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\IDBConnection;
@@ -78,6 +79,15 @@ class ResearchServiceTest extends TestCase {
 		);
 	}
 
+	private function createJob(string $status): ResearchJob {
+		$job = new ResearchJob();
+		$job->setId(self::JOB_ID);
+		$job->setUserId(self::USER_ID);
+		$job->setSessionId(self::SESSION_ID);
+		$job->setStatus($status);
+		return $job;
+	}
+
 	public function testStartAddsTheRequestToTheChatAndQueuesTheResearch(): void {
 		$this->sessionMapper->method('exists')->with(self::USER_ID, self::SESSION_ID)->willReturn(true);
 		$this->chatService->method('getSessionMessages')->willReturn([]);
@@ -129,6 +139,35 @@ class ResearchServiceTest extends TestCase {
 
 		$this->expectException(BadRequestException::class);
 		$this->service->start(self::USER_ID, self::SESSION_ID, 'Compare the CRM vendors');
+	}
+
+	public function testStopOnlyFindsTheUsersOwnResearch(): void {
+		$this->mapper->method('find')->with('bob', self::JOB_ID)->willThrowException(new DoesNotExistException(''));
+		$this->mapper->expects($this->never())->method('update');
+
+		$this->expectException(NotFoundException::class);
+		$this->service->stop('bob', self::JOB_ID);
+	}
+
+	public function testStopEndsAnActiveResearch(): void {
+		$job = $this->createJob(ResearchJob::STATUS_SEARCHING);
+		$this->mapper->method('find')->with(self::USER_ID, self::JOB_ID)->willReturn($job);
+		$this->mapper->expects($this->once())->method('update')->with($job);
+
+		['job' => $job, 'message' => $message] = $this->service->stop(self::USER_ID, self::JOB_ID);
+
+		$this->assertSame(ResearchJob::STATUS_STOPPED, $job->getStatus());
+		$this->assertSame('Research stopped.', $message?->getContent());
+	}
+
+	public function testStopLeavesAFinishedResearchAsItIs(): void {
+		$this->mapper->method('find')->willReturn($this->createJob(ResearchJob::STATUS_SUCCEEDED));
+		$this->mapper->expects($this->never())->method('update');
+
+		['job' => $job, 'message' => $message] = $this->service->stop(self::USER_ID, self::JOB_ID);
+
+		$this->assertSame(ResearchJob::STATUS_SUCCEEDED, $job->getStatus());
+		$this->assertNull($message);
 	}
 
 	public function testStartNeedsAUser(): void {

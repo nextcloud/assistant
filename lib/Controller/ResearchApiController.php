@@ -9,6 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Controller;
 
+use OCA\Assistant\Db\ResearchJob;
+use OCA\Assistant\Db\ResearchJobMapper;
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\InternalException;
@@ -21,6 +23,7 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
+use OCP\DB\Exception;
 use OCP\IRequest;
 use Psr\Log\LoggerInterface;
 
@@ -35,6 +38,7 @@ class ResearchApiController extends OCSController {
 		IRequest $request,
 		private ?string $userId,
 		private ResearchService $researchService,
+		private ResearchJobMapper $researchJobMapper,
 		private LoggerInterface $logger,
 	) {
 		parent::__construct($appName, $request);
@@ -73,6 +77,60 @@ class ResearchApiController extends OCSController {
 			return new DataResponse('', Http::STATUS_FORBIDDEN);
 		} catch (InternalException $e) {
 			$this->logger->error('Error while starting a research for user ' . $this->userId, ['exception' => $e]);
+			return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Get the researches of a chat session
+	 *
+	 * @param int $sessionId The chat session
+	 * @return DataResponse<Http::STATUS_OK, array{jobs: list<AssistantResearchJob>}, array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>
+	 *
+	 * 200: Researches returned, oldest first
+	 * 403: User not logged in
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['research'])]
+	#[ApiRoute(verb: 'GET', url: '/research')]
+	public function getSessionResearch(int $sessionId): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse('', Http::STATUS_FORBIDDEN);
+		}
+		try {
+			$jobs = $this->researchJobMapper->findForSession($this->userId, $sessionId);
+			return new DataResponse(['jobs' => array_map(static fn (ResearchJob $job) => $job->jsonSerialize(), $jobs)]);
+		} catch (Exception $e) {
+			$this->logger->error('Error while fetching the researches of user ' . $this->userId, ['exception' => $e]);
+			return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Stop a research
+	 *
+	 * The research ends after its current step, without a report. Stopping a finished research changes nothing.
+	 *
+	 * @param int $id The research ID
+	 * @return DataResponse<Http::STATUS_OK, array{job: AssistantResearchJob, message: ?AssistantChatMessage}, array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>
+	 *
+	 * 200: Research stopped, the message is the answer added to the chat session
+	 * 403: User not logged in
+	 * 404: Research not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['research'])]
+	#[ApiRoute(verb: 'POST', url: '/research/{id}/stop')]
+	public function stopResearch(int $id): DataResponse {
+		try {
+			['job' => $job, 'message' => $message] = $this->researchService->stop($this->userId, $id);
+			return new DataResponse(['job' => $job->jsonSerialize(), 'message' => $message?->jsonSerialize()]);
+		} catch (NotFoundException) {
+			return new DataResponse('', Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException) {
+			return new DataResponse('', Http::STATUS_FORBIDDEN);
+		} catch (InternalException $e) {
+			$this->logger->error('Error while stopping a research of user ' . $this->userId, ['exception' => $e]);
 			return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 	}
