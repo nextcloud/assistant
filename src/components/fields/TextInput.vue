@@ -205,6 +205,11 @@ export default {
 
 	watch: {
 		value(newValue) {
+			// The editor's own value is only echoed back while value still answers its last update
+			if (this.editorTextValue !== null && (newValue ?? '').trim() !== this.editorTextValue.trim()) {
+				this.editorRawValue = null
+				this.editorTextValue = null
+			}
 			if (!this.streaming()) {
 				return
 			}
