@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\Agent;
+use OCA\Assistant\Db\AgentMapper;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
@@ -56,6 +58,7 @@ class ChatServiceAgencyTest extends TestCase {
 	private IDBConnection&MockObject $db;
 	private LoggerInterface&MockObject $logger;
 	private ITimeFactory&MockObject $timeFactory;
+	private AgentMapper&MockObject $agentMapper;
 	private ?Task $scheduledTask = null;
 	/** @var list<int> */
 	private array $cancelledTaskIds = [];
@@ -99,6 +102,8 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->db = $this->createMock(IDBConnection::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 		$this->timeFactory = $this->createMock(ITimeFactory::class);
+		$this->agentMapper = $this->createMock(AgentMapper::class);
+		$this->agentMapper->method('getByUserId')->willThrowException(new DoesNotExistException('agent not found'));
 
 		$this->rebuildService();
 	}
@@ -127,7 +132,18 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->timeFactory,
 			$l10nFactory,
 			$this->createMock(IDateTimeZone::class),
+			$this->agentMapper,
 		);
+	}
+
+	private function setAgent(?Agent $agent): void {
+		$this->agentMapper = $this->createMock(AgentMapper::class);
+		if ($agent === null) {
+			$this->agentMapper->method('getByUserId')->willThrowException(new DoesNotExistException('agent not found'));
+		} else {
+			$this->agentMapper->method('getByUserId')->willReturn($agent);
+		}
+		$this->rebuildService();
 	}
 
 	private function setUserSession(Session $session): void {
@@ -204,6 +220,68 @@ class ChatServiceAgencyTest extends TestCase {
 
 		$this->assertNotNull($this->scheduledTask);
 		$this->assertArrayNotHasKey('user_instructions', $this->scheduledTask->getInput());
+	}
+
+	/**
+	 * Agent sessions are scheduled with the agent's current personality: a
+	 * personality change also applies to the sessions that were created with
+	 * the previous one, instead of only to the new conversations.
+	 */
+	public function testAgentSessionsAreScheduledWithTheCurrentPersonality(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$agent = new Agent();
+		$agent->setUserId('agent_user_id');
+		$agent->setPersonality('Always answer like a {user}.');
+		$this->setAgent($agent);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		// the current personality replaces the instructions stored in the session
+		$this->messageMapper->expects($this->never())->method('getFirstNMessages');
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? '';
+		// {user} addresses the human requester
+		$this->assertStringContainsString('Always answer like a ' . self::USER_ID . '.', $userInstructions);
+		// the identity line is still prepended
+		$this->assertStringContainsString('You, the assistant', $userInstructions);
+	}
+
+	public function testAgentSessionsFallBackToTheStoredInstructionsWhenTheAgentIsGone(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgent(null);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage(self::USER_INSTRUCTIONS));
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? null;
+		$this->assertNotNull($userInstructions);
+		$this->assertStringContainsString(self::USER_INSTRUCTIONS, $userInstructions);
+	}
+
+	public function testRegularSessionsDoNotReadTheAgentPersonality(): void {
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->agentMapper->expects($this->never())->method('getByUserId');
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage(self::USER_INSTRUCTIONS));
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(self::USER_INSTRUCTIONS, $this->scheduledTask->getInput()['user_instructions'] ?? null);
 	}
 
 	public function testChatUserInstructionsAreNotSentForAssignmentRuns(): void {
