@@ -563,9 +563,11 @@ class ChatService {
 	}
 
 	/**
-	 * Delete an assistant message and schedule the generation of a new answer to the user message before it
+	 * Schedule the generation of a new answer to the user message before an assistant message, then delete it.
+	 * The message is only deleted once the generation is scheduled.
 	 *
 	 * @return int The ID of the generation task
+	 * @throws RegenerationRefusedException If the message cannot be regenerated
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 * @throws NotFoundException
@@ -579,10 +581,11 @@ class ChatService {
 			throw new InternalException(previous: $e);
 		}
 		if ($message->getRole() !== Message::ROLE_ASSISTANT || !$hasUserMessage) {
-			throw new BadRequestException($this->l10n->t('This message cannot be regenerated'));
+			throw new RegenerationRefusedException($this->l10n->t('This message cannot be regenerated'));
 		}
+		$taskId = $this->scheduleMessageGeneration($userId, $sessionId);
 		$this->deleteSessionMessage($userId, $sessionId, $messageId);
-		return $this->scheduleMessageGeneration($userId, $sessionId);
+		return $taskId;
 	}
 
 	/**

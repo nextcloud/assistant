@@ -19,6 +19,7 @@ use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\NotFoundException;
+use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Http;
 use OCP\IAppConfig;
@@ -104,11 +105,21 @@ class ChattyLLMControllerTest extends TestCase {
 
 	public function testRegenerateForSessionRefusesAMessageWithoutUserMessage(): void {
 		$this->chatService->method('regenerateMessage')
-			->willThrowException(new BadRequestException('This message cannot be regenerated'));
+			->willThrowException(new RegenerationRefusedException('This message cannot be regenerated'));
 
 		$response = $this->controller->regenerateForSession(7, 70);
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
-		$this->assertSame(['error' => 'This message cannot be regenerated'], $response->getData());
+		$this->assertSame(['error' => 'This message cannot be regenerated', 'userFacingErrorMessage' => 'This message cannot be regenerated'], $response->getData());
+	}
+
+	public function testRegenerateForSessionWhenSchedulingFails(): void {
+		$this->chatService->method('regenerateMessage')
+			->willThrowException(new BadRequestException('session_already_thinking'));
+
+		$response = $this->controller->regenerateForSession(7, 70);
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		$this->assertSame(['error' => 'session_already_thinking'], $response->getData());
 	}
 }

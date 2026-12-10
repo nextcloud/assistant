@@ -17,6 +17,7 @@ use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
@@ -615,7 +616,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, userFacingErrorMessage: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -624,7 +625,7 @@ class ChattyLLMController extends OCSController {
 	 * 200: The task has been successfully scheduled
 	 * 401: Not logged in
 	 * 404: Session was not found
-	 * 400: The message cannot be regenerated or the task was not scheduled
+	 * 400: The message cannot be regenerated or the task was not scheduled, the message is not deleted then
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
@@ -639,6 +640,8 @@ class ChattyLLMController extends OCSController {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		} catch (RegenerationRefusedException $e) {
+			return new JSONResponse(['error' => $e->getMessage(), 'userFacingErrorMessage' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (BadRequestException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

@@ -18,6 +18,7 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
+use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\IDateTimeZone;
 use OCP\IUserManager;
@@ -274,10 +275,28 @@ class ChatServiceTest extends TestCase {
 			try {
 				$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $message->getId());
 				$this->fail('Message ' . $message->getId() . ' must not be regenerated');
-			} catch (BadRequestException) {
+			} catch (RegenerationRefusedException) {
 			}
 		}
 		$this->assertCount(3, $this->getAllMessages($session->getId()));
+	}
+
+	public function testRegenerateMessageKeepsTheMessageIfNoGenerationCanBeScheduled(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId());
+		$answer = $this->createAssistantMessage($session->getId(), null);
+		$runningTask = new Task('core:contextagent:interaction', ['input' => 'prompt'], 'assistant:chatty-llm', self::TEST_USER, 'chatty-llm:' . $session->getId());
+		$runningTask->setStatus(Task::STATUS_RUNNING);
+		$this->createdTasks[] = Server::get(TaskMapper::class)->insert(TaskEntity::fromPublicTask($runningTask));
+
+		try {
+			$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $answer->getId());
+			$this->fail('No generation must be scheduled while the session is thinking');
+		} catch (BadRequestException $e) {
+			$this->assertSame('session_already_thinking', $e->getMessage());
+		}
+		$messages = $this->getAllMessages($session->getId());
+		$this->assertSame($answer->getId(), end($messages)->getId());
 	}
 
 	public function testRegenerateMessageWithoutUser(): void {

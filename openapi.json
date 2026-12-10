@@ -7619,19 +7619,38 @@
                         }
                     },
                     "400": {
-                        "description": "The message cannot be regenerated or the task was not scheduled",
+                        "description": "The message cannot be regenerated or the task was not scheduled, the message is not deleted then",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "type": "object",
-                                    "required": [
-                                        "error"
-                                    ],
-                                    "properties": {
-                                        "error": {
-                                            "type": "string"
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "required": [
+                                                "error"
+                                            ],
+                                            "properties": {
+                                                "error": {
+                                                    "type": "string"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "object",
+                                            "required": [
+                                                "error",
+                                                "userFacingErrorMessage"
+                                            ],
+                                            "properties": {
+                                                "error": {
+                                                    "type": "string"
+                                                },
+                                                "userFacingErrorMessage": {
+                                                    "type": "string"
+                                                }
+                                            }
                                         }
-                                    }
+                                    ]
                                 }
                             }
                         }

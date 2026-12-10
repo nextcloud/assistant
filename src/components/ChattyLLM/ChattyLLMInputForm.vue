@@ -1746,10 +1746,11 @@ export default {
 				}
 				console.error('scheduleRegenerationTask error:', error)
 				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error regenerating a response'))
-				// whatever made the regenerate request fail, the backend
-				// deletes the message before scheduling, drop it instead of
-				// showing a ghost
-				this.messages = this.messages.filter((message) => message.id !== messageId)
+				// a failed regenerate request deletes nothing, once the task is
+				// scheduled the message is gone: drop it instead of showing a ghost
+				if (taskId !== null) {
+					this.messages = this.messages.filter((message) => message.id !== messageId)
+				}
 			} finally {
 				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
 					cancelTaskPositionPolling()
