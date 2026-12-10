@@ -7,11 +7,13 @@
 		class="message"
 		@mouseover="showMessageActions = true"
 		@mouseleave="showMessageActions = false">
-		<MessageActions v-show="showMessageActions"
+		<MessageActions v-show="showMessageActions || answerActionsBusy"
 			class="message__actions"
 			:show-regenerate="showRegenerate"
+			:answer-content="message.role === 'assistant' && !streaming ? (message.content ?? '').trim() : ''"
 			:delete-loading="deleteLoading"
 			:regenerate-loading="regenerateLoading"
+			@update:answer-actions-busy="answerActionsBusy = $event"
 			@copy="copyMessage(message.content)"
 			@regenerate="$emit('regenerate')"
 			@delete="$emit('delete')" />
@@ -200,6 +202,8 @@ export default {
 			displayName: getCurrentUser()?.displayName ?? getCurrentUser()?.uid ?? t('assistant', 'You'),
 			userId: getCurrentUser()?.uid ?? t('assistant', 'You'),
 			showMessageActions: false,
+			// keeps the actions visible while the answer actions menu or one of its dialogs is open
+			answerActionsBusy: false,
 			// we could initialize this with undefined but then NcRichText will try to find links
 			// and resolve them before we had a chance to do so, resulting in unnecessary requests to references/resolve
 			// with [] we inhibit the extract+resolve mechanism on NcRichText
