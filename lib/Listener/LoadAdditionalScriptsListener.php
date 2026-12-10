@@ -17,6 +17,7 @@ use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToImage;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
+use OCP\TaskProcessing\TaskTypes\TextToTextTranslate;
 use OCP\Util;
 
 /**
@@ -49,6 +50,7 @@ class LoadAdditionalScriptsListener implements IEventListener {
 		$this->initialStateService->provideInitialState('stt-subtitles-available', $sttSubtitlesAvailable);
 		$this->initialStateService->provideInitialState('tts-available', $ttsAvailable);
 		$this->initialStateService->provideInitialState('summarize-available', $summarizeAvailable);
+		$this->initialStateService->provideInitialState('translate-available', array_key_exists(TextToTextTranslate::ID, $availableTaskTypes));
 		Util::addInitScript(Application::APP_ID, Application::APP_ID . '-fileActions');
 
 		// New file menu to generate images
