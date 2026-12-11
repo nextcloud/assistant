@@ -120,12 +120,13 @@ class SessionSummaryService {
 
 	/**
 	 * returns all remembered chats as summaries where available and whole chats where not
+	 * @param int|null $excludeSessionId the chat being answered, which already reaches the model as its history
 	 * @return list<string>
 	 */
-	public function getMemories(?string $userId): array {
+	public function getMemories(?string $userId, ?int $excludeSessionId = null): array {
 		$memories = [];
 		try {
-			$sessions = $this->sessionMapper->getRememberedUserSessions($userId, self::MAX_INJECTED_SUMMARIES);
+			$sessions = $this->sessionMapper->getRememberedUserSessions($userId, self::MAX_INJECTED_SUMMARIES, $excludeSessionId);
 			foreach ($sessions as $session) {
 				if ($session->getSummary() !== null) {
 					$memory = $session->getSummary() ?? '';
