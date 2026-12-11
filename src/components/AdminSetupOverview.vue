@@ -259,7 +259,7 @@ export default {
 				this.tests[taskTypeId] = {
 					state: 'error',
 					milliseconds: Date.now() - start,
-					error: error.response?.data?.error ?? null,
+					error: this.getResponseError(error),
 				}
 				return
 			}
@@ -286,7 +286,7 @@ export default {
 						return
 					}
 					console.error('Failed to get the test result of ' + taskTypeId, error)
-					this.tests[taskTypeId] = { state: 'error', milliseconds: Date.now() - start, error: error.response?.data?.error ?? null }
+					this.tests[taskTypeId] = { state: 'error', milliseconds: Date.now() - start, error: this.getResponseError(error) }
 					return
 				}
 			}
@@ -299,6 +299,20 @@ export default {
 		cancelTest(taskId) {
 			axios.delete(generateUrl('/apps/assistant/admin/setup/tests/{taskId}', { taskId }))
 				.catch(error => console.error('Failed to cancel the test task', error))
+		},
+		/**
+		 * The server-provided error of a failed request, or a generic message when
+		 * the response has no JSON error body, e.g. an HTML error page or no response
+		 */
+		getResponseError(error) {
+			const data = error.response?.data
+			if (data && typeof data === 'object' && typeof data.error === 'string') {
+				return data.error
+			}
+			if (!data || typeof data !== 'object') {
+				return t('assistant', 'The request to the server failed.')
+			}
+			return null
 		},
 	},
 }
