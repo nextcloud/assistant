@@ -365,6 +365,11 @@ export default {
 		// the button brings its own spacing
 		padding-block: var(--default-grid-baseline) !important;
 		vertical-align: middle !important;
+
+		// keep the button label on the row's text line
+		:deep(.button-vue) {
+			vertical-align: baseline;
+		}
 	}
 }
 
@@ -374,6 +379,12 @@ export default {
 	gap: var(--default-grid-baseline);
 	font-weight: bold;
 	white-space: nowrap;
+
+	// the wrapper has a min-height that would center the text in a 34px box,
+	// ~5px below the row's text line
+	:deep(.icon-vue) {
+		min-height: 0;
+	}
 
 	&--ready {
 		color: var(--color-success-text);
