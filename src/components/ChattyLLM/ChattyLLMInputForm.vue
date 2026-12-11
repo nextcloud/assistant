@@ -191,6 +191,13 @@
 							</template>
 							{{ t('assistant', 'Regenerate title') }}
 						</NcActionButton>
+						<NcActionButton :disabled="loading.sessionExport" @click="onExportSession">
+							<template #icon>
+								<FileExportOutlineIcon v-if="!loading.sessionExport" :size="20" />
+								<NcLoadingIcon v-else :size="20" />
+							</template>
+							{{ t('assistant', 'Export chat session') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -327,6 +334,7 @@ import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
+import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -353,7 +361,7 @@ import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
-import { showError } from '@nextcloud/dialogs'
+import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { generateUrl, generateOcsUrl } from '@nextcloud/router'
 import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
@@ -398,6 +406,7 @@ export default {
 		AutoFixIcon,
 		TrashCanOutlineIcon,
 		DeleteSweepOutlineIcon,
+		FileExportOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -499,6 +508,7 @@ export default {
 				messageDelete: false,
 				sessionsDelete: false,
 				assignmentNotify: false,
+				sessionExport: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
@@ -1039,6 +1049,48 @@ export default {
 			this.chatContent = ''
 			this.scrollToLastMessage()
 			await this.newMessage(role, content, timestamp, this.active.id, attachments)
+		},
+
+		async onExportSession() {
+			const session = this.active
+			const picker = getFilePickerBuilder(t('assistant', 'Choose a folder to export the chat session to'))
+				.setMultiSelect(false)
+				.allowDirectories(true)
+				.setMimeTypeFilter(['httpd/unix-directory'])
+				.addButton({
+					id: 'export-chat-session',
+					label: t('assistant', 'Export'),
+					variant: 'primary',
+					callback: (nodes) => {
+						if (!nodes || nodes.length === 0 || !nodes[0].path) {
+							showError(t('assistant', 'No folder selected'))
+							return
+						}
+						this.exportSessionToFolder(session, nodes[0].path)
+					},
+				})
+				.build()
+			try {
+				await picker.pick()
+			} catch (error) {
+				console.debug('export folder picker closed:', error)
+			}
+		},
+
+		async exportSessionToFolder(session, folderPath) {
+			this.loading.sessionExport = true
+			try {
+				const exportResponse = await axios.post(getChatURL('/export_session'), {
+					sessionId: session.id,
+					folderPath,
+				})
+				showSuccess(t('assistant', 'Chat session exported to {path}', { path: exportResponse.data.path }))
+			} catch (error) {
+				console.error('exportSessionToFolder error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
+			} finally {
+				this.loading.sessionExport = false
+			}
 		},
 
 		onLoadOlderMessages() {

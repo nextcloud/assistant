@@ -18,8 +18,11 @@ use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IDateTimeFormatter;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IUser;
@@ -39,6 +42,8 @@ class ChatService {
 	/** Minimum length of a message search query, shorter queries match most messages */
 	public const MIN_SEARCH_QUERY_LENGTH = 3;
 
+	public const EXPORT_BASENAME_MAX_BYTES = 200;
+
 	public function __construct(
 		private readonly IUserManager $userManager,
 		private readonly IAppConfig $appConfig,
@@ -53,6 +58,8 @@ class ChatService {
 		private readonly LoggerInterface $logger,
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
+		private readonly IRootFolder $rootFolder,
+		private readonly IDateTimeFormatter $dateTimeFormatter,
 	) {
 	}
 
@@ -405,6 +412,110 @@ class ChatService {
 		}
 
 		return $messages;
+	}
+
+	/**
+	 * Save a chat session as a Markdown file in a folder of the user's files.
+	 * Existing files are not overwritten.
+	 *
+	 * @return string The path of the new file, relative to the user's files
+	 * @throws BadRequestException
+	 * @throws ForbiddenException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function exportSession(?string $userId, int $sessionId, string $folderPath): string {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+
+		$relativeFolderPath = trim($folderPath, '/');
+		if (str_contains($relativeFolderPath, "\0")
+			|| str_contains($relativeFolderPath, '\\')
+			|| in_array('.', explode('/', $relativeFolderPath), true)
+			|| in_array('..', explode('/', $relativeFolderPath), true)
+		) {
+			throw new BadRequestException($this->l10n->t('Invalid folder path'));
+		}
+
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+			$messages = $this->messageMapper->getMessages($sessionId, 0, 0);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+
+		$title = $this->getExportTitle($session);
+		$content = $this->buildExportMarkdown($title, $session, $messages);
+
+		$baseName = preg_replace('~[\\\\/:*?"<>|]+~', '_', $title);
+		// File names are limited to 255 bytes; keep room for the " (N).md" suffix
+		$baseName = mb_strcut($baseName ?? '', 0, self::EXPORT_BASENAME_MAX_BYTES, 'UTF-8');
+		$baseName = trim($baseName, ' .');
+		if ($baseName === '') {
+			$baseName = 'chat';
+		}
+
+		try {
+			$userFolder = $this->rootFolder->getUserFolder($userId);
+			$folder = $relativeFolderPath === '' ? $userFolder : $userFolder->get($relativeFolderPath);
+			if (!$folder instanceof Folder) {
+				throw new BadRequestException($this->l10n->t('The selected path is not a folder'));
+			}
+			if (!$folder->isCreatable()) {
+				throw new ForbiddenException($this->l10n->t('You do not have permission to write to this folder'));
+			}
+
+			$fileName = $baseName . '.md';
+			for ($i = 2; $folder->nodeExists($fileName); $i++) {
+				$fileName = $baseName . ' (' . $i . ').md';
+			}
+			$file = $folder->newFile($fileName, $content);
+
+			return ($relativeFolderPath === '' ? '' : '/' . $relativeFolderPath) . '/' . $file->getName();
+		} catch (BadRequestException|ForbiddenException $e) {
+			throw $e;
+		} catch (\OCP\Files\NotFoundException $e) {
+			throw new NotFoundException($this->l10n->t('The selected folder was not found'), previous: $e);
+		} catch (\OCP\Files\NotPermittedException $e) {
+			throw new ForbiddenException($this->l10n->t('You do not have permission to write to this folder'), previous: $e);
+		} catch (\Throwable $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	private function getExportTitle(Session $session): string {
+		$title = trim($session->getTitle() ?? '');
+		if ($title !== '') {
+			return $title;
+		}
+		$timestamp = $session->getTimestamp();
+		return $timestamp
+			? $this->dateTimeFormatter->formatDateTime($timestamp, 'long', 'short')
+			: $this->l10n->t('Untitled conversation');
+	}
+
+	/**
+	 * Only the messages shown in the UI are exported: no system messages, and only the assistant messages of assignments
+	 *
+	 * @param list<Message> $messages Messages of the session, oldest first
+	 */
+	private function buildExportMarkdown(string $title, Session $session, array $messages): string {
+		$isAssignment = $session->getAssignmentId() !== null;
+		$lines = ['# ' . $title, ''];
+		foreach ($messages as $message) {
+			$role = $message->getRole();
+			if ($role === Message::ROLE_SYSTEM || ($isAssignment && $role !== Message::ROLE_ASSISTANT)) {
+				continue;
+			}
+			$author = $role === Message::ROLE_HUMAN ? $this->l10n->t('User') : $this->l10n->t('Assistant');
+			$date = $this->dateTimeFormatter->formatDateTime($message->getTimestamp(), 'long', 'short');
+			array_push($lines, '## ' . $author . ' (' . $date . ')', '', $message->getContent(), '');
+		}
+		return implode("\n", $lines);
 	}
 
 	/**

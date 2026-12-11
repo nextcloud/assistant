@@ -20,8 +20,10 @@ use OCA\Assistant\Service\SessionSummaryService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
+use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IDateTimeFormatter;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IUserManager;
@@ -96,6 +98,8 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(ITimeFactory::class),
 			$l10nFactory,
+			$this->createMock(IRootFolder::class),
+			$this->createMock(IDateTimeFormatter::class),
 		);
 	}
 

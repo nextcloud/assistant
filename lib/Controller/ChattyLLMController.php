@@ -16,6 +16,7 @@ use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\ForbiddenException;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -470,6 +471,41 @@ class ChattyLLMController extends OCSController {
 		} catch (\OCA\Assistant\Service\NotFoundException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
+	 * Export a chat session
+	 *
+	 * Save a chat session as a Markdown file in a folder of the current user's files
+	 *
+	 * @param int $sessionId The session ID
+	 * @param string $folderPath The folder to save the file in, relative to the user's files
+	 * @return JSONResponse<Http::STATUS_OK, array{path: string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_BAD_REQUEST|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The session has been exported
+	 * 400: The folder path is invalid or not a folder
+	 * 401: Not logged in
+	 * 403: No permission to write to the folder
+	 * 404: The session or the folder was not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function exportSession(int $sessionId, string $folderPath): JSONResponse {
+		try {
+			$exportPath = $this->chatService->exportSession($this->userId, $sessionId, $folderPath);
+			return new JSONResponse(['path' => $exportPath]);
+		} catch (InternalException $e) {
+			$this->logger->error('Failed to export chat session', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Error exporting chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (ForbiddenException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
