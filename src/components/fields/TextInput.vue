@@ -23,7 +23,7 @@
 			v-else
 			:id="id"
 			ref="input"
-			:model-value="value ?? ''"
+			:model-value="editorValue"
 			:link-autocomplete="false"
 			:multiline="isMobile"
 			:maxlength="maxLength"
@@ -32,7 +32,7 @@
 			:placeholder="placeholder"
 			:title="title"
 			@submit="hasValue && $emit('submit', $event)"
-			@update:model-value="$emit('update:value', $event)"
+			@update:model-value="onEditorUpdate"
 			@blur="onEditableBlur" />
 		<div v-if="isOutput && hasValue"
 			class="output-buttons">
@@ -93,6 +93,7 @@ import axios from '@nextcloud/axios'
 import { getFilePickerBuilder, showError } from '@nextcloud/dialogs'
 import { generateOcsUrl } from '@nextcloud/router'
 import { VALID_TEXT_MIME_TYPES, MAX_TEXT_INPUT_LENGTH } from '../../constants.js'
+import { richEditorHtmlToText } from '../../utils.js'
 
 const picker = (callback, target) => getFilePickerBuilder(t('assistant', 'Choose a text file'))
 	.setMimeTypeFilter(VALID_TEXT_MIME_TYPES)
@@ -172,10 +173,23 @@ export default {
 			copied: false,
 			isEditing: false,
 			maxLength: MAX_TEXT_INPUT_LENGTH,
+			editorRawValue: null,
+			editorTextValue: null,
 		}
 	},
 
 	computed: {
+		editorValue() {
+			if (this.editorTextValue !== null && (this.value ?? '').trim() === this.editorTextValue.trim()) {
+				return this.editorRawValue
+			}
+			// NcRichContenteditable un-escapes &amp; when rendering, so a literal "&lt;" would show as "<"
+			// FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
+			// Remove together with richEditorHtmlToText once fixed, or every "&" would show as "&amp;"
+			// The editor's maxlength hint counts this escaped string; the limit that applies (limitLabel,
+			// canSubmit of the form) counts the decoded value
+			return (this.value ?? '').replace(/&/g, '&amp;')
+		},
 		formattedValue() {
 			if (this.value) {
 				return this.value.trim()
@@ -195,6 +209,11 @@ export default {
 
 	watch: {
 		value(newValue) {
+			// The editor's own value is only echoed back while value still answers its last update
+			if (this.editorTextValue !== null && (newValue ?? '').trim() !== this.editorTextValue.trim()) {
+				this.editorRawValue = null
+				this.editorTextValue = null
+			}
 			if (!this.streaming()) {
 				return
 			}
@@ -215,6 +234,17 @@ export default {
 	},
 
 	methods: {
+		onEditorUpdate(rawValue) {
+			const editable = this.$refs.input?.$refs?.contenteditable
+				?? this.$refs.input?.$el?.querySelector?.('[contenteditable]')
+			if (!editable) {
+				console.warn('[Assistant] Editable element of NcRichContenteditable not found, HTML entities in the value are not decoded')
+			}
+			const text = editable ? richEditorHtmlToText(editable.innerHTML) : rawValue
+			this.editorRawValue = rawValue
+			this.editorTextValue = text
+			this.$emit('update:value', text)
+		},
 		async onChooseFile() {
 			await picker(this.parseChosenFile).pick()
 		},
@@ -258,6 +288,8 @@ export default {
 			if (!this.isOutput) {
 				return
 			}
+			this.editorRawValue = null
+			this.editorTextValue = null
 			this.isEditing = true
 			this.$nextTick(() => {
 				const ref = this.$refs.input
