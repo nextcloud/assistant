@@ -209,6 +209,32 @@ class NotificationService {
 		$manager->notify($notification);
 	}
 
+	/**
+	 * Notify the user that a file matches one of their smart alerts, replacing an earlier notification for the same alert and file
+	 */
+	public function sendSmartAlertNotification(
+		string $userId, string $alertId, string $condition,
+		int $fileId, string $fileName, string $filePath, string $quote,
+	): void {
+		$manager = $this->notificationManager;
+		$notification = $manager->createNotification();
+		$notification->setApp(Application::APP_ID)
+			->setUser($userId)
+			->setObject('smart_alert', $alertId . ':' . $fileId);
+		$manager->markProcessed($notification);
+
+		$notification->setDateTime(new DateTime())
+			->setSubject('smart_alert', [
+				'alert_id' => $alertId,
+				'condition' => $condition,
+				'file_id' => $fileId,
+				'file_name' => $fileName,
+				'file_path' => $filePath,
+				'quote' => $quote,
+			]);
+		$manager->notify($notification);
+	}
+
 	private function shouldNotifyOnSuccess(string $userId, Session $session): bool {
 		$assignmentId = $session->getAssignmentId();
 		if ($assignmentId === null) {

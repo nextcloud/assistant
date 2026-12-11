@@ -72,6 +72,10 @@ class NotifierTest extends TestCase {
 			$this->recorded['parsedSubject'] = $parsedSubject;
 			return $notification;
 		});
+		$notification->method('setRichSubject')->willReturnCallback(function (string $subject, array $parameters) use ($notification): INotification {
+			$this->recorded['richSubject'] = [$subject, $parameters];
+			return $notification;
+		});
 		$notification->method('setParsedMessage')->willReturnCallback(function (string $message) use ($notification): INotification {
 			$this->recorded['parsedMessage'] = $message;
 			return $notification;
@@ -168,6 +172,28 @@ class NotifierTest extends TestCase {
 		$this->assertSame($notification, $prepared);
 		$this->assertSame('/route/assistant.assistant.getAssistantTaskResultPage?taskId=204', $this->recorded['link']);
 		$this->assertStringContainsString('has finished', $this->recorded['parsedSubject']);
+	}
+
+	public function testPrepareSmartAlert(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('smart_alert', [
+			'alert_id' => 'a1b2',
+			'condition' => 'Contracts with a termination clause',
+			'file_id' => 26,
+			'file_name' => 'lease.txt',
+			'file_path' => '/Contracts/lease.txt',
+			'quote' => 'Either party may terminate this agreement.',
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		[$subject, $parameters] = $this->recorded['richSubject'];
+		$this->assertSame('{file} matches your alert "{alert}"', $subject);
+		$this->assertSame(['type' => 'file', 'id' => '26', 'name' => 'lease.txt', 'path' => '/Contracts/lease.txt', 'link' => '/route/files.viewcontroller.showFile?fileid=26'], $parameters['file']);
+		$this->assertSame(['type' => 'highlight', 'id' => 'a1b2', 'name' => 'Contracts with a termination clause'], $parameters['alert']);
+		$this->assertSame('"Either party may terminate this agreement."', $this->recorded['parsedMessage']);
+		$this->assertSame('/route/files.viewcontroller.showFile?fileid=26', $this->recorded['link']);
+		$this->assertSame('View file', $this->recorded['actionLabel']);
 	}
 
 	public function testPrepareForeignAppThrows(): void {

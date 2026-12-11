@@ -211,7 +211,9 @@ class ConfigControllerTest extends TestCase {
 	public function testSmartAlertsCannotBeSetAsPlainConfig(): void {
 		$this->config->expects(self::never())->method('setUserValue');
 
-		self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->setConfig([SmartAlertsService::USER_CONFIG_KEY => '[]'])->getStatus());
+		foreach ([SmartAlertsService::USER_CONFIG_KEY, SmartAlertsService::CHECKS_CONFIG_KEY] as $key) {
+			self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->setConfig([$key => '[]'])->getStatus());
+		}
 	}
 
 	public function testMcpServerPresetsCannotBeSetAsPlainAdminConfig(): void {

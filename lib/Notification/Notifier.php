@@ -455,6 +455,39 @@ class Notifier implements INotifier {
 				$notification->addParsedAction($action);
 
 				return $notification;
+			case 'smart_alert':
+				$link = $this->url->linkToRouteAbsolute('files.viewcontroller.showFile', ['fileid' => $params['file_id']]);
+				$iconUrl = $this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg'));
+
+				$notification
+					->setRichSubject($l->t('{file} matches your alert "{alert}"'), [
+						'file' => [
+							'type' => 'file',
+							'id' => (string)$params['file_id'],
+							'name' => $params['file_name'],
+							'path' => $params['file_path'],
+							'link' => $link,
+						],
+						'alert' => [
+							'type' => 'highlight',
+							'id' => $params['alert_id'],
+							'name' => $params['condition'],
+						],
+					])
+					->setParsedMessage($l->t('"%s"', [$params['quote']]))
+					->setLink($link)
+					->setIcon($iconUrl);
+
+				$actionLabel = $l->t('View file');
+				$action = $notification->createAction();
+				$action->setLabel($actionLabel)
+					->setParsedLabel($actionLabel)
+					->setLink($link, IAction::TYPE_WEB)
+					->setPrimary(true);
+
+				$notification->addParsedAction($action);
+
+				return $notification;
 			default:
 				// Unknown subject => Unknown notification => throw
 				throw new UnknownNotificationException();
