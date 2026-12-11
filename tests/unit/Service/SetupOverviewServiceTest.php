@@ -27,6 +27,8 @@ use Psr\Log\LoggerInterface;
 class SetupOverviewServiceTest extends TestCase {
 
 	private ITaskProcessingManager&MockObject $taskProcessingManager;
+	private AssistantService&MockObject $assistantService;
+	private ITempManager&MockObject $tempManager;
 	private SetupOverviewService $service;
 
 	protected function setUp(): void {
@@ -38,10 +40,12 @@ class SetupOverviewServiceTest extends TestCase {
 				$provider->method('getName')->willReturn('Provider of ' . $taskTypeId);
 				return $provider;
 			});
+		$this->assistantService = $this->createMock(AssistantService::class);
+		$this->tempManager = $this->createMock(ITempManager::class);
 		$this->service = new SetupOverviewService(
 			$this->taskProcessingManager,
-			$this->createMock(AssistantService::class),
-			$this->createMock(ITempManager::class),
+			$this->assistantService,
+			$this->tempManager,
 			$this->createMock(LoggerInterface::class),
 		);
 	}
@@ -136,6 +140,46 @@ class SetupOverviewServiceTest extends TestCase {
 
 		$this->expectException(BadRequestException::class);
 		$this->service->startTest('core:text2text:topics', 'admin');
+	}
+
+	public function testUnsupportedInputShapesCannotBeTested(): void {
+		$this->setUpTaskTypes(['core:text2text:chat' => self::textTaskType(['input' => EShapeType::Text, 'file' => EShapeType::Image])]);
+		$this->taskProcessingManager->expects($this->never())->method('scheduleTask');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->startTest('core:text2text:chat', 'admin');
+	}
+
+	public function testEnumWithoutDefaultAndValuesCannotBeTested(): void {
+		$this->setUpTaskTypes(['core:text2text:translate' => self::textTaskType(
+			['input' => EShapeType::Text, 'target_language' => EShapeType::Enum],
+			['target_language' => []],
+		)]);
+		$this->taskProcessingManager->expects($this->never())->method('scheduleTask');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->startTest('core:text2text:translate', 'admin');
+	}
+
+	public function testAudioInputIsOneSecondOfSilence(): void {
+		$this->setUpTaskTypes(['core:audio2text' => self::textTaskType(['input' => EShapeType::Audio])]);
+		$tempFile = sys_get_temp_dir() . '/setup-overview-test.wav';
+		$this->tempManager->method('getTemporaryFile')->willReturn($tempFile);
+		$this->assistantService->method('storeInputFile')->willReturn(['fileId' => 42, 'filePath' => 'x']);
+		$scheduled = [];
+		$this->taskProcessingManager->method('scheduleTask')
+			->willReturnCallback(function (Task $task) use (&$scheduled): void {
+				$task->setId(1);
+				$scheduled[] = $task;
+			});
+
+		$this->service->startTest('core:audio2text', 'admin');
+
+		$this->assertSame(['input' => 42], $scheduled[0]->getInput());
+		$wav = file_get_contents($tempFile);
+		$this->assertSame('RIFF', substr($wav, 0, 4));
+		$this->assertSame(44 + 16000 * 2, strlen($wav));
+		unlink($tempFile);
 	}
 
 	public function testFinishedTestIsReportedAndDeleted(): void {
