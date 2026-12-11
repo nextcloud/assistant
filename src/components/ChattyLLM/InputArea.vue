@@ -43,11 +43,12 @@
 				style="display: none;"
 				@cancel.stop
 				@change="onUploadFileSelected">
-			<NcActions v-if="multimodalChatAvailable"
+			<NcActions v-if="multimodalChatAvailable || meetingTimeAvailable"
 				class="input-area__attach"
-				:aria-label="attachFileAriaText"
+				:aria-label="meetingTimeAvailable ? attachFileOrFindMeetingTimeAriaText : attachFileAriaText"
 				:disabled="disabled || isUploading">
-				<NcActionButton :close-after-click="true"
+				<NcActionButton v-if="multimodalChatAvailable"
+					:close-after-click="true"
 					:disabled="isUploading"
 					@click="onUploadFromDevice">
 					<template #icon>
@@ -55,7 +56,8 @@
 					</template>
 					{{ uploadFromDeviceText }}
 				</NcActionButton>
-				<NcActionButton :close-after-click="true"
+				<NcActionButton v-if="multimodalChatAvailable"
+					:close-after-click="true"
 					:disabled="isUploading"
 					@click="onChooseFromNextcloud">
 					<template #icon>
@@ -63,11 +65,20 @@
 					</template>
 					{{ chooseFromNextcloudText }}
 				</NcActionButton>
+				<NcActionButton v-if="meetingTimeAvailable"
+					:close-after-click="true"
+					@click="meetingTimeDialogOpen = true">
+					<template #icon>
+						<NcIconSvgWrapper :svg="eventAvailableSvg" :size="20" />
+					</template>
+					{{ findMeetingTimeText }}
+				</NcActionButton>
 				<template #icon>
 					<NcLoadingIcon v-if="isUploading" :size="20" />
 					<PlusIcon v-else :size="20" />
 				</template>
 			</NcActions>
+			<FindMeetingTimeDialog v-if="meetingTimeDialogOpen" @close="meetingTimeDialogOpen = false" />
 			<NcRichContenteditable ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
@@ -123,15 +134,18 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import SendIcon from 'vue-material-design-icons/Send.vue'
 import StopIcon from 'vue-material-design-icons/Stop.vue'
 import UploadOutlineIcon from 'vue-material-design-icons/UploadOutline.vue'
+import EventAvailableSvg from '@material-symbols/svg-700/outlined/event_available.svg?raw'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 
 import AudioRecorderWrapper from '../fields/AudioRecorderWrapper.vue'
 import DocumentPreviews from './DocumentPreviews.vue'
+import FindMeetingTimeDialog from './FindMeetingTimeDialog.vue'
 
 import isMobile from '../../mixins/isMobile.js'
 import { generateOcsUrl } from '@nextcloud/router'
@@ -157,6 +171,7 @@ export default {
 		BellRingOutlineIcon,
 		CloseIcon,
 		DocumentPreviews,
+		FindMeetingTimeDialog,
 		FolderPlusOutlineIcon,
 		PlusIcon,
 		SendIcon,
@@ -165,6 +180,7 @@ export default {
 		NcActionButton,
 		NcActions,
 		NcButton,
+		NcIconSvgWrapper,
 		NcLoadingIcon,
 		NcRichContenteditable,
 	},
@@ -224,6 +240,11 @@ export default {
 			attachFileAriaText: t('assistant', 'Attach a file'),
 			uploadFromDeviceText: t('assistant', 'Upload from device'),
 			chooseFromNextcloudText: t('assistant', 'Select from Nextcloud'),
+			findMeetingTimeText: t('assistant', 'Find a meeting time'),
+			attachFileOrFindMeetingTimeAriaText: t('assistant', 'Attach a file or find a meeting time'),
+			eventAvailableSvg: EventAvailableSvg,
+			meetingTimeAvailable: loadState('assistant', 'meeting_time_available', false),
+			meetingTimeDialogOpen: false,
 			isRecording: false,
 			isUploading: false,
 			attachedFileIds: [],

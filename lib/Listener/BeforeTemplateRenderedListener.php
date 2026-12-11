@@ -11,6 +11,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AssistantService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -39,6 +40,7 @@ class BeforeTemplateRenderedListener implements IEventListener {
 		private AssistantService $assistantService,
 		private ?string $userId,
 		private IManager $taskProcessingManager,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -83,6 +85,8 @@ class BeforeTemplateRenderedListener implements IEventListener {
 				? (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes()))
 				: (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID, $this->taskProcessingManager->getAvailableTaskTypes()));
 			$this->initialStateService->provideInitialState('multimodal_chat_available', $multimodalChatAvailable);
+			// free/busy and invitations work without the Calendar app, but people need it to see the event
+			$this->initialStateService->provideInitialState('meeting_time_available', $this->appManager->isEnabledForUser('calendar'));
 		}
 		if (class_exists(\OCA\Viewer\Event\LoadViewer::class)) {
 			$this->eventDispatcher->dispatchTyped(new \OCA\Viewer\Event\LoadViewer());
