@@ -10,6 +10,12 @@
 				{{ action.name }}
 			</strong>
 		</div>
+		<!-- wrap rather than being cut: they name what the user confirms -->
+		<span v-for="(value, name) in labels"
+			:key="'label-' + name"
+			class="label">
+			<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
+		</span>
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
 			:key="argName"
@@ -18,7 +24,7 @@
 			<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
 		</span>
 		<span v-if="hiddenArgsCount > 0" class="hidden-params">
-			{{ n('assistant', '+%n more parameter', '+%n more parameters', hiddenArgsCount) }}
+			{{ hiddenArgsText }}
 		</span>
 		<NcButton v-if="needsDetails"
 			class="details"
@@ -31,11 +37,24 @@
 		<NcDialog v-model:open="detailsOpen"
 			:name="action.name"
 			size="normal">
-			<p v-for="(argValue, argName) in action.args"
-				:key="argName"
-				class="details-param">
-				<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
-			</p>
+			<div v-if="labels" class="details-labels">
+				<p v-for="(value, name) in labels"
+					:key="'label-' + name"
+					class="details-param">
+					<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
+				</p>
+			</div>
+			<!-- what the action is actually called with: set apart from the labels, which only name it,
+				also for screen readers, which do not see the visual separation -->
+			<div :class="{ 'details-arguments': labels }"
+				:role="labels ? 'group' : undefined"
+				:aria-label="labels ? t('assistant', 'Parameters') : undefined">
+				<p v-for="(argValue, argName) in action.args"
+					:key="argName"
+					class="details-param">
+					<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
+				</p>
+			</div>
 			<template #actions>
 				<NcButton variant="tertiary"
 					@click="detailsOpen = false">
@@ -54,6 +73,66 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 
 const maxDisplayedArgs = 3
+
+// The names of what a confirmed action touches, shown as "Card: Fix login page". The keys are the names
+// Context Agent sends its labels under (LABEL_FIELDS there), and never change.
+const labelNames = {
+	// TRANSLATORS Shown before the name of a board of the Deck app (kanban)
+	board: t('assistant', 'Board'),
+	// TRANSLATORS Shown before the name of a list of cards on a Deck board, e.g. "To do"
+	stack: t('assistant', 'Stack'),
+	// TRANSLATORS Shown before the name of a card on a Deck board
+	card: t('assistant', 'Card'),
+	// TRANSLATORS Shown before the name of the Deck list a card is moved to
+	target_stack: t('assistant', 'Target stack'),
+	// TRANSLATORS Shown before the name of a colored tag on a Deck card, e.g. "Urgent"
+	card_label: t('assistant', 'Label'),
+	user: t('assistant', 'User'),
+	// TRANSLATORS Shown before the name of a table of the Tables app (rows and columns of data)
+	table: t('assistant', 'Table'),
+	// TRANSLATORS Shown before the name of a column of a table in the Tables app
+	column: t('assistant', 'Column'),
+	// TRANSLATORS Shown before the number of a row of a table in the Tables app
+	row: t('assistant', 'Row'),
+	// TRANSLATORS Shown before the name of a collective (shared knowledge base) of the Collectives app
+	collective: t('assistant', 'Collective'),
+	page: t('assistant', 'Page'),
+	// TRANSLATORS Shown before the name of the page a new page is created under
+	parent_page: t('assistant', 'Parent page'),
+	// TRANSLATORS Shown before the name of the page a page is moved under
+	target_page: t('assistant', 'Target parent page'),
+	form: t('assistant', 'Form'),
+	bookmark: t('assistant', 'Bookmark'),
+	folder: t('assistant', 'Folder'),
+	// TRANSLATORS Shown before the name of the bookmark folders a bookmark is moved to
+	target_folders: t('assistant', 'Target folders'),
+	recipe: t('assistant', 'Recipe'),
+	file: t('assistant', 'File'),
+	// TRANSLATORS Followed by who a file is shared with
+	shared_with: t('assistant', 'Shared with'),
+	public_link: t('assistant', 'Public link'),
+	team: t('assistant', 'Team'),
+	// TRANSLATORS Shown before the name of a member of a team
+	member: t('assistant', 'Member'),
+	// TRANSLATORS Shown before the name of the address an email is sent from
+	sender: t('assistant', 'Sender'),
+	recipients: t('assistant', 'Recipients'),
+	scheduled_task: t('assistant', 'Scheduled task'),
+	project: t('assistant', 'Project'),
+	// TRANSLATORS Shown before the name of the person a work package is assigned to
+	assignee: t('assistant', 'Assignee'),
+	conversation: t('assistant', 'Conversation'),
+	// TRANSLATORS Shown before the name of who wrote a chat message
+	author: t('assistant', 'Author'),
+	message: t('assistant', 'Message'),
+	// TRANSLATORS Shown before the name of a poll in a Talk conversation
+	poll: t('assistant', 'Poll'),
+	// TRANSLATORS The answers chosen in a poll
+	options: t('assistant', 'Options'),
+	// TRANSLATORS Shown before the name of a support ticket of the Zammad helpdesk
+	ticket: t('assistant', 'Ticket'),
+	ticket_number: t('assistant', 'Ticket number'),
+}
 
 export default {
 	name: 'AgencyAction',
@@ -81,14 +160,38 @@ export default {
 	},
 
 	computed: {
+		// labels name the items the action touches, looked up by the backend by the ids among the
+		// arguments, as a map from a fixed set of names (card, board, ...) to what the items are called,
+		// or to a list of them when there are several; older backends send none
+		labels() {
+			const labels = this.action.labels
+			if (labels === null || typeof labels !== 'object' || Array.isArray(labels)) {
+				return null
+			}
+			const entries = Object.entries(labels).filter(([, value]) => Array.isArray(value)
+				? value.length > 0 && value.every(item => typeof item === 'string')
+				: typeof value === 'string' && value !== '')
+			return entries.length > 0 ? Object.fromEntries(entries) : null
+		},
+		previewArguments() {
+			// with labels the card names what the action touches and leaves every argument to the
+			// details, so the two are never read as one list
+			if (this.labels) {
+				return {}
+			}
+			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
+		},
 		hiddenArgsCount() {
-			return Math.max(0, Object.keys(this.action.args).length - maxDisplayedArgs)
+			return Object.keys(this.action.args).length - Object.keys(this.previewArguments).length
+		},
+		hiddenArgsText() {
+			// with nothing listed there is nothing for them to be "more" than
+			return Object.keys(this.previewArguments).length === 0
+				? this.n('assistant', '%n parameter', '%n parameters', this.hiddenArgsCount)
+				: this.n('assistant', '+%n more parameter', '+%n more parameters', this.hiddenArgsCount)
 		},
 		needsDetails() {
 			return this.hiddenArgsCount > 0 || this.hasTruncatedParams
-		},
-		previewArguments() {
-			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
 		},
 	},
 
@@ -106,6 +209,14 @@ export default {
 	methods: {
 		getParamName(argName) {
 			return argName.replace(/_/g, ' ').replace(/(^|\s)\S/g, (char) => char.toUpperCase())
+		},
+		getLabelName(name) {
+			// a name added in Context Agent after this version is still shown, the way arguments are
+			return Object.hasOwn(labelNames, name) ? labelNames[name] : this.getParamName(name)
+		},
+		getLabelValue(value) {
+			// quoted, so a comma inside a name is not read as two of them
+			return Array.isArray(value) ? value.map(item => `"${item}"`).join(', ') : value
 		},
 		getParamValue(argValue) {
 			return Array.isArray(argValue) ? argValue.map(this.formatValue).join(', ') : this.formatValue(argValue)
@@ -154,6 +265,10 @@ export default {
 		overflow: hidden;
 	}
 
+	.label {
+		overflow-wrap: anywhere;
+	}
+
 	.hidden-params {
 		color: var(--color-text-maxcontrast);
 	}
@@ -167,5 +282,14 @@ export default {
 	margin-bottom: 8px;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
+}
+
+.details-labels {
+	margin-bottom: 24px;
+}
+
+.details-arguments {
+	font-size: var(--font-size-small, 13px);
+	color: var(--color-text-maxcontrast);
 }
 </style>
