@@ -16,8 +16,10 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Listener\ChattyLLMTaskListener;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
+use OCA\Assistant\Service\SessionSummaryService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\Server;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\TaskProcessing\Task;
@@ -43,6 +45,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	private NotificationService&MockObject $notificationService;
 	private LoggerInterface&MockObject $logger;
 	private ChattyLLMTaskListener $listener;
+	private Session $session;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -53,6 +56,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$session = new Session();
+		$this->session = $session;
 		$session->setId(self::SESSION_ID);
 		$session->setUserId('admin');
 		$session->setAssignmentId(null);
@@ -73,6 +77,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			$this->logger,
 			$this->notificationService,
 			$this->chatService,
+			Server::get(SessionSummaryService::class),
 		);
 	}
 
@@ -119,6 +124,20 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame(self::TASK_ID, $storedMessage->getOcpTaskId());
 		$this->assertSame(Message::ROLE_ASSISTANT, $storedMessage->getRole());
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
+	}
+
+	public function testNewMessageAllowsNewSummaryAttempts(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->method('insert')->willReturnArgument(0);
+		$this->session->setSummaryAttempts(SessionSummaryService::MAX_SUMMARY_ATTEMPTS);
+		$this->session->setSummaryRetryAfter(time() + 3600);
+
+		$this->handleTask();
+
+		$this->assertSame(0, $this->session->getSummaryAttempts());
+		$this->assertSame(0, $this->session->getSummaryRetryAfter());
+		$this->assertFalse($this->session->getIsSummaryUpToDate());
 	}
 
 	public function testMessageIsStoredOnlyOnce(): void {
