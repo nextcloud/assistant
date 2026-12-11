@@ -1,10 +1,12 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import { registerFileAction, Permission, FileType } from '@nextcloud/files'
 import { loadState } from '@nextcloud/initial-state'
+import axios from '@nextcloud/axios'
+import { generateOcsUrl } from '@nextcloud/router'
 
 import CreationSvgIcon from '@mdi/svg/svg/creation.svg?raw'
 import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?raw'
@@ -58,8 +60,6 @@ function registerSummarizeAction() {
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2text:summary', { fileId: node.fileid })
 			try {
@@ -97,8 +97,6 @@ function registerTtsAction() {
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2speech', { fileId: node.fileid })
 			try {
@@ -136,8 +134,6 @@ function registerSttAction() {
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text', { fileId: node.fileid })
 			try {
@@ -175,8 +171,6 @@ function registerSttSubtitlesAction() {
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text:subtitles', { fileId: node.fileid })
 			try {

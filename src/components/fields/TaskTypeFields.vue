@@ -136,8 +136,7 @@ export default {
 			if (field.type === 'Enum'
 				&& this.shapeOptions !== null
 				&& !Array.isArray(this.shapeOptions)
-				&& this.shapeOptions[key]
-			) {
+				&& this.shapeOptions[key]) {
 				return this.shapeOptions[key]
 			}
 			return undefined
@@ -145,9 +144,8 @@ export default {
 		getOptionalInputFieldOptions(field, key) {
 			if (field.type === 'Enum'
 				&& this.optionalShapeOptions !== null
-				&& !Array.isArray(this.optionalShapeOptionsshapeOptions)
-				&& this.optionalShapeOptions[key]
-			) {
+				&& !Array.isArray(this.optionalShapeOptions)
+				&& this.optionalShapeOptions[key]) {
 				return this.optionalShapeOptions[key]
 			}
 			return undefined

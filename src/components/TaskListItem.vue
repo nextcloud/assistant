@@ -248,7 +248,7 @@ export default {
 </script>
 
 <style lang="scss">
-:deep(.task-list-item) {
+.task-list-item {
 	.list-item {
 		width: 99% !important;
 		// TODO fix in NcListItem

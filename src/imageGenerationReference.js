@@ -1,12 +1,12 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
+import { createApp } from 'vue'
 import { registerCustomPickerElement, NcCustomPickerRenderResult } from '@nextcloud/vue/components/NcRichText'
 
 registerCustomPickerElement('assistant_image_generation', async (el, { providerId, accessible }) => {
-	const { createApp } = await import('vue')
 	const { default: ImageResultCustomPickerElement } = await import('./views/ImageResultCustomPickerElement.vue')
 
 	const app = createApp(

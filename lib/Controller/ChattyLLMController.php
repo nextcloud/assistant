@@ -62,6 +62,9 @@ class ChattyLLMController extends OCSController {
 		private AgentMemoriesService $agentMemoriesService,
 	) {
 		parent::__construct($appName, $request);
+		// the icon name must have an entry in the actionIcons map of
+		// src/components/ChattyLLM/AgencyAction.vue, otherwise the frontend
+		// falls back to the tools icon
 		$this->agencyActionData = [
 			// talk
 			'send_message_to_conversation' => [
