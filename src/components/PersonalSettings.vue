@@ -93,6 +93,7 @@
 					:placeholder="state.default_data_folder"
 					@update:model-value="delayedValueUpdate(state.data_folder, 'data_folder')" />
 			</div>
+			<SmartAlertsSettings v-if="smartAlerts" :initial-state="smartAlerts" />
 			<template v-if="agentContent">
 				<div class="agent-content">
 					<h3>{{ t('assistant', 'Skills') }}</h3>
@@ -215,6 +216,7 @@
 <script>
 import AssistantIcon from './icons/AssistantIcon.vue'
 import McpServersSettings from './McpServersSettings.vue'
+import SmartAlertsSettings from './SmartAlertsSettings.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
@@ -242,6 +244,7 @@ export default {
 	components: {
 		AssistantIcon,
 		McpServersSettings,
+		SmartAlertsSettings,
 		NcButton,
 		NcFormGroup,
 		NcFormBox,
@@ -265,6 +268,7 @@ export default {
 			rememberedConversations: loadState('assistant', 'rememberedSessions'),
 			agentContent: loadState('assistant', 'agentContent', false),
 			mcpServers: loadState('assistant', 'mcpServers', false),
+			smartAlerts: loadState('assistant', 'smartAlerts', false),
 			contextAgentMcpUrl: loadState('assistant', 'contextAgentMcpUrl', null),
 			mcpUrlCopied: false,
 			optionsToSave: {},
