@@ -111,6 +111,10 @@
 							v-model:show-advanced="showAdvanced"
 							:translate-task-id="selectedTaskId"
 							:translate-task-type="selectedTaskType" />
+						<ToolExample v-if="showExample"
+							:task-type="selectedTaskType"
+							:inputs="myInputs"
+							@try="onTryExample" />
 					</div>
 					<div v-else class="session-area__chat-area">
 						<AssistantFormInputs v-if="selectedTaskType"
@@ -120,6 +124,10 @@
 							:selected-task-id="selectedTaskId"
 							:selected-task-type="selectedTaskType"
 							@submit="onSyncSubmit" />
+						<ToolExample v-if="showExample"
+							:task-type="selectedTaskType"
+							:inputs="myInputs"
+							@try="onTryExample" />
 						<AssistantFormOutputs v-if="hasOutput"
 							v-model:show-advanced="showAdvanced"
 							v-model:outputs="myOutputs"
@@ -205,6 +213,7 @@ import NoProviderEmptyContent from './NoProviderEmptyContent.vue'
 import RunningEmptyContent from './RunningEmptyContent.vue'
 import TaskList from './TaskList.vue'
 import TaskTypeSelect from './TaskTypeSelect.vue'
+import ToolExample from './ToolExample.vue'
 import TranslateForm from './Translate/TranslateForm.vue'
 
 import navAutoCollapse from '../mixins/navAutoCollapse.js'
@@ -229,6 +238,7 @@ export default {
 		RunningEmptyContent,
 		TaskList,
 		TaskTypeSelect,
+		ToolExample,
 		TranslateForm,
 		NcButton,
 		NcLoadingIcon,
@@ -495,6 +505,9 @@ export default {
 		streaming() {
 			return this.showSyncTaskRunning && this.myOutputs !== null
 		},
+		showExample() {
+			return this.selectedTaskType && this.selectedTaskId === null && !this.hasOutput
+		},
 	},
 	watch: {
 		outputs(newVal) {
@@ -655,6 +668,16 @@ export default {
 				}
 			}
 			saveLastSelectedTaskType(this.mySelectedTaskTypeId)
+		},
+		onTryExample(exampleInputs) {
+			this.myInputs = {
+				...this.myInputs,
+				...exampleInputs,
+			}
+			// the example hides once its inputs are filled, so move the focus to the first one
+			this.$nextTick(() => {
+				document.getElementById(Object.keys(exampleInputs)[0] + '-input')?.focus()
+			})
 		},
 		onSyncSubmit() {
 			console.debug('[assistant] in form submit ---------', this.myInputs)
