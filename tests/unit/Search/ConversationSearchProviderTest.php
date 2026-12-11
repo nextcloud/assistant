@@ -109,6 +109,22 @@ class ConversationSearchProviderTest extends TestCase {
 		self::assertStringContainsString('the budget is fine over plan', $second['subline']);
 	}
 
+	public function testSnippetWithTermContainingStrippedCharacters(): void {
+		$this->sessionMapper->method('searchUserSessionIds')
+			->willReturn([7 => 42]);
+		$this->sessionMapper->method('getUserSessionsByIds')
+			->willReturn([$this->makeSession(7, 'Budget')]);
+		$this->messageMapper->method('getMessageContentsByIds')
+			->willReturn([42 => str_repeat('word ', 20) . 'the **budget** is fine | over plan' . str_repeat(' more', 40)]);
+
+		$entries = $this->provider->search($this->user, $this->makeQuery(' **budget** '))->jsonSerialize()['entries'];
+
+		// the snippet is anchored on the match, not the start of the message
+		$subline = $entries[0]->jsonSerialize()['subline'];
+		self::assertStringStartsWith('…', $subline);
+		self::assertStringContainsString('budget is fine over plan', $subline);
+	}
+
 	public function testPaginationAndDateFilters(): void {
 		$since = new \DateTimeImmutable('2026-12-01T00:00:00Z');
 		$until = new \DateTimeImmutable('2026-12-31T00:00:00Z');

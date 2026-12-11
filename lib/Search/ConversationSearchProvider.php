@@ -137,29 +137,45 @@ class ConversationSearchProvider implements IFilteringProvider {
 	}
 
 	/**
-	 * Get a short single-line excerpt of a message around the first occurrence of the term
+	 * Get a short single-line excerpt of a message around the first occurrence of the term.
+	 * The match is looked up in the raw content: the flattened text that is displayed does
+	 * not contain the markdown characters and doubled spaces the term may contain.
 	 */
 	private function getSnippet(string $content, string $term): string {
-		// flatten the markdown a bit, the result is shown as plain text on one line
-		$text = preg_replace(['/\*\*|__|`|#|\|/u', '/-{3,}/u', '/\s+/u'], ['', ' ', ' '], $content) ?? $content;
-		$text = trim($text);
-		$position = mb_stripos($text, $term);
+		$position = mb_stripos($content, $term);
+		if ($position === false) {
+			// the database and PHP may disagree about the case of some characters,
+			// fall back to searching the flattened text
+			$flattened = $this->flatten($content);
+			$position = mb_stripos($flattened, $term);
+			$content = $flattened;
+		}
+
 		$start = 0;
 		if ($position !== false && $position > self::SNIPPET_CONTEXT) {
 			$start = $position - self::SNIPPET_CONTEXT;
 			// start at a word boundary
-			$space = mb_strpos($text, ' ', $start);
+			$space = mb_strpos($content, ' ', $start);
 			if ($space !== false && $space < $position) {
 				$start = $space + 1;
 			}
 		}
-		$snippet = mb_substr($text, $start, self::SNIPPET_LENGTH);
+
+		$snippet = $this->flatten(mb_substr($content, $start, self::SNIPPET_LENGTH));
 		if ($start > 0) {
 			$snippet = '…' . $snippet;
 		}
-		if ($start + self::SNIPPET_LENGTH < mb_strlen($text)) {
+		if ($start + self::SNIPPET_LENGTH < mb_strlen($content)) {
 			$snippet = rtrim($snippet) . '…';
 		}
 		return $snippet;
+	}
+
+	/**
+	 * Flatten the markdown a bit, the result is shown as plain text on one line
+	 */
+	private function flatten(string $text): string {
+		$flattened = preg_replace(['/\*\*|__|`|#|\|/u', '/-{3,}/u', '/\s+/u'], ['', ' ', ' '], $text) ?? $text;
+		return trim($flattened);
 	}
 }
