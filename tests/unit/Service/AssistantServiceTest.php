@@ -31,6 +31,9 @@ use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\ShapeDescriptor;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
+use PhpOffice\PhpWord\IOFactory;
+use PhpOffice\PhpWord\PhpWord;
+use PhpOffice\PhpWord\Settings;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -363,4 +366,47 @@ class AssistantServiceTest extends TestCase {
 		], $this->service->getUserFileInfo(self::USER_ID, self::FILE_ID));
 	}
 
+	public static function documentTypes(): array {
+		return [
+			'docx' => ['Word2007', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],
+			'odt' => ['ODText', 'application/vnd.oasis.opendocument.text'],
+		];
+	}
+
+	/**
+	 * Text of Word and OpenDocument files comes back as plain text, without HTML entities.
+	 *
+	 * @dataProvider documentTypes
+	 */
+	public function testParseDocumentReturnsPlainText(string $writerType, string $mimeType): void {
+		$previousEscaping = Settings::isOutputEscapingEnabled();
+		Settings::setOutputEscapingEnabled(true);
+		$phpWord = new PhpWord();
+		$section = $phpWord->addSection();
+		$section->addText('Don\'t forget: Q&A on Tuesday, "5 < 6".');
+		$textRun = $section->addTextRun();
+		$textRun->addText('It\'s ');
+		$textRun->addText('bold & italic', ['bold' => true]);
+		$filePath = tempnam(sys_get_temp_dir(), 'assistant-test-');
+		IOFactory::createWriter($phpWord, $writerType)->save($filePath);
+		Settings::setOutputEscapingEnabled($previousEscaping);
+
+		$parseDocument = new \ReflectionMethod(AssistantService::class, 'parseDocument');
+		$text = $parseDocument->invoke($this->service, $filePath, $mimeType);
+		unlink($filePath);
+
+		$this->assertSame("Don't forget: Q&A on Tuesday, \"5 < 6\".\nIt's bold & italic\n", $text);
+	}
+
+	/**
+	 * Markdown loses its formatting and HTML entities.
+	 */
+	public function testParseMarkdownReturnsPlainText(): void {
+		$parseMarkdown = new \ReflectionMethod(AssistantService::class, 'parseMarkdown');
+
+		$this->assertSame(
+			"Q&A\nIt's \"quoted\" and 5 < 6",
+			$parseMarkdown->invoke($this->service, "# Q&A\n\nIt's **\"quoted\"** and 5 < 6"),
+		);
+	}
 }

@@ -1059,10 +1059,7 @@ class AssistantService {
 				}
 			case 'text/markdown':
 				{
-					$parser = new Parsedown();
-					$text = $parser->text($fileContent);
-					// Remove HTML tags:
-					$text = strip_tags($text);
+					$text = $this->parseMarkdown($fileContent);
 					break;
 				}
 			case 'text/rtf':
@@ -1147,7 +1144,24 @@ class AssistantService {
 			}
 		}
 
+		// The Word2007 reader returns the text HTML-escaped (e.g. "Don&#039;t")
+		if ($readerType === 'Word2007') {
+			$outText = html_entity_decode($outText, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+		}
+
 		return $outText;
+	}
+
+	/**
+	 * Get the plain text of a Markdown document
+	 *
+	 * @param string $content
+	 * @return string
+	 */
+	private function parseMarkdown(string $content): string {
+		$parser = new Parsedown();
+		// Parsedown returns HTML: remove the tags and decode the entities it created (e.g. "Q&amp;A")
+		return html_entity_decode(strip_tags($parser->text($content)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 	}
 
 	/**
