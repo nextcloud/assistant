@@ -115,6 +115,9 @@
 				:clickable="true"
 				@click="onPreviewClick(f)" />
 		</div>
+		<SourceCards v-if="sourceReferences.length && !streaming"
+			class="message__content"
+			:references="sourceReferences" />
 	</div>
 </template>
 
@@ -135,13 +138,16 @@ import { ReasoningContentIcon, ToolInformationIcon } from '../icons/aliases.js'
 
 import { getCurrentUser } from '@nextcloud/auth'
 import { showSuccess } from '@nextcloud/dialogs'
-import { generateOcsUrl } from '@nextcloud/router'
+import { generateOcsUrl, getBaseUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 import { SHAPE_TYPE_NAMES } from '../../constants.js'
 import FileDisplay from '../fields/FileDisplay.vue'
+import SourceCards from './SourceCards.vue'
 
 const PLAIN_URL_PATTERN = /(?:\s|^|\()((?:https?:\/\/)(?:[-A-Z0-9+_.]+(?::[0-9]+)?(?:\/[-A-Z0-9+&@#%?=~_|!:,.;()]*)*))(?:\s|$|\))/ig
 const MARKDOWN_LINK_PATTERN = /\[[-A-Z0-9+&@#%?=~_|!:,.;()]+\]\(((?:https?:\/\/)(?:[-A-Z0-9+_.]+(?::[0-9]+)?(?:\/[-A-Z0-9+&@#%?=~_|!:,.;]*)*))\)/ig
+// at most this many links of an answer are shown as source cards
+const MAX_SOURCE_CARDS = 10
 
 export default {
 	name: 'ChatMessage',
@@ -162,6 +168,7 @@ export default {
 
 		MessageActions,
 		NcChip,
+		SourceCards,
 	},
 
 	props: {
@@ -216,6 +223,8 @@ export default {
 			// with [] we inhibit the extract+resolve mechanism on NcRichText
 			// TODO This can be removed (and all the custom extract+resolve logic) when fixed in NcRichText
 			references: [],
+			// references of the Nextcloud items the answer links to, shown as cards
+			sourceReferences: [],
 			streamedMessageContent: '',
 		}
 	},
@@ -274,25 +283,79 @@ export default {
 			navigator.clipboard.writeText(message)
 			showSuccess(t('assistant', 'Message copied to clipboard'))
 		},
-		fetch() {
+		async fetch() {
 			if (!this.message.content) {
 				return
 			}
-			const urlMatch = (new RegExp(PLAIN_URL_PATTERN).exec(this.message.content.trim()))
-			const mdMatch = (new RegExp(MARKDOWN_LINK_PATTERN).exec(this.message.content.trim()))
-			const firstMatch = urlMatch
-				? urlMatch[1].replaceAll(/[).,:;!?]+$/g, '')
-				: mdMatch
-					? mdMatch[1]
-					: false
-			if (firstMatch) {
-				axios.get(generateOcsUrl('references/resolve') + `?reference=${encodeURIComponent(firstMatch)}`)
+			const links = this.getLinks(this.message.content.trim())
+			if (links.length === 0) {
+				return
+			}
+			// answers of the assistant get a card for each Nextcloud item they link to
+			if (this.message.role === 'assistant') {
+				this.sourceReferences = await this.resolveSourceReferences(links)
+			}
+			// the first other link is shown as a reference widget,
+			// next to source cards only a link outside of this Nextcloud
+			const widgetLink = this.sourceReferences.length
+				? links.find((link) => !this.isInternalLink(link))
+				: links[0]
+			if (widgetLink) {
+				axios.get(generateOcsUrl('references/resolve') + `?reference=${encodeURIComponent(widgetLink)}`)
 					.then((response) => {
 						this.references = Object.values(response.data.ocs.data.references)
 					})
 					.catch((error) => {
 						console.error('Failed to extract references', error)
 					})
+			}
+		},
+		/**
+		 * Get the links in a text, in the order they appear in, without duplicates
+		 *
+		 * @param {string} text The text
+		 * @return {string[]}
+		 */
+		getLinks(text) {
+			const matches = [
+				...[...text.matchAll(new RegExp(PLAIN_URL_PATTERN))]
+					.map((match) => ({ index: match.index, url: match[1].replaceAll(/[).,:;!?]+$/g, '') })),
+				...[...text.matchAll(new RegExp(MARKDOWN_LINK_PATTERN))]
+					.map((match) => ({ index: match.index, url: match[1] })),
+			]
+			matches.sort((a, b) => a.index - b.index)
+			return [...new Set(matches.map((match) => match.url))]
+		},
+		isInternalLink(link) {
+			return link.startsWith(getBaseUrl() + '/')
+		},
+		/**
+		 * Resolve the links to this Nextcloud that an app knows (files, Deck cards, Talk conversations…)
+		 *
+		 * @param {string[]} links The links of the answer
+		 * @return {Promise<object[]>} The references of the accessible items
+		 */
+		async resolveSourceReferences(links) {
+			const internalLinks = links.filter((link) => this.isInternalLink(link)).slice(0, MAX_SOURCE_CARDS)
+			if (internalLinks.length === 0) {
+				return []
+			}
+			try {
+				const response = await axios.post(generateOcsUrl('references/resolve'), {
+					references: internalLinks,
+					limit: internalLinks.length,
+				})
+				const references = response.data.ocs.data.references
+				return internalLinks
+					.map((link) => references[link])
+					// only links that an app resolved, not generic link previews, and only items the user can access
+					.filter((reference) => reference
+						&& reference.richObjectType !== 'open-graph'
+						&& reference.accessible !== false
+						&& reference.openGraphObject?.name)
+			} catch (error) {
+				console.error('Failed to resolve the sources of the message', error)
+				return []
 			}
 		},
 		getSourceString(source) {
