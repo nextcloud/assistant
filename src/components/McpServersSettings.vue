@@ -244,15 +244,9 @@ export default {
 		limitHint() {
 			const max = this.maxServers
 			if (this.servers.some(server => server.blocked !== null)) {
-				return n('assistant',
-					'You can add at most {n} MCP server. Servers the assistant no longer uses count too, remove them to add another one.',
-					'You can add at most {n} MCP servers. Servers the assistant no longer uses count too, remove them to add another one.',
-					max, { n: max })
+				return n('assistant', 'You can add at most {n} MCP server. Servers the assistant no longer uses count too, remove them to add another one.', 'You can add at most {n} MCP servers. Servers the assistant no longer uses count too, remove them to add another one.', max, { n: max })
 			}
-			return n('assistant',
-				'You can add at most {n} MCP server. Remove one to add another.',
-				'You can add at most {n} MCP servers. Remove one to add another.',
-				max, { n: max })
+			return n('assistant', 'You can add at most {n} MCP server. Remove one to add another.', 'You can add at most {n} MCP servers. Remove one to add another.', max, { n: max })
 		},
 	},
 

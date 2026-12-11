@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -85,9 +85,17 @@ listen('taskprocessing:task_update', (type, body) => {
  * @return {Promise<unknown>}
  */
 export async function openAssistantForm({
-	appId, taskType = null, taskTypeIdList = null, input = '', inputs = {},
-	isInsideViewer = undefined, closeOnResult = false, actionButtons = undefined,
-	customId = '', identifier = '', mountPoint = null,
+	appId,
+	taskType = null,
+	taskTypeIdList = null,
+	input = '',
+	inputs = {},
+	isInsideViewer = undefined,
+	closeOnResult = false,
+	actionButtons = undefined,
+	customId = '',
+	identifier = '',
+	mountPoint = null,
 }) {
 	const { default: AssistantTextProcessingModal } = await import('./components/AssistantTextProcessingModal.vue')
 
@@ -868,7 +876,8 @@ export async function openAssistantTask(
 		isInsideViewer = undefined,
 		actionButtons = undefined,
 		mountPoint = null,
-	} = {}) {
+	} = {},
+) {
 	if (OCA.Assistant.isAssistantDialogOpen) {
 		throw new Error('Assistant dialog is already open')
 	}
