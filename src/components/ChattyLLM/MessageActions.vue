@@ -13,6 +13,19 @@
 				<ContentCopyIcon :size="20" />
 			</template>
 		</NcButton>
+		<NcButton v-if="showChatAbout"
+			variant="tertiary"
+			:aria-label="t('assistant', 'Chat about this')"
+			:title="t('assistant', 'Chat about this')"
+			:disabled="chatAboutLoading"
+			@click="$emit('chat-about', $event)">
+			<template v-if="chatAboutLoading" #icon>
+				<NcLoadingIcon :size="20" />
+			</template>
+			<template v-else #icon>
+				<ChatQuestionOutlineIcon :size="20" />
+			</template>
+		</NcButton>
 		<NcButton v-if="showRegenerate"
 			variant="tertiary"
 			:aria-label="t('assistant', 'Regenerate message')"
@@ -43,6 +56,7 @@
 </template>
 
 <script>
+import ChatQuestionOutlineIcon from 'vue-material-design-icons/ChatQuestionOutline.vue'
 import ReloadIcon from 'vue-material-design-icons/Reload.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
@@ -54,6 +68,7 @@ export default {
 	name: 'MessageActions',
 
 	components: {
+		ChatQuestionOutlineIcon,
 		ContentCopyIcon,
 		TrashCanOutlineIcon,
 		ReloadIcon,
@@ -62,6 +77,14 @@ export default {
 	},
 
 	props: {
+		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
+		chatAboutLoading: {
+			type: Boolean,
+			default: false,
+		},
 		showRegenerate: {
 			type: Boolean,
 			default: false,
@@ -76,7 +99,7 @@ export default {
 		},
 	},
 
-	emits: ['copy', 'delete', 'regenerate'],
+	emits: ['chat-about', 'copy', 'delete', 'regenerate'],
 }
 </script>
 

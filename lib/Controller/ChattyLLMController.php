@@ -17,6 +17,7 @@ use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
@@ -224,6 +225,40 @@ class ChattyLLMController extends OCSController {
 			$this->logger->warning('Failed to create a chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to create a chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('Unauthorized')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
+	 * Create chat session from a message
+	 *
+	 * Create a new chat session that starts with a copy of an assistant message of another session
+	 *
+	 * @param int $sessionId The ID of the session that contains the message
+	 * @param int $messageId The ID of the assistant message
+	 * @return JSONResponse<Http::STATUS_OK, array{session: AssistantChatSession}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: Chat session has been successfully created
+	 * 400: The message is not an assistant message
+	 * 401: User is either not logged in or not found
+	 * 404: The session or the message was not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function newSessionFromMessage(int $sessionId, int $messageId): JSONResponse {
+		try {
+			$session = $this->chatService->createSessionFromMessage($this->userId, $sessionId, $messageId);
+			return new JSONResponse([
+				'session' => $session->jsonSerialize(),
+			]);
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to create a chat session from a message', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to create a chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('Unauthorized')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
@@ -581,7 +616,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, userFacingErrorMessage: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -590,14 +625,13 @@ class ChattyLLMController extends OCSController {
 	 * 200: The task has been successfully scheduled
 	 * 401: Not logged in
 	 * 404: Session was not found
-	 * 400: Task was not scheduled
+	 * 400: The message cannot be regenerated or the task was not scheduled, the message is not deleted then
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function regenerateForSession(int $sessionId, int $messageId): JSONResponse {
 		try {
-			$this->chatService->deleteSessionMessage($this->userId, $sessionId, $messageId);
-			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, 0);
+			$taskId = $this->chatService->regenerateMessage($this->userId, $sessionId, $messageId);
 			return new JSONResponse(['taskId' => $taskId]);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);
@@ -606,6 +640,8 @@ class ChattyLLMController extends OCSController {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		} catch (RegenerationRefusedException $e) {
+			return new JSONResponse(['error' => $e->getMessage(), 'userFacingErrorMessage' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (BadRequestException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

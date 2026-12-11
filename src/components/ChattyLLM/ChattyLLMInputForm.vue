@@ -261,6 +261,9 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:show-chat-about="isAssignment"
+						:chat-about-message-id="chatAboutMessageId"
+						@chat-about="onChatAboutRun"
 						@regenerate="runRegenerationTask"
 						@delete="deleteMessage" />
 					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
@@ -453,6 +456,9 @@ export default {
 			deletionMode: false,
 			selectedSessionIds: [],
 			chatContent: '',
+			// session to open once the chat replaces the scheduled tasks view
+			pendingChatSessionId: null,
+			chatAboutMessageId: null,
 			sessions: null,
 			searchQuery: '',
 			// [{ session_id: number, count: number }] for the sessions with messages matching searchedQuery, null before the first results
@@ -687,7 +693,9 @@ export default {
 			this.searchQuery = ''
 			this.active = null
 			clearTimeout(this.pollCheckSessionTimeout)
-			await this.fetchSessionsAndRestoreLast()
+			const sessionId = this.isAssignment ? null : this.pendingChatSessionId
+			this.pendingChatSessionId = null
+			await this.fetchSessionsAndRestoreLast(sessionId)
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -1738,10 +1746,11 @@ export default {
 				}
 				console.error('scheduleRegenerationTask error:', error)
 				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error regenerating a response'))
-				// whatever made the regenerate request fail, the backend
-				// deletes the message before scheduling, drop it instead of
-				// showing a ghost
-				this.messages = this.messages.filter((message) => message.id !== messageId)
+				// a failed regenerate request deletes nothing, once the task is
+				// scheduled the message is gone: drop it instead of showing a ghost
+				if (taskId !== null) {
+					this.messages = this.messages.filter((message) => message.id !== messageId)
+				}
 			} finally {
 				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
 					cancelTaskPositionPolling()
@@ -2203,6 +2212,34 @@ export default {
 
 		openChatToCreateAssignment() {
 			this.$emit('open-chat')
+		},
+
+		/**
+		 * Open a new chat that starts with the output of a scheduled task run
+		 *
+		 * @param {object} message The assistant message of the scheduled task run
+		 */
+		async onChatAboutRun(message) {
+			if (this.chatAboutMessageId !== null) {
+				return
+			}
+			this.chatAboutMessageId = message.id
+			try {
+				const response = await axios.post(getChatURL(`/sessions/${message.session_id}/messages/${message.id}/new_session`))
+				const sessionId = response.data.session.id
+				if (this.isAssignment) {
+					this.pendingChatSessionId = sessionId
+					this.$emit('open-chat')
+				} else {
+					this.active = null
+					await this.fetchSessionsAndRestoreLast(sessionId)
+				}
+			} catch (error) {
+				console.error('onChatAboutRun error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new conversation'))
+			} finally {
+				this.chatAboutMessageId = null
+			}
 		},
 	},
 }
