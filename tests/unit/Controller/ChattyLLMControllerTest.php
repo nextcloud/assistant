@@ -13,6 +13,7 @@ use OCA\Assistant\Controller\ChattyLLMController;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\AgencyActionService;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
@@ -56,6 +57,7 @@ class ChattyLLMControllerTest extends TestCase {
 			$this->chatService,
 			$this->createMock(AgentSkillsService::class),
 			$this->createMock(AgentMemoriesService::class),
+			$this->createMock(AgencyActionService::class),
 		);
 	}
 
