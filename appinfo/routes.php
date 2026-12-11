@@ -48,7 +48,7 @@ return [
 		['name' => 'teamAgentsApi#updateTeamAgent', 'url' => '/api/{apiVersion}/team-agents/{id}', 'verb' => 'PUT', 'requirements' => $requirements],
 		['name' => 'teamAgentsApi#deleteTeamAgent', 'url' => '/api/{apiVersion}/team-agents/{id}', 'verb' => 'DELETE', 'requirements' => $requirements],
 
-		['name' => 'agentMemoriesApi#listMemories', 'url' => '/api/{apiVersion}/memories', 'verb' => 'GET', 'requirements' => $requirements],
+		['name' => 'agentMemoriesApi#listMemoryFolder', 'url' => '/api/{apiVersion}/memories', 'verb' => 'GET', 'requirements' => $requirements],
 
 		['name' => 'mcpServersApi#listServers', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServer', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'POST', 'requirements' => $requirements],

@@ -48,7 +48,7 @@ class AgentMemoriesApiControllerTest extends TestCase {
 			->with('alice', 'journal', 20, 20)
 			->willReturn($page);
 
-		$response = $this->controller()->listMemories('journal', 20);
+		$response = $this->controller()->listMemoryFolder('journal', 20);
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 		$this->assertSame($page, $response->getData());
@@ -67,7 +67,7 @@ class AgentMemoriesApiControllerTest extends TestCase {
 	public function testRejectsInvalidPaging(int $offset, int $limit): void {
 		$this->service->expects($this->never())->method('listMemoryFolder');
 
-		$response = $this->controller()->listMemories('', $offset, $limit);
+		$response = $this->controller()->listMemoryFolder('', $offset, $limit);
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 	}
@@ -75,18 +75,18 @@ class AgentMemoriesApiControllerTest extends TestCase {
 	public function testRejectsInvalidPath(): void {
 		$this->service->method('listMemoryFolder')->willThrowException(new InvalidArgumentException('too deep'));
 
-		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->listMemories('a/b/c')->getStatus());
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->controller()->listMemoryFolder('a/b/c')->getStatus());
 	}
 
 	public function testReportsMissingFolder(): void {
 		$this->service->method('listMemoryFolder')->willThrowException(new NotFoundException());
 
-		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->listMemories('gone')->getStatus());
+		$this->assertSame(Http::STATUS_NOT_FOUND, $this->controller()->listMemoryFolder('gone')->getStatus());
 	}
 
 	public function testRequiresUser(): void {
 		$this->service->expects($this->never())->method('listMemoryFolder');
 
-		$this->assertSame(Http::STATUS_UNAUTHORIZED, $this->controller(null)->listMemories()->getStatus());
+		$this->assertSame(Http::STATUS_UNAUTHORIZED, $this->controller(null)->listMemoryFolder()->getStatus());
 	}
 }

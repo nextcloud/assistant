@@ -47,8 +47,8 @@ class AgentMemoriesApiController extends OCSController {
 	 * Subfolders come first, then the memory files, each newest first.
 	 *
 	 * @param string $path Folder path relative to the memories folder, empty for the memories folder itself
-	 * @param int $offset Number of entries to skip
-	 * @param int $limit Maximum number of entries to return
+	 * @param int<0, max> $offset Number of entries to skip
+	 * @param int<1, 100> $limit Maximum number of entries to return
 	 * @return DataResponse<Http::STATUS_OK, AssistantMemoryFolderPage, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Memories listed successfully
@@ -59,7 +59,7 @@ class AgentMemoriesApiController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['agent_memories'])]
-	public function listMemories(string $path = '', int $offset = 0, int $limit = AgentMemoriesService::PAGE_SIZE): DataResponse {
+	public function listMemoryFolder(string $path = '', int $offset = 0, int $limit = AgentMemoriesService::PAGE_SIZE): DataResponse {
 		if ($this->userId === null) {
 			return new DataResponse(['error' => $this->l10n->t('Unknown user')], Http::STATUS_UNAUTHORIZED);
 		}
