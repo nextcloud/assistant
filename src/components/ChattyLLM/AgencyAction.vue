@@ -139,7 +139,10 @@ export default {
 
 	computed: {
 		iconPath() {
-			return actionIcons[this.action.icon ?? 'Tools'] ?? mdiTools
+			const name = this.action.icon ?? 'Tools'
+			// hasOwn avoids inherited properties like 'constructor' or 'toString'
+			// resolving to a function instead of falling back to mdiTools
+			return Object.hasOwn(actionIcons, name) ? actionIcons[name] : mdiTools
 		},
 		hiddenArgsCount() {
 			return Math.max(0, Object.keys(this.action.args).length - maxDisplayedArgs)
