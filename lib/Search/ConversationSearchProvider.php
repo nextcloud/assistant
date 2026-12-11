@@ -110,7 +110,7 @@ class ConversationSearchProvider implements IFilteringProvider {
 			}
 			$session = $sessions[$sessionId];
 			$messageId = $lastMatchIds[$sessionId];
-			$subline = $messageId !== null && isset($contents[$messageId])
+			$subline = isset($contents[$messageId])
 				? $this->getSnippet($contents[$messageId], $term)
 				: (string)$this->l10n->l('date', $session->getTimestamp());
 			$entries[] = new SearchResultEntry(

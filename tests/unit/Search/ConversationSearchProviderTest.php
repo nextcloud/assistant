@@ -125,6 +125,22 @@ class ConversationSearchProviderTest extends TestCase {
 		self::assertStringContainsString('budget is fine over plan', $subline);
 	}
 
+	public function testSnippetFallsBackToTheStartOfTheMessageWhenTheMatchIsNotFound(): void {
+		$this->sessionMapper->method('searchUserSessionIds')
+			->willReturn([7 => 42]);
+		$this->sessionMapper->method('getUserSessionsByIds')
+			->willReturn([$this->makeSession(7, 'Café')]);
+		$this->messageMapper->method('getMessageContentsByIds')
+			->willReturn([42 => 'The café is open. ' . str_repeat('word ', 40)]);
+
+		// the database matched the term through its accent-insensitive collation,
+		// but PHP cannot locate it in the raw or the flattened content
+		$entries = $this->provider->search($this->user, $this->makeQuery('cafe'))->jsonSerialize()['entries'];
+
+		// the snippet falls back to the start of the message
+		self::assertStringStartsWith('The café is open.', $entries[0]->jsonSerialize()['subline']);
+	}
+
 	public function testPaginationAndDateFilters(): void {
 		$since = new \DateTimeImmutable('2026-12-01T00:00:00Z');
 		$until = new \DateTimeImmutable('2026-12-31T00:00:00Z');
