@@ -20,7 +20,9 @@
 			<ChattyLLMInputForm v-if="['chatty-llm', 'assignments'].includes(mySelectedTaskTypeId)"
 				:is-assignment="mySelectedTaskTypeId === 'assignments'"
 				class="chatty-inputs"
-				@open-chat="onOpenChatFromAssignment" />
+				:slash-task-types="slashTaskTypes"
+				@open-chat="onOpenChatFromAssignment"
+				@slash-command="onSlashCommand" />
 			<div v-else class="container chatty-inputs">
 				<NcAppNavigation>
 					<NcAppNavigationList>
@@ -386,6 +388,10 @@ export default {
 						: 0
 			})
 		},
+		slashTaskTypes() {
+			// the chat itself and the scheduled tasks are no tools inside the chat
+			return this.sortedTaskTypes.filter(tt => ![CHAT_TASK_TYPE_ID, 'assignments'].includes(tt.id))
+		},
 		hasOptionalInputOutputShape() {
 			const taskType = this.selectedTaskType
 			console.debug('[assistant] selected taskType', taskType)
@@ -627,6 +633,27 @@ export default {
 		onOpenChatFromAssignment() {
 			this.mySelectedTaskTypeId = CHAT_TASK_TYPE_ID
 			this.onTaskTypeUserChange()
+		},
+		/**
+		 * A slash command was chosen in the chat input: open the form of that task
+		 * with the text typed after the command as its main text input
+		 *
+		 * @param {object} command the chosen command
+		 * @param {string} command.taskTypeId the ID of the task type
+		 * @param {string} command.text the text typed after the command
+		 */
+		onSlashCommand({ taskTypeId, text }) {
+			this.myInputs = {}
+			this.mySelectedTaskTypeId = taskTypeId
+			OCA.Assistant.last_text_input = text
+			this.onTaskTypeUserChange()
+			// the chat input is gone, continue typing in the form
+			this.$nextTick(() => {
+				this.$nextTick(() => {
+					const field = this.$el.querySelector?.('.session-area__chat-area textarea, .session-area__chat-area [contenteditable]:not([contenteditable="false"])')
+					field?.focus()
+				})
+			})
 		},
 		onTaskTypeUserChange() {
 			this.$emit('new-task')

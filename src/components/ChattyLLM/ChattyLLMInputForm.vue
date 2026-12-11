@@ -295,6 +295,8 @@
 				class="session-area__input-area"
 				:loading="loading"
 				:is-notify-enabled="isNotifyEnabled"
+				:slash-task-types="slashTaskTypes"
+				@slash-command="$emit('slash-command', $event)"
 				@submit="handleSubmit"
 				@submit-audio="handleSubmitAudio"
 				@background-notify="onBackgroundNotify"
@@ -435,10 +437,18 @@ export default {
 			type: Boolean,
 			required: true,
 		},
+		/**
+		 * Task types offered as slash commands in the message input
+		 */
+		slashTaskTypes: {
+			type: Array,
+			default: () => [],
+		},
 	},
 
 	emits: [
 		'open-chat',
+		'slash-command',
 	],
 
 	data: () => {
