@@ -45,6 +45,10 @@ use OCP\DB\Types;
  * @method \void setTeamAgentReplyRoomToken(?string $agentExplanationRoomToken)
  * @method \int|null getTeamAgentReplyMessageId()
  * @method \void setTeamAgentReplyMessageId(?int $agentExplanationMessageId)
+ * @method \int getSummaryAttempts()
+ * @method \void setSummaryAttempts(int $summaryAttempts)
+ * @method \int getSummaryRetryAfter()
+ * @method \void setSummaryRetryAfter(int $summaryRetryAfter)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
