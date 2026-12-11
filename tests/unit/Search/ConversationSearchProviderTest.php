@@ -84,13 +84,14 @@ class ConversationSearchProviderTest extends TestCase {
 		$this->sessionMapper->expects(self::once())
 			->method('searchUserSessionIds')
 			->with('alice', 'budget', null, null, 5, 0)
-			->willReturn([7, 3]);
+			->willReturn([7 => null, 3 => 42]);
 		// the mapper does not keep the order of the search
 		$this->sessionMapper->method('getUserSessionsByIds')
 			->with('alice', [7, 3])
 			->willReturn([$this->makeSession(3, '  '), $this->makeSession(7, 'Q4 budget summary')]);
-		$this->messageMapper->method('getLatestMatchingMessageContents')
-			->willReturn([3 => str_repeat('word ', 20) . 'the **budget** is fine | over plan' . str_repeat(' more', 40)]);
+		$this->messageMapper->method('getMessageContentsByIds')
+			->with([42])
+			->willReturn([42 => str_repeat('word ', 20) . 'the **budget** is fine | over plan' . str_repeat(' more', 40)]);
 
 		$entries = $this->provider->search($this->user, $this->makeQuery(' budget '))->jsonSerialize()['entries'];
 
@@ -114,10 +115,10 @@ class ConversationSearchProviderTest extends TestCase {
 		$this->sessionMapper->expects(self::once())
 			->method('searchUserSessionIds')
 			->with('alice', 'plan', $since->getTimestamp(), $until->getTimestamp(), 2, 4)
-			->willReturn([5, 4]);
+			->willReturn([5 => null, 4 => 33]);
 		$this->sessionMapper->method('getUserSessionsByIds')
 			->willReturn([$this->makeSession(4, 'Plan B'), $this->makeSession(5, 'Plan A')]);
-		$this->messageMapper->method('getLatestMatchingMessageContents')->willReturn([]);
+		$this->messageMapper->method('getMessageContentsByIds')->willReturn([]);
 
 		$result = $this->provider->search($this->user, $this->makeQuery('plan', 2, '4', ['since' => $since, 'until' => $until]))->jsonSerialize();
 

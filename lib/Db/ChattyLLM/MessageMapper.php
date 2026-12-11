@@ -154,51 +154,26 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
-	 * Get the content of the latest visible message (not a system message) of each session
-	 * that contains the search term, case-insensitive.
-	 * The caller is responsible for passing only sessions the current user owns.
+	 * Get the content of the given messages
 	 *
-	 * @param list<int> $sessionIds
-	 * @param string $term
-	 * @return array<int, string> Session ID => message content, only sessions with a matching message
+	 * @param list<int> $messageIds
+	 * @return array<int, string> Message ID => content
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getLatestMatchingMessageContents(array $sessionIds, string $term): array {
-		if ($sessionIds === []) {
-			return [];
-		}
-		$pattern = '%' . $this->db->escapeLikeParameter($term) . '%';
-
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('session_id')
-			->selectAlias($qb->func()->max('id'), 'message_id')
-			->from($this->getTableName())
-			->where($qb->expr()->in('session_id', $qb->createNamedParameter($sessionIds, IQueryBuilder::PARAM_INT_ARRAY)))
-			->andWhere($qb->expr()->neq('role', $qb->createNamedParameter(Message::ROLE_SYSTEM, IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->iLike('content', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)))
-			->groupBy('session_id');
-		$messageIds = [];
-		$result = $qb->executeQuery();
-		try {
-			while ($row = $result->fetch()) {
-				$messageIds[] = (int)$row['message_id'];
-			}
-		} finally {
-			$result->closeCursor();
-		}
+	public function getMessageContentsByIds(array $messageIds): array {
 		if ($messageIds === []) {
 			return [];
 		}
 
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('session_id', 'content')
+		$qb->select('id', 'content')
 			->from($this->getTableName())
 			->where($qb->expr()->in('id', $qb->createNamedParameter($messageIds, IQueryBuilder::PARAM_INT_ARRAY)));
 		$contents = [];
 		$result = $qb->executeQuery();
 		try {
 			while ($row = $result->fetch()) {
-				$contents[(int)$row['session_id']] = (string)$row['content'];
+				$contents[(int)$row['id']] = (string)$row['content'];
 			}
 		} finally {
 			$result->closeCursor();

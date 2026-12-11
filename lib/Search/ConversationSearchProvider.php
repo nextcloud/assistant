@@ -81,7 +81,7 @@ class ConversationSearchProvider implements IFilteringProvider {
 		$userId = $user->getUID();
 
 		try {
-			$sessionIds = $this->sessionMapper->searchUserSessionIds(
+			$lastMatchIds = $this->sessionMapper->searchUserSessionIds(
 				$userId,
 				$term,
 				$since instanceof \DateTimeInterface ? $since->getTimestamp() : null,
@@ -90,10 +90,12 @@ class ConversationSearchProvider implements IFilteringProvider {
 				$offset,
 			);
 			$sessions = [];
-			foreach ($this->sessionMapper->getUserSessionsByIds($userId, $sessionIds) as $session) {
+			foreach ($this->sessionMapper->getUserSessionsByIds($userId, array_keys($lastMatchIds)) as $session) {
 				$sessions[$session->getId()] = $session;
 			}
-			$messageContents = $this->messageMapper->getLatestMatchingMessageContents(array_keys($sessions), $term);
+			$contents = $this->messageMapper->getMessageContentsByIds(
+				array_values(array_filter($lastMatchIds, static fn (?int $id) => $id !== null)),
+			);
 		} catch (Exception $e) {
 			$this->logger->warning('Failed to search the chat conversations', ['exception' => $e]);
 			return SearchResult::complete($this->getName(), []);
@@ -102,13 +104,14 @@ class ConversationSearchProvider implements IFilteringProvider {
 		$iconUrl = $this->urlGenerator->imagePath(Application::APP_ID, 'app-dark.svg');
 		$entries = [];
 		// keep the order of the search query: newest first
-		foreach ($sessionIds as $sessionId) {
+		foreach (array_keys($lastMatchIds) as $sessionId) {
 			if (!isset($sessions[$sessionId])) {
 				continue;
 			}
 			$session = $sessions[$sessionId];
-			$subline = isset($messageContents[$sessionId])
-				? $this->getSnippet($messageContents[$sessionId], $term)
+			$messageId = $lastMatchIds[$sessionId];
+			$subline = $messageId !== null && isset($contents[$messageId])
+				? $this->getSnippet($contents[$messageId], $term)
 				: (string)$this->l10n->l('date', $session->getTimestamp());
 			$entries[] = new SearchResultEntry(
 				'',
@@ -119,10 +122,10 @@ class ConversationSearchProvider implements IFilteringProvider {
 			);
 		}
 
-		if (count($sessionIds) < $limit) {
+		if (count($lastMatchIds) < $limit) {
 			return SearchResult::complete($this->getName(), $entries);
 		}
-		return SearchResult::paginated($this->getName(), $entries, $offset + count($sessionIds));
+		return SearchResult::paginated($this->getName(), $entries, $offset + count($lastMatchIds));
 	}
 
 	private function getTitle(Session $session): string {

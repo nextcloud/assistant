@@ -165,13 +165,14 @@ class SessionMapper extends QBMapper {
 	 * @param int|null $until Only sessions created at or before this Unix timestamp
 	 * @param int $limit
 	 * @param int $offset
-	 * @return list<int> Session IDs
+	 * @return array<int, int|null> Session ID => ID of the newest matching message, or null when only the title matches
 	 * @throws \OCP\DB\Exception
 	 */
 	public function searchUserSessionIds(string $userId, string $term, ?int $since, ?int $until, int $limit, int $offset = 0): array {
 		$qb = $this->db->getQueryBuilder();
 		$pattern = '%' . $this->db->escapeLikeParameter($term) . '%';
 		$qb->select('s.id', 's.timestamp')
+			->selectAlias($qb->func()->max('m.id'), 'last_match_id')
 			->from($this->getTableName(), 's')
 			->leftJoin('s', 'assistant_chat_msgs', 'm', $qb->expr()->andX(
 				$qb->expr()->eq('m.session_id', 's.id'),
@@ -197,16 +198,16 @@ class SessionMapper extends QBMapper {
 			$qb->andWhere($qb->expr()->lte('s.timestamp', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT)));
 		}
 
-		$sessionIds = [];
+		$lastMatchIds = [];
 		$result = $qb->executeQuery();
 		try {
 			while ($row = $result->fetch()) {
-				$sessionIds[] = (int)$row['id'];
+				$lastMatchIds[(int)$row['id']] = $row['last_match_id'] === null ? null : (int)$row['last_match_id'];
 			}
 		} finally {
 			$result->closeCursor();
 		}
-		return $sessionIds;
+		return $lastMatchIds;
 	}
 
 	/**
