@@ -216,6 +216,8 @@ OC.L10N.register(
     "No suitable providers are available. They must first be enabled by your administrator." : "No hi ha proveïdors adequats disponibles. Primer els ha d'habilitar el vostre administrador.",
     "The following services are used as backends for Nextcloud Assistant:" : "Els serveis següents s'utilitzen com a backend per a Nextcloud Assistant:",
     "Folder name" : "Nom de la carpeta",
+    "Copied" : "Copiat",
+    "Copy to clipboard" : "Copia-ho al porta-retalls",
     "This may take a few seconds…" : "Això podria trigar uns quants segons...",
     "You have not submitted any \"{taskTypeName}\" task yet" : "Encara no heu enviat cap tasca \"{taskTypeName}\"",
     "Nothing yet" : "Encara res",

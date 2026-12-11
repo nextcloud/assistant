@@ -341,6 +341,8 @@ OC.L10N.register(
     "Configured backends" : "Nastavené podpůrné vrstvy",
     "The following services are used as backends for Nextcloud Assistant:" : "Následující služby slouží jako podpůrné vrstvy pro Nextcloud Asistenta:",
     "Folder name" : "Název složky",
+    "Copied" : "Zkopírováno",
+    "Copy to clipboard" : "Zkopírovat do schránky",
     "Remembered conversations" : "Zapamatované konverzace",
     "The following conversations are remembered by the Assistant Chat and will be taken into account for every new conversation:" : "Následující konverzace jsou zapamatovány rozšířením Assistant Chat a budou brány v potaz ve všech dalších konverzacích:",
     "This may take a few seconds…" : "Může to pár sekund trvat …",

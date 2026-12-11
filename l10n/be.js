@@ -87,6 +87,8 @@ OC.L10N.register(
     "Value" : "Значэнне",
     "Save" : "Save",
     "Folder name" : "Назва папкі",
+    "Copied" : "Скапіявана",
+    "Copy to clipboard" : "Капіяваць у буфер абмену",
     "Cancelled" : "Скасавана",
     "Failed" : "Не ўдалося",
     "Task scheduled" : "Заданне запланавана",

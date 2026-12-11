@@ -77,6 +77,7 @@ OC.L10N.register(
     "Value" : "Стойност",
     "Save" : "Save",
     "Folder name" : "Име на папка",
+    "Copy to clipboard" : "Копиране в клипборда",
     "Cancelled" : "Отказано",
     "Failed" : "Неуспешно",
     "Running" : "Бягане",
