@@ -27,6 +27,10 @@ use OCP\DB\Types;
  * @method \void setAgencyPendingActions(?string $agencyPendingActions)
  * @method \void setAssignmentId(?int $id)
  * @method \int|null getAssignmentId()
+ * @method \int getSummaryAttempts()
+ * @method \void setSummaryAttempts(int $summaryAttempts)
+ * @method \int getSummaryRetryAfter()
+ * @method \void setSummaryRetryAfter(int $summaryRetryAfter)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
