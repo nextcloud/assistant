@@ -7,6 +7,7 @@ import { registerFileAction, Permission, FileType } from '@nextcloud/files'
 import { loadState } from '@nextcloud/initial-state'
 
 import CreationSvgIcon from '@mdi/svg/svg/creation.svg?raw'
+import CompareSymbol from '@material-symbols/svg-700/outlined/compare.svg?raw'
 import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?raw'
 import TTSSymbol from '@material-symbols/svg-700/outlined/text_to_speech.svg?raw'
 import STTSymbol from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
@@ -18,15 +19,39 @@ const actionIgnoreLists = [
 	'files.public',
 ]
 
-function registerGroupAction(mimeTypes) {
+// same limits and types as DocumentComparisonService
+const COMPARE_MIN_FILES = 2
+const COMPARE_MAX_FILES = 10
+const COMPARE_MIME_TYPES = [
+	'text/plain',
+	'text/markdown',
+	'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+	'application/vnd.oasis.opendocument.text',
+	'application/pdf',
+]
+
+function canCompare(nodes) {
+	return nodes.length >= COMPARE_MIN_FILES
+		&& nodes.length <= COMPARE_MAX_FILES
+		&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
+		&& nodes.every(({ type }) => type === FileType.File)
+		&& nodes.every(({ mime }) => COMPARE_MIME_TYPES.includes(mime))
+}
+
+function registerGroupAction(mimeTypes, compareAvailable) {
 	const groupAction = {
 		id: 'assistant-group',
 		displayName: ({ nodes }) => {
 			return t('assistant', 'AI Assistant')
 		},
 		enabled({ nodes, view }) {
-			return !actionIgnoreLists.includes(view.id)
-				&& nodes.length === 1
+			if (actionIgnoreLists.includes(view.id)) {
+				return false
+			}
+			if (compareAvailable && canCompare(nodes)) {
+				return true
+			}
+			return nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
 				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, mimeTypes))
@@ -36,8 +61,57 @@ function registerGroupAction(mimeTypes) {
 		async exec() {
 			return null
 		},
+		async execBatch({ nodes }) {
+			return nodes.map(() => null)
+		},
 	}
 	registerFileAction(groupAction)
+}
+
+/**
+ * Open the chat session of a started comparison in the Assistant
+ *
+ * @param {number|undefined} sessionId The session ID, undefined if the dialog was closed
+ */
+async function openComparison(sessionId) {
+	if (!sessionId) {
+		return
+	}
+	const { default: axios } = await import('@nextcloud/axios')
+	const { generateUrl } = await import('@nextcloud/router')
+	try {
+		// the chat opens the last used session
+		await axios.put(generateUrl('/apps/assistant/config'), { values: { last_chat_session_id: String(sessionId) } })
+	} catch (error) {
+		console.error('Failed to select the comparison session', error)
+	}
+	OCA.Assistant.openAssistantForm({ appId: 'assistant', taskType: 'chatty-llm' }).catch(error => {
+		console.error('Failed to open the Assistant', error)
+	})
+}
+
+function registerCompareAction() {
+	const compareAction = {
+		id: 'assistant-compare',
+		parent: 'assistant-group',
+		displayName: () => t('assistant', 'Compare with AI'),
+		enabled({ nodes, view }) {
+			return !actionIgnoreLists.includes(view.id) && canCompare(nodes)
+		},
+		iconSvgInline: () => CompareSymbol,
+		order: 0,
+		async exec() {
+			return null
+		},
+		async execBatch({ nodes }) {
+			const { spawnDialog } = await import('@nextcloud/vue/functions/dialog')
+			const { default: CompareDocumentsDialog } = await import('./CompareDocumentsDialog.vue')
+			// not awaited: Files shows the selected files as loading until the action returns
+			spawnDialog(CompareDocumentsDialog, { nodes }).then(openComparison)
+			return nodes.map(() => null)
+		},
+	}
+	registerFileAction(compareAction)
 }
 
 function registerSummarizeAction() {
@@ -201,9 +275,10 @@ const summarizeAvailable = loadState('assistant', 'summarize-available', false)
 const sttAvailable = loadState('assistant', 'stt-available', false)
 const sttSubtitlesAvailable = loadState('assistant', 'stt-subtitles-available', false)
 const ttsAvailable = loadState('assistant', 'tts-available', false)
+const compareAvailable = loadState('assistant', 'compare-available', false)
 
 if (assistantEnabled) {
-	if (summarizeAvailable || sttAvailable || sttSubtitlesAvailable || ttsAvailable) {
+	if (summarizeAvailable || sttAvailable || sttSubtitlesAvailable || ttsAvailable || compareAvailable) {
 		const groupMimeTypes = []
 		if (summarizeAvailable || ttsAvailable) {
 			groupMimeTypes.push(...VALID_TEXT_MIME_TYPES)
@@ -211,7 +286,7 @@ if (assistantEnabled) {
 		if (sttAvailable || sttSubtitlesAvailable) {
 			groupMimeTypes.push(...VALID_AUDIO_AND_VIDEO_MIME_TYPES)
 		}
-		registerGroupAction(groupMimeTypes)
+		registerGroupAction(groupMimeTypes, compareAvailable)
 	}
 	if (sttAvailable) {
 		registerSttAction()
@@ -224,5 +299,8 @@ if (assistantEnabled) {
 	}
 	if (ttsAvailable) {
 		registerTtsAction()
+	}
+	if (compareAvailable) {
+		registerCompareAction()
 	}
 }
