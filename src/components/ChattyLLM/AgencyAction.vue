@@ -14,7 +14,7 @@
 		<span v-for="(value, name) in labels"
 			:key="'label-' + name"
 			class="label">
-			<strong>{{ getParamName(name) }}:</strong> {{ getLabelValue(value) }}
+			<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
 		</span>
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
@@ -41,7 +41,7 @@
 				<p v-for="(value, name) in labels"
 					:key="'label-' + name"
 					class="details-param details-label">
-					<strong>{{ getParamName(name) }}:</strong> {{ getLabelValue(value) }}
+					<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
 				</p>
 			</div>
 			<!-- what the action is actually called with: set apart from the labels, which only name it,
@@ -73,6 +73,46 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 
 const maxDisplayedArgs = 3
+
+// TRANSLATORS the names of what a confirmed action touches, shown as "Card: Fix login page"
+// The keys are the names Context Agent sends its labels under (LABEL_FIELDS there), and never change
+const labelNames = {
+	board: t('assistant', 'Board'),
+	stack: t('assistant', 'Stack'),
+	card: t('assistant', 'Card'),
+	target_stack: t('assistant', 'Target stack'),
+	card_label: t('assistant', 'Label'),
+	user: t('assistant', 'User'),
+	table: t('assistant', 'Table'),
+	column: t('assistant', 'Column'),
+	row: t('assistant', 'Row'),
+	collective: t('assistant', 'Collective'),
+	page: t('assistant', 'Page'),
+	parent_page: t('assistant', 'Parent page'),
+	target_page: t('assistant', 'Target parent page'),
+	form: t('assistant', 'Form'),
+	bookmark: t('assistant', 'Bookmark'),
+	folder: t('assistant', 'Folder'),
+	target_folders: t('assistant', 'Target folders'),
+	recipe: t('assistant', 'Recipe'),
+	file: t('assistant', 'File'),
+	shared_with: t('assistant', 'Shared with'),
+	public_link: t('assistant', 'Public link'),
+	team: t('assistant', 'Team'),
+	member: t('assistant', 'Member'),
+	sender: t('assistant', 'Sender'),
+	recipients: t('assistant', 'Recipients'),
+	scheduled_task: t('assistant', 'Scheduled task'),
+	project: t('assistant', 'Project'),
+	assignee: t('assistant', 'Assignee'),
+	conversation: t('assistant', 'Conversation'),
+	author: t('assistant', 'Author'),
+	message: t('assistant', 'Message'),
+	poll: t('assistant', 'Poll'),
+	options: t('assistant', 'Options'),
+	ticket: t('assistant', 'Ticket'),
+	ticket_number: t('assistant', 'Ticket number'),
+}
 
 export default {
 	name: 'AgencyAction',
@@ -149,6 +189,10 @@ export default {
 	methods: {
 		getParamName(argName) {
 			return argName.replace(/_/g, ' ').replace(/(^|\s)\S/g, (char) => char.toUpperCase())
+		},
+		getLabelName(name) {
+			// a name added in Context Agent after this version is still shown, the way arguments are
+			return labelNames[name] ?? this.getParamName(name)
 		},
 		getLabelValue(value) {
 			// quoted, so a comma inside a name is not read as two of them
