@@ -75,6 +75,8 @@ OC.L10N.register(
     "Save" : "Save",
     "Assistant options saved" : "Guardáronse les opciones del asistente",
     "Folder name" : "Nome de la carpeta",
+    "Copied" : "Copióse",
+    "Copy to clipboard" : "Copiar nel cartafueyu",
     "Cancelled" : "Encaboxáu",
     "Failed" : "Falló",
     "Scheduled" : "Planificóse",
