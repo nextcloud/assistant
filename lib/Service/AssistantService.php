@@ -32,6 +32,7 @@ use OCP\Lock\LockedException;
 use OCP\PreConditionNotMetException;
 use OCP\Share\IManager as IShareManager;
 use OCP\Share\IShare;
+use OCP\SystemTag\TagCreationForbiddenException;
 use OCP\SystemTag\TagNotFoundException;
 use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
@@ -834,7 +835,7 @@ class AssistantService {
 
 		try {
 			$this->systemTagService->assignAiTagToFile((string)$file->getId());
-		} catch (TagNotFoundException $e) {
+		} catch (TagNotFoundException|TagCreationForbiddenException $e) {
 			$this->logger->warning('Could not write AI tag to file', ['target' => $file->getName(), 'exception' => $e]);
 		}
 
