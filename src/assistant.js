@@ -4,6 +4,9 @@
  */
 
 import { TASK_STATUS_STRING, TASK_STATUS_INT } from './constants.js'
+import { createApp } from 'vue'
+import axios, { isCancel } from '@nextcloud/axios'
+import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import { showError } from '@nextcloud/dialogs'
 import { emit } from '@nextcloud/event-bus'
 import PrimeVue from 'primevue/config'
@@ -86,7 +89,6 @@ export async function openAssistantForm({
 	isInsideViewer = undefined, closeOnResult = false, actionButtons = undefined,
 	customId = '', identifier = '', mountPoint = null,
 }) {
-	const { createApp } = await import('vue')
 	const { default: AssistantTextProcessingModal } = await import('./components/AssistantTextProcessingModal.vue')
 
 	// fallback to the last used one
@@ -489,7 +491,6 @@ function updateTaskPosition(position, object) {
  * @return {Promise<void>}
  */
 export async function pollTaskPosition(taskId, obj, callback = updateTaskPosition) {
-	const { isCancel } = await import('@nextcloud/axios')
 	return new Promise((resolve, reject) => {
 		cancelTaskPositionPolling()
 		window.assistantPollPositionTaskId = taskId
@@ -597,7 +598,6 @@ export async function pollTaskPosition(taskId, obj, callback = updateTaskPositio
  * @return {Promise<object>}
  */
 export async function pollTask(taskId, obj, updateOutput = true, callback = updateTask) {
-	const { isCancel } = await import('@nextcloud/axios')
 	return new Promise((resolve, reject) => {
 		cancelTaskPolling()
 		window.assistantPollTaskId = taskId
@@ -718,31 +718,23 @@ export async function cancelScheduling() {
 }
 
 export async function getTask(taskId, signal = null) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateOcsUrl } = await import('@nextcloud/router')
 	const url = generateOcsUrl('taskprocessing/task/{taskId}', { taskId })
 	const config = signal ? { signal } : {}
 	return axios.get(url, config)
 }
 
 export async function getTaskPosition(taskId, signal = null) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateOcsUrl } = await import('@nextcloud/router')
 	const url = generateOcsUrl('taskprocessing/tasks/{taskId}/queue_position', { taskId })
 	const config = signal ? { signal } : {}
 	return axios.get(url, config)
 }
 
 export async function getNotifyReady(taskId) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateOcsUrl } = await import('@nextcloud/router')
 	const url = generateOcsUrl('/apps/assistant/api/v1/task/{taskId}/notify', { taskId })
 	return axios.get(url, {})
 }
 
 export async function setNotifyReady(taskId, enable) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateOcsUrl } = await import('@nextcloud/router')
 	return axios({
 		method: enable ? 'post' : 'delete',
 		url: generateOcsUrl('/apps/assistant/api/v1/task/{taskId}/notify', { taskId }),
@@ -750,8 +742,6 @@ export async function setNotifyReady(taskId, enable) {
 }
 
 export async function cancelTask(taskId) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateOcsUrl } = await import('@nextcloud/router')
 	const url = generateOcsUrl('taskprocessing/tasks/{taskId}/cancel', { taskId })
 	return axios.post(url, {})
 }
@@ -767,8 +757,6 @@ export async function cancelTask(taskId) {
  * @return {Promise<object>}
  */
 export async function scheduleTask(appId, customId, taskType, inputs, signal = null) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateOcsUrl } = await import('@nextcloud/router')
 	if (taskType === 'core:text2text:translate') {
 		saveLastTargetLanguage(inputs.target_language)
 	}
@@ -785,9 +773,6 @@ export async function scheduleTask(appId, customId, taskType, inputs, signal = n
 }
 
 export async function saveLastSelectedTaskType(taskType) {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateUrl } = await import('@nextcloud/router')
-
 	const req = {
 		values: {
 			last_task_type: taskType,
@@ -798,9 +783,6 @@ export async function saveLastSelectedTaskType(taskType) {
 }
 
 async function getLastSelectedTaskType() {
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateUrl } = await import('@nextcloud/router')
-
 	const req = {
 		params: {
 			key: 'last_task_type',
@@ -819,9 +801,6 @@ async function getLastSelectedTaskType() {
 
 async function saveLastTargetLanguage(targetLanguage) {
 	OCA.Assistant.last_target_language = targetLanguage
-
-	const { default: axios } = await import('@nextcloud/axios')
-	const { generateUrl } = await import('@nextcloud/router')
 
 	const req = {
 		values: {
@@ -895,7 +874,6 @@ export async function openAssistantTask(
 	}
 	OCA.Assistant.isAssistantDialogOpen = true
 
-	const { createApp } = await import('vue')
 	const { default: AssistantTextProcessingModal } = await import('./components/AssistantTextProcessingModal.vue')
 
 	let modalMountPoint
@@ -1269,7 +1247,6 @@ export async function addAssistantMenuEntry() {
 	menuEntry.id = 'assistant'
 	headerRight.prepend(menuEntry)
 
-	const { createApp } = await import('vue')
 	const { default: AssistantHeaderMenuEntry } = await import('./components/AssistantHeaderMenuEntry.vue')
 
 	const view = createApp(AssistantHeaderMenuEntry, {})
