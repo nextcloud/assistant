@@ -141,6 +141,35 @@ class NotificationService {
 		$manager->notify($notification);
 	}
 
+	public function sendDocumentTranslationNotification(
+		string $userId,
+		int $sourceFileId, string $sourceFileName, string $sourceFilePath,
+		?int $targetFileId = null, ?string $targetFileName = null, ?string $targetFilePath = null,
+	): void {
+		$manager = $this->notificationManager;
+		$notification = $manager->createNotification();
+
+		$params = [
+			'source_file_id' => $sourceFileId,
+			'source_file_name' => $sourceFileName,
+			'source_file_path' => $sourceFilePath,
+			'target_file_id' => $targetFileId,
+			'target_file_name' => $targetFileName,
+			'target_file_path' => $targetFilePath,
+		];
+		$subject = $targetFileId !== null
+			? 'document_translation_success'
+			: 'document_translation_failure';
+
+		$notification->setApp(Application::APP_ID)
+			->setUser($userId)
+			->setDateTime(new DateTime())
+			->setObject('file', (string)$sourceFileId)
+			->setSubject($subject, $params);
+
+		$manager->notify($notification);
+	}
+
 	public function sendNewImageFileNotification(
 		string $userId, int $taskId,
 		?int $targetDirectoryId = null, ?string $targetDirectoryName = null, ?string $targetDirectoryPath = null,

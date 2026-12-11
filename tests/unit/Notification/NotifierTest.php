@@ -76,6 +76,11 @@ class NotifierTest extends TestCase {
 			$this->recorded['parsedMessage'] = $message;
 			return $notification;
 		});
+		$notification->method('setRichMessage')->willReturnCallback(function (string $message, array $parameters) use ($notification): INotification {
+			$this->recorded['richMessage'] = $message;
+			$this->recorded['richParameters'] = $parameters;
+			return $notification;
+		});
 		$notification->method('setLink')->willReturnCallback(function (string $link) use ($notification): INotification {
 			$this->recorded['link'] = $link;
 			return $notification;
@@ -168,6 +173,44 @@ class NotifierTest extends TestCase {
 		$this->assertSame($notification, $prepared);
 		$this->assertSame('/route/assistant.assistant.getAssistantTaskResultPage?taskId=204', $this->recorded['link']);
 		$this->assertStringContainsString('has finished', $this->recorded['parsedSubject']);
+	}
+
+	public function testPrepareDocumentTranslationSuccessLinksTheTranslatedFile(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('document_translation_success', [
+			'source_file_id' => 12,
+			'source_file_name' => 'Report.docx',
+			'source_file_path' => 'Documents/Report.docx',
+			'target_file_id' => 13,
+			'target_file_name' => 'Report (DE).docx',
+			'target_file_path' => 'Documents/Report (DE).docx',
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Document translation has finished', $this->recorded['parsedSubject']);
+		$this->assertSame('{sourceFile} has been translated into {targetFile}', $this->recorded['richMessage']);
+		$this->assertSame('Report (DE).docx', $this->recorded['richParameters']['targetFile']['name']);
+		$this->assertSame('/route/files.viewcontroller.showFile?fileid=13', $this->recorded['link']);
+	}
+
+	public function testPrepareDocumentTranslationFailureLinksTheSourceFile(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('document_translation_failure', [
+			'source_file_id' => 12,
+			'source_file_name' => 'Report.docx',
+			'source_file_path' => 'Documents/Report.docx',
+			'target_file_id' => null,
+			'target_file_name' => null,
+			'target_file_path' => null,
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Document translation has failed', $this->recorded['parsedSubject']);
+		$this->assertSame(['sourceFile'], array_keys($this->recorded['richParameters']));
+		$this->assertSame('/route/files.viewcontroller.showFile?fileid=12', $this->recorded['link']);
+		$this->assertSame('https://cloud.example/apps/core/actions/error.svg', $this->recorded['icon']);
 	}
 
 	public function testPrepareForeignAppThrows(): void {
