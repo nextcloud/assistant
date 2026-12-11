@@ -44,6 +44,8 @@
 					:task-type-id-list="taskTypeIdList"
 					:task-status="taskStatus"
 					:scheduled-at="scheduledAt"
+					:chat-input="chatInput"
+					:send-chat-input="sendChatInput"
 					@sync-submit="onSyncSubmit"
 					@action-button-clicked="onActionButtonClicked"
 					@try-again="onTryAgain"
@@ -106,6 +108,14 @@ export default {
 		taskTypeIdList: {
 			type: [Array, null],
 			default: null,
+		},
+		chatInput: {
+			type: String,
+			default: '',
+		},
+		sendChatInput: {
+			type: Boolean,
+			default: false,
 		},
 	},
 	emits: [

@@ -273,6 +273,45 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Get the newest non-empty message with the given role of each session
+	 *
+	 * @param list<int> $sessionIds
+	 * @param string $role
+	 * @return array<int, Message> The messages by session ID, sessions without such a message are left out
+	 * @throws Exception
+	 */
+	public function getLastMessagesOfSessions(array $sessionIds, string $role): array {
+		$messageIds = [];
+		foreach (array_chunk($sessionIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('session_id')
+				->selectAlias($qb->func()->max('id'), 'last_id')
+				->from($this->getTableName())
+				->where($qb->expr()->in('session_id', $qb->createPositionalParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)))
+				->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter($role, IQueryBuilder::PARAM_STR)))
+				->andWhere($qb->expr()->nonEmptyString('content'))
+				->groupBy('session_id');
+			$result = $qb->executeQuery();
+			while ($row = $result->fetch()) {
+				$messageIds[] = (int)$row['last_id'];
+			}
+			$result->closeCursor();
+		}
+
+		$messages = [];
+		foreach (array_chunk($messageIds, IQueryBuilder::MAX_IN_PARAMETERS) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select(Message::$columns)
+				->from($this->getTableName())
+				->where($qb->expr()->in('id', $qb->createPositionalParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
+			foreach ($this->findEntities($qb) as $message) {
+				$messages[$message->getSessionId()] = $message;
+			}
+		}
+		return $messages;
+	}
+
+	/**
 	 * @param int $sessionId
 	 * @param integer $messageId
 	 * @return void

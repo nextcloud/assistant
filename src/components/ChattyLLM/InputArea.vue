@@ -76,6 +76,7 @@
 				:disabled="disabled"
 				:placeholder="placeholder"
 				:aria-label="placeholder"
+				:autofocus="focusInitially"
 				:maxlength="64_000"
 				:multiline="isMobile"
 				dir="auto"
@@ -193,6 +194,13 @@ export default {
 			}),
 		},
 		isNotifyEnabled: {
+			type: Boolean,
+			default: false,
+		},
+		/**
+		 * Take the focus when the assistant modal opens
+		 */
+		focusInitially: {
 			type: Boolean,
 			default: false,
 		},
