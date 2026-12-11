@@ -349,7 +349,10 @@ export default {
 			try {
 				let page = await this.fetchMemoryPage(path, offset)
 				if (offset > 0) {
-					if (page.total === this.agentContent.memories.total) {
+					// a new page that repeats loaded entries means they shifted, e.g. after a memory was overwritten
+					const loadedIds = new Set(this.agentContent.memories.entries.map(memory => memory.fileId))
+					if (page.total === this.agentContent.memories.total
+						&& !page.entries.some(memory => loadedIds.has(memory.fileId))) {
 						page.entries = [...this.agentContent.memories.entries, ...page.entries]
 					} else {
 						// the folder changed since the last page, so the offset no longer fits: start over
