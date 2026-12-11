@@ -112,7 +112,7 @@ class SetupOverviewService {
 				'provider' => $provider,
 				'requires' => null,
 				'testable' => !in_array($id, self::NOT_TESTABLE, true),
-				'recommendedApps' => array_map(static fn (array $app) => $app, $feature['apps']),
+				'recommendedApps' => $feature['apps'],
 			];
 		}
 		foreach (self::REQUIRES as $id => $requiredId) {
