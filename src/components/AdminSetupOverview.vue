@@ -124,6 +124,12 @@
 										</span>
 									</span>
 								</template>
+								<template v-else-if="tests[feature.taskTypeId].state === 'gone'">
+									<NcIconSvgWrapper :svg="warningIcon" :size="20" />
+									<span>
+										<strong>{{ t('assistant', 'The test was cancelled, or its result was already reported elsewhere.') }}</strong>
+									</span>
+								</template>
 							</div>
 						</td>
 					</tr>
@@ -274,6 +280,11 @@ export default {
 						return
 					}
 				} catch (error) {
+					if (error.response?.status === 404) {
+						// the test was reported and deleted in another view, or cancelled
+						this.tests[taskTypeId] = { state: 'gone', milliseconds: Date.now() - start }
+						return
+					}
 					console.error('Failed to get the test result of ' + taskTypeId, error)
 					this.tests[taskTypeId] = { state: 'error', milliseconds: Date.now() - start, error: error.response?.data?.error ?? null }
 					return
@@ -417,6 +428,10 @@ export default {
 
 	&--error > :first-child {
 		color: var(--color-error-text);
+	}
+
+	&--gone > :first-child {
+		color: var(--color-text-maxcontrast);
 	}
 
 	&--timeout > :first-child {
