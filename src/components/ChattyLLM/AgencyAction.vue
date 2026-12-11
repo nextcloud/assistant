@@ -40,7 +40,7 @@
 			<div v-if="labels" class="details-labels">
 				<p v-for="(value, name) in labels"
 					:key="'label-' + name"
-					class="details-param details-label">
+					class="details-param">
 					<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
 				</p>
 			</div>
@@ -266,7 +266,6 @@ export default {
 	}
 
 	.label {
-		font-weight: bold;
 		overflow-wrap: anywhere;
 	}
 
@@ -283,10 +282,6 @@ export default {
 	margin-bottom: 8px;
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
-}
-
-.details-label {
-	font-weight: bold;
 }
 
 .details-labels {
