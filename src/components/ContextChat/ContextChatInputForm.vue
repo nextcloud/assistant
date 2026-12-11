@@ -28,7 +28,7 @@
 			<!-- We can only select providers with the search task type -->
 			<NcRadioGroup v-if="!isSearch"
 				:label="t('assistant', 'Context scope')"
-				label-hidden
+				hide-label
 				:model-value="inputs.scopeType"
 				@update:model-value="onScopeTypeChanged">
 				<NcRadioGroupButton :value="ScopeType.SOURCE" :label="tStrings[ScopeType.SOURCE]" />

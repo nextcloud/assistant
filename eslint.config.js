@@ -37,7 +37,6 @@ export default [
 			'vue/v-on-event-hyphenation': 'off',
 			'@stylistic/function-paren-newline': 'off',
 			'no-unused-vars': 'off',
-			'@stylistic/exp-list-style': 'off',
 			'@stylistic/function-call-argument-newline': 'off',
 			'antfu/top-level-function': 'off',
 			'@typescript-eslint/no-this-alias': 'off',
