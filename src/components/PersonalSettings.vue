@@ -269,8 +269,8 @@ import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 import { showSuccess, showError } from '@nextcloud/dialogs'
 
-// must match AgentMemoriesService::PAGE_SIZE
-const PAGE_SIZE = 20
+// how many more skills or conversations each "Show more" reveals
+const REVEAL_STEP = 20
 
 export default {
 	name: 'PersonalSettings',
@@ -309,9 +309,9 @@ export default {
 			memoryPath: '',
 			loadingMemories: false,
 			shown: {
-				userSkills: PAGE_SIZE,
-				globalSkills: PAGE_SIZE,
-				conversations: PAGE_SIZE,
+				userSkills: REVEAL_STEP,
+				globalSkills: REVEAL_STEP,
+				conversations: REVEAL_STEP,
 			},
 			optionsToSave: {},
 		}
@@ -336,22 +336,25 @@ export default {
 			return generateUrl('/f/{fileId}', { fileId })
 		},
 		showMore(list) {
-			this.shown[list] += PAGE_SIZE
+			this.shown[list] += REVEAL_STEP
+		},
+		async fetchMemoryPage(path, offset) {
+			const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/memories'), {
+				params: { path, offset },
+			})
+			return response.data.ocs.data
 		},
 		async loadMemories(path, offset) {
 			this.loadingMemories = true
 			try {
-				const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/memories'), {
-					params: { path, offset, limit: PAGE_SIZE },
-				})
-				const page = response.data.ocs.data
+				let page = await this.fetchMemoryPage(path, offset)
 				if (offset > 0) {
-					// entries can shift between pages when the agent writes a memory
-					const loadedIds = new Set(this.agentContent.memories.entries.map(memory => memory.fileId))
-					page.entries = [
-						...this.agentContent.memories.entries,
-						...page.entries.filter(memory => !loadedIds.has(memory.fileId)),
-					]
+					if (page.total === this.agentContent.memories.total) {
+						page.entries = [...this.agentContent.memories.entries, ...page.entries]
+					} else {
+						// the folder changed since the last page, so the offset no longer fits: start over
+						page = await this.fetchMemoryPage(path, 0)
+					}
 				}
 				this.agentContent.memories = page
 				this.memoryPath = path

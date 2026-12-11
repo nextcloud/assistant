@@ -4044,7 +4044,7 @@
         },
         "/ocs/v2.php/apps/assistant/api/{apiVersion}/memories": {
             "get": {
-                "operationId": "agent_memories_api-list-memories",
+                "operationId": "agent_memories_api-list-memory-folder",
                 "summary": "List one level of the current user's memories folder",
                 "description": "Subfolders come first, then the memory files, each newest first.",
                 "tags": [
@@ -4087,7 +4087,8 @@
                         "schema": {
                             "type": "integer",
                             "format": "int64",
-                            "default": 0
+                            "default": 0,
+                            "minimum": 0
                         }
                     },
                     {
@@ -4096,7 +4097,9 @@
                         "description": "Maximum number of entries to return",
                         "schema": {
                             "type": "integer",
-                            "format": "int64"
+                            "format": "int64",
+                            "minimum": 1,
+                            "maximum": 100
                         }
                     },
                     {
