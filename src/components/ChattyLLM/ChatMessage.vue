@@ -388,6 +388,11 @@ export default {
 			margin-left: 1em;
 		}
 
+		// the server styles tables with nowrap, wide tables like document comparisons would need scrolling
+		:deep(table) {
+			white-space: normal;
+		}
+
 		:deep(.widget-default), :deep(.widget-custom) {
 			width: auto !important;
 		}
