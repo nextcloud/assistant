@@ -175,16 +175,22 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Remembered sessions that are due for a summary attempt
+	 *
+	 * @param int $maxAttempts sessions with this many failed attempts are skipped
+	 * @param int $now sessions whose retry time is later are skipped
 	 * @return array<Session>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getRememberedUserSessionsWithOutdatedSummaries(string $userId, int $limit): array {
+	public function getRememberedUserSessionsWithOutdatedSummaries(string $userId, int $limit, int $maxAttempts, int $now): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
 			->andWhere($qb->expr()->eq('is_remembered', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('is_summary_up_to_date', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('summary_attempts', $qb->createPositionalParameter($maxAttempts, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('summary_retry_after', $qb->createPositionalParameter($now, IQueryBuilder::PARAM_INT)))
 			->setMaxResults($limit)
 			->orderBy('timestamp', 'DESC');
 
@@ -208,16 +214,22 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Remembered sessions that are due for a summary attempt
+	 *
+	 * @param int $maxAttempts sessions with this many failed attempts are skipped
+	 * @param int $now sessions whose retry time is later are skipped
 	 * @return array<Session>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getRememberedUserSessionsWithoutSummaries(string $userId, int $limit): array {
+	public function getRememberedUserSessionsWithoutSummaries(string $userId, int $limit, int $maxAttempts, int $now): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
 			->andWhere($qb->expr()->eq('is_remembered', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->isNull('summary'))
+			->andWhere($qb->expr()->lt('summary_attempts', $qb->createPositionalParameter($maxAttempts, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('summary_retry_after', $qb->createPositionalParameter($now, IQueryBuilder::PARAM_INT)))
 			->setMaxResults($limit)
 			->orderBy('timestamp', 'DESC');
 

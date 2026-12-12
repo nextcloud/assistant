@@ -27,6 +27,10 @@ use OCP\DB\Types;
  * @method \void setAgencyPendingActions(?string $agencyPendingActions)
  * @method \void setAssignmentId(?int $id)
  * @method \int|null getAssignmentId()
+ * @method \int getSummaryAttempts()
+ * @method \void setSummaryAttempts(int $summaryAttempts)
+ * @method \int getSummaryRetryAfter()
+ * @method \void setSummaryRetryAfter(int $summaryRetryAfter)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
@@ -51,6 +55,20 @@ class Session extends Entity implements \JsonSerializable {
 	protected $isSummaryUpToDate;
 
 	/**
+	 * Failed summary attempts since the last successful one
+	 *
+	 * @var int
+	 */
+	protected $summaryAttempts;
+
+	/**
+	 * Unix time before which no new summary attempt is made
+	 *
+	 * @var int
+	 */
+	protected $summaryRetryAfter;
+
+	/**
 	 * Whether to remember the insights from this chat session across all chat sessions
 	 *
 	 * @var int
@@ -73,7 +91,9 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'is_summary_up_to_date',
 		'is_remembered',
-		'assignment_id'
+		'assignment_id',
+		'summary_attempts',
+		'summary_retry_after',
 	];
 	public static $fields = [
 		'id',
@@ -85,7 +105,9 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'isSummaryUpToDate',
 		'isRemembered',
-		'assignmentId'
+		'assignmentId',
+		'summaryAttempts',
+		'summaryRetryAfter',
 	];
 
 	public function __construct() {
@@ -98,6 +120,8 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('isSummaryUpToDate', Types::SMALLINT);
 		$this->addType('isRemembered', Types::SMALLINT);
 		$this->addType('assignmentId', Types::BIGINT);
+		$this->addType('summaryAttempts', Types::SMALLINT);
+		$this->addType('summaryRetryAfter', Types::BIGINT);
 	}
 
 	#[\ReturnTypeWillChange]
