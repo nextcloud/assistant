@@ -130,6 +130,15 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     headers: array<string, string>,
  * }
+ *
+ * @psalm-type AssistantSmartAlert = array{
+ *     id: string,
+ *     folderId: int,
+ *     folderPath: ?string,
+ *     condition: string,
+ *     keywords: list<string>,
+ *     enabled: bool,
+ * }
  */
 class ResponseDefinitions {
 }
