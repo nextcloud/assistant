@@ -9,16 +9,19 @@ namespace OCA\Assistant\Settings;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\AgentsService;
 use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
+use OCP\DB\Exception;
 use OCP\IAppConfig;
 use OCP\Settings\ISettings;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToImage;
 use OCP\TaskProcessing\TaskTypes\TextToText;
+use Psr\Log\LoggerInterface;
 
 class Admin implements ISettings {
 
@@ -27,7 +30,9 @@ class Admin implements ISettings {
 		private IInitialState $initialStateService,
 		private ITaskProcessingManager $taskProcessingManager,
 		private AgentSkillsService $agentSkillsService,
+		private AgentsService $agentsService,
 		private McpServersService $mcpServersService,
+		private LoggerInterface $logger,
 	) {
 	}
 
@@ -69,6 +74,13 @@ class Admin implements ISettings {
 
 		$globalSkillsConfig = $this->agentSkillsService->getGlobalSkillsConfig();
 
+		$agents = [];
+		try {
+			$agents = $this->agentsService->serializeAgents();
+		} catch (Exception $e) {
+			$this->logger->warning('Could not load the agents', ['exception' => $e]);
+		}
+
 		$adminConfig = [
 			'task_processing_available' => $taskProcessingAvailable,
 			'assistant_enabled' => $assistantEnabled,
@@ -91,6 +103,7 @@ class Admin implements ISettings {
 			'context_agent_available' => $contextAgentAvailable,
 			'global_skills_admin_uid' => $globalSkillsConfig['admin_uid'],
 			'global_skills_path' => $globalSkillsConfig['path'],
+			'agents' => $agents,
 			'mcp_user_servers_enabled' => $this->mcpServersService->isEnabled(),
 			'mcp_only_presets' => $this->mcpServersService->onlyPresets(),
 			'mcp_server_presets' => $this->mcpServersService->listPresets(),

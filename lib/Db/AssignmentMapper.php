@@ -113,4 +113,16 @@ class AssignmentMapper extends QBMapper {
 
 		$qb->executeStatement();
 	}
+
+	/**
+	 * @param string $requesterUserId
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteAllForRequester(string $requesterUserId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)));
+
+		$qb->executeStatement();
+	}
 }

@@ -10,11 +10,14 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\Agent;
+use OCA\Assistant\Db\AgentMapper;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\SessionSummaryService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -46,20 +49,30 @@ class ChatServiceAgencyTest extends TestCase {
 	private ChatService $service;
 	private MessageMapper&MockObject $messageMapper;
 	private IManager&MockObject $taskProcessingManager;
+	private SessionMapper&MockObject $sessionMapper;
+	private SessionSummaryService&MockObject $sessionSummaryService;
+	private IUserManager&MockObject $userManager;
 	private IAppConfig&MockObject $appConfig;
 	private IConfig&MockObject $config;
+	private IL10N&MockObject $l10n;
+	private IDBConnection&MockObject $db;
+	private LoggerInterface&MockObject $logger;
+	private ITimeFactory&MockObject $timeFactory;
+	private AgentMapper&MockObject $agentMapper;
 	private ?Task $scheduledTask = null;
+	/** @var list<int> */
+	private array $cancelledTaskIds = [];
 	// the user's UI language
 	private string $userLanguage = 'de';
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$sessionMapper = $this->createMock(SessionMapper::class);
-		$sessionMapper->method('exists')->willReturn(true);
+		$this->sessionMapper = $this->createMock(SessionMapper::class);
+		$this->sessionMapper->method('exists')->willReturn(true);
 		$session = new Session();
 		$session->setUserId(self::USER_ID);
-		$sessionMapper->method('getUserSession')->willReturn($session);
+		$this->sessionMapper->method('getUserSession')->willReturn($session);
 
 		$humanMessage = new Message();
 		$humanMessage->setSessionId(self::SESSION_ID);
@@ -77,28 +90,67 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->scheduledTask = $task;
 		});
 
+		$this->sessionSummaryService = $this->createMock(SessionSummaryService::class);
+
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []): string => ($parameters !== [] ? vsprintf(str_replace('%n', "\n", $text), $parameters) : $text));
+
+		$this->l10n = $l10n;
+		$this->userManager = $this->createMock(IUserManager::class);
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->config = $this->createMock(IConfig::class);
+		$this->db = $this->createMock(IDBConnection::class);
+		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->timeFactory = $this->createMock(ITimeFactory::class);
+		$this->agentMapper = $this->createMock(AgentMapper::class);
+		$this->agentMapper->method('getByUserId')->willThrowException(new DoesNotExistException('agent not found'));
 
+		$this->rebuildService();
+	}
+
+	/**
+	 * The service must be rebuilt when the mocked SessionMapper changes:
+	 * re-stubbing an already configured mock method would not override
+	 * the previously configured return value.
+	 */
+	private function rebuildService(): void {
 		$l10nFactory = $this->createMock(IFactory::class);
 		$l10nFactory->method('getUserLanguage')->willReturnCallback(fn (): string => $this->userLanguage);
 
 		$this->service = new ChatService(
-			$this->createMock(IUserManager::class),
+			$this->userManager,
 			$this->appConfig,
 			$this->config,
-			$this->createMock(IL10N::class),
-			$sessionMapper,
+			$this->l10n,
+			$this->sessionMapper,
 			$this->messageMapper,
 			$this->createMock(AssignmentMapper::class),
-			$this->createMock(IDBConnection::class),
-			$this->createMock(SessionSummaryService::class),
+			$this->db,
+			$this->sessionSummaryService,
 			$this->taskProcessingManager,
-			$this->createMock(LoggerInterface::class),
-			$this->createMock(ITimeFactory::class),
+			$this->logger,
+			$this->timeFactory,
 			$l10nFactory,
 			$this->createMock(IDateTimeZone::class),
+			$this->agentMapper,
 		);
+	}
+
+	private function setAgent(?Agent $agent): void {
+		$this->agentMapper = $this->createMock(AgentMapper::class);
+		if ($agent === null) {
+			$this->agentMapper->method('getByUserId')->willThrowException(new DoesNotExistException('agent not found'));
+		} else {
+			$this->agentMapper->method('getByUserId')->willReturn($agent);
+		}
+		$this->rebuildService();
+	}
+
+	private function setUserSession(Session $session): void {
+		$this->sessionMapper = $this->createMock(SessionMapper::class);
+		$this->sessionMapper->method('exists')->willReturn(true);
+		$this->sessionMapper->method('getUserSession')->willReturn($session);
+		$this->rebuildService();
 	}
 
 	/**
@@ -168,6 +220,70 @@ class ChatServiceAgencyTest extends TestCase {
 
 		$this->assertNotNull($this->scheduledTask);
 		$this->assertArrayNotHasKey('user_instructions', $this->scheduledTask->getInput());
+	}
+
+	/**
+	 * Agent sessions are scheduled with the agent's current personality: a
+	 * personality change also applies to the sessions that were created with
+	 * the previous one, instead of only to the new conversations.
+	 */
+	public function testAgentSessionsAreScheduledWithTheCurrentPersonality(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$agent = new Agent();
+		$agent->setUserId('agent_user_id');
+		$agent->setPersonality('Always answer like a {user}.');
+		$this->setAgent($agent);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		// the current personality replaces the instructions stored in the session
+		$this->messageMapper->expects($this->never())->method('getFirstNMessages');
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? '';
+		// {user} addresses the human requester
+		$this->assertStringContainsString('Always answer like a ' . self::USER_ID . '.', $userInstructions);
+		// the identity line is still prepended
+		$this->assertStringContainsString('You, the assistant', $userInstructions);
+		// a mid-conversation personality change must win over the style of the earlier messages
+		$this->assertStringContainsString('take precedence', $userInstructions);
+	}
+
+	public function testAgentSessionsFallBackToTheStoredInstructionsWhenTheAgentIsGone(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgent(null);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage(self::USER_INSTRUCTIONS));
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? null;
+		$this->assertNotNull($userInstructions);
+		$this->assertStringContainsString(self::USER_INSTRUCTIONS, $userInstructions);
+	}
+
+	public function testRegularSessionsDoNotReadTheAgentPersonality(): void {
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->agentMapper->expects($this->never())->method('getByUserId');
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage(self::USER_INSTRUCTIONS));
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(self::USER_INSTRUCTIONS, $this->scheduledTask->getInput()['user_instructions'] ?? null);
 	}
 
 	public function testChatUserInstructionsAreNotSentForAssignmentRuns(): void {
@@ -244,6 +360,338 @@ class ChatServiceAgencyTest extends TestCase {
 
 		$this->assertNotNull($this->scheduledTask);
 		$this->assertArrayNotHasKey('user_instructions', $this->scheduledTask->getInput());
+	}
+
+	/**
+	 * An assignment run ordered through an agent in Talk is still performed
+	 * by the agent: the task carries the identity line so the model knows
+	 * who it is and who ordered the task, and the memories come from the
+	 * human requester, but the session's own user instructions are not sent,
+	 * they are meant for interactive chats.
+	 */
+	public function testAssignmentRunsCarryTheAgentIdentityAndTheRequesterMemories(): void {
+		$agentUserId = 'agent_user_id';
+		$session = new Session();
+		$session->setUserId($agentUserId);
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape', 'memories' => 'shape']);
+		// the session's own instructions are not read for unattended runs
+		$this->messageMapper->expects($this->never())->method('getFirstNMessages');
+		$this->sessionSummaryService->expects($this->once())
+			->method('getMemories')
+			->with(self::USER_ID)
+			->willReturn(['remember me']);
+
+		$this->service->scheduleAssignmentMessageGeneration($agentUserId, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$input = $this->scheduledTask->getInput();
+		$this->assertSame(ContextAgentInteraction::ID, $this->scheduledTask->getTaskTypeId());
+		$this->assertStringContainsString('You, the assistant', $input['user_instructions'] ?? '');
+		$this->assertSame(['remember me'], $input['memories'] ?? null);
+	}
+
+	public function testTaskIsScheduledAsTheSessionOwner(): void {
+		$this->setAgentOptionalInputs([]);
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(self::USER_ID, $this->scheduledTask->getUserId());
+	}
+
+	public function testAgentSessionsScheduleAsTheAgentOwnerWithTheRequesterMemories(): void {
+		$agentUserId = 'agent_user_id';
+		$session = new Session();
+		$session->setUserId($agentUserId);
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs(['memories' => 'shape']);
+		$this->messageMapper->method('getFirstNMessages')->willThrowException(new DoesNotExistException('no system message'));
+		$this->sessionSummaryService->expects($this->once())
+			->method('getMemories')
+			->with(self::USER_ID)
+			->willReturn([]);
+
+		$this->service->scheduleMessageGeneration($agentUserId, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame($agentUserId, $this->scheduledTask->getUserId());
+		$this->assertArrayHasKey('memories', $this->scheduledTask->getInput());
+	}
+
+	/**
+	 * The generation tasks of agent sessions must describe the human requester
+	 * and the agent: without it, the model would not know either identity.
+	 *
+	 * The agency tools run under the agent user account: the line must tell
+	 * the model that "my" refers to the requester, and that the tool results
+	 * are the agent's data, not the requester's.
+	 */
+	public function testAgentSessionsGetTheIdentityLine(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage(self::USER_INSTRUCTIONS));
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID, 0, 'My Group Room');
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? null;
+		$this->assertNotNull($userInstructions);
+		// the agent identity and the requester identity are both in the line
+		$this->assertStringContainsString('agent_user_id', $userInstructions);
+		$this->assertStringContainsString(self::USER_ID, $userInstructions);
+		$this->assertStringContainsString('My Group Room', $userInstructions);
+		// the tools run as the agent: "my" means the requester, the tool
+		// results are the agent's data and must not be passed off as theirs
+		$this->assertStringContainsString('my", "mine" or "me", they mean themselves', $userInstructions);
+		$this->assertStringContainsString('Your tools run under your own account', $userInstructions);
+		$this->assertStringContainsString('not the data of the user you are assisting', $userInstructions);
+		// the session instructions must still be part of the agent context
+		$this->assertStringContainsString(self::USER_INSTRUCTIONS, $userInstructions);
+	}
+
+	public function testHumanSessionsGetNoIdentityLine(): void {
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage(self::USER_INSTRUCTIONS));
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(self::USER_INSTRUCTIONS, $this->scheduledTask->getInput()['user_instructions'] ?? null);
+	}
+
+	private function humanMessage(string $content, int $timestamp): Message {
+		$message = new Message();
+		$message->setSessionId(self::SESSION_ID);
+		$message->setRole(Message::ROLE_HUMAN);
+		$message->setContent($content);
+		$message->setTimestamp($timestamp);
+		$message->setAttachments('[]');
+		return $message;
+	}
+
+	private function assistantMessage(string $content, int $timestamp): Message {
+		$message = new Message();
+		$message->setSessionId(self::SESSION_ID);
+		$message->setRole(Message::ROLE_ASSISTANT);
+		$message->setContent($content);
+		$message->setTimestamp($timestamp);
+		$message->setAttachments('[]');
+		return $message;
+	}
+
+	private function pendingGenerationTask(int $id, ?string $customId = null): Task {
+		$task = new Task(ContextAgentInteraction::ID, [], 'assistant:chatty-llm', self::USER_ID, $customId ?? 'chatty-llm:' . self::SESSION_ID);
+		$task->setId($id);
+		$task->setStatus(Task::STATUS_SCHEDULED);
+		return $task;
+	}
+
+	/**
+	 * A fresh IManager mock tracking the cancelled task ids and the pending
+	 * tasks: cancelTask marks the task cancelled and removes it from the ones
+	 * returned by getUserTasksByApp, getTask still returns it (as cancelled),
+	 * like the task processing manager does.
+	 */
+	private function setPendingGenerationTasks(array $tasks): void {
+		$pending = $tasks;
+		$allTasks = [];
+		foreach ($tasks as $task) {
+			$allTasks[$task->getId()] = $task;
+		}
+		$taskProcessingManager = $this->createMock(IManager::class);
+		$taskProcessingManager->method('getAvailableTaskTypeIds')->willReturn([ContextAgentInteraction::ID]);
+		$taskProcessingManager->method('getAvailableTaskTypes')->willReturn([
+			ContextAgentInteraction::ID => ['optionalInputShape' => []],
+		]);
+		$taskProcessingManager->method('getUserTasksByApp')->willReturnCallback(static function (?string $userId, string $appId, ?string $customId) use (&$pending): array {
+			return array_values(array_filter($pending, static fn (Task $task) => $task->getCustomId() === $customId));
+		});
+		$taskProcessingManager->method('cancelTask')->willReturnCallback(function (int $taskId) use (&$pending, &$allTasks): void {
+			$this->cancelledTaskIds[] = $taskId;
+			$allTasks[$taskId]?->setStatus(Task::STATUS_CANCELLED);
+			$pending = array_values(array_filter($pending, static fn (Task $task) => $task->getId() !== $taskId));
+		});
+		$taskProcessingManager->method('getTask')->willReturnCallback(static function (int $taskId) use (&$allTasks): Task {
+			return $allTasks[$taskId];
+		});
+		$taskProcessingManager->method('scheduleTask')->willReturnCallback(function (Task $task): void {
+			$this->scheduledTask = $task;
+		});
+		$this->taskProcessingManager = $taskProcessingManager;
+		$this->rebuildService();
+	}
+
+	/**
+	 * A message generation task must not be scheduled while another one is
+	 * scheduled or running for the session, unless cancellation is requested.
+	 */
+	public function testSchedulingFailsWhileTheSessionIsThinking(): void {
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(7)]);
+
+		$this->expectException(BadRequestException::class);
+		$this->expectExceptionMessage('session_already_thinking');
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+	}
+
+	/**
+	 * In the Talk integration a new human message supersedes the one being
+	 * answered: the pending generation is cancelled and a new one is scheduled
+	 * for the latest message.
+	 */
+	public function testSchedulingCancelsThePendingGenerationWhenRequested(): void {
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(7)]);
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID, 0, null, cancelRunningTask: true);
+
+		$this->assertSame([7], $this->cancelledTaskIds);
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(ContextAgentInteraction::ID, $this->scheduledTask->getTaskTypeId());
+	}
+
+	public function testNoGenerationIsCancelledWhenTheSessionIsNotThinking(): void {
+		$this->setPendingGenerationTasks([]);
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID, 0, null, cancelRunningTask: true);
+
+		$this->assertSame([], $this->cancelledTaskIds);
+		$this->assertNotNull($this->scheduledTask);
+	}
+
+	/**
+	 * The Talk stop feature needs to know whether a generation was actually
+	 * cancelled to decide between the ⏹️ (ignored) and 🛑 (stopped) outcomes.
+	 */
+	public function testCancelPendingGenerationTasksReturnsTheCancelledCount(): void {
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(7), $this->pendingGenerationTask(8)]);
+
+		$this->assertSame(2, $this->service->cancelPendingGenerationTasks(self::USER_ID, self::SESSION_ID));
+		$this->assertSame([7, 8], $this->cancelledTaskIds);
+	}
+
+	/**
+	 * Audio generation tasks are scheduled with the id of the human message
+	 * they answer appended to the session custom id: they are cancelled too,
+	 * otherwise the stop reaction of a voice interaction would cancel nothing
+	 * and a superseding message would not stop the audio generation.
+	 */
+	public function testCancelPendingGenerationTasksCancelsPendingAudioTasks(): void {
+		$humanMessage = $this->humanMessage('a voice message', 100);
+		$humanMessage->setId(55);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($humanMessage);
+		$this->messageMapper->method('getMessages')->willReturn([$humanMessage]);
+		$this->rebuildService();
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(9, 'chatty-llm:' . self::SESSION_ID . ':55')]);
+
+		$this->assertSame(1, $this->service->cancelPendingGenerationTasks(self::USER_ID, self::SESSION_ID));
+		$this->assertSame([9], $this->cancelledTaskIds);
+	}
+
+	/**
+	 * A pending audio generation task also blocks the scheduling of a
+	 * following message generation: two generations must not post answers
+	 * in the same session.
+	 */
+	public function testSchedulingFailsWhileAnAudioTaskIsPending(): void {
+		$humanMessage = $this->humanMessage('a voice message', 100);
+		$humanMessage->setId(55);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($humanMessage);
+		$this->messageMapper->method('getMessages')->willReturn([$humanMessage]);
+		$this->rebuildService();
+		$this->setPendingGenerationTasks([$this->pendingGenerationTask(9, 'chatty-llm:' . self::SESSION_ID . ':55')]);
+
+		$this->expectException(BadRequestException::class);
+		$this->expectExceptionMessage('session_already_thinking');
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+	}
+
+	/**
+	 * Human messages that are pending without an answer in between belong to
+	 * the same agency turn: the agent gets all of them as its input.
+	 */
+	public function testPendingHumanMessagesAreMergedIntoTheAgencyInput(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs([]);
+		$first = $this->humanMessage('What is your name?', 100);
+		$second = $this->humanMessage('And how old are you?', 200);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($second);
+		$this->messageMapper->method('getMessages')->willReturn([$first, $second]);
+		$this->rebuildService();
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame("What is your name?\n\nAnd how old are you?", $this->scheduledTask->getInput()['input'] ?? null);
+	}
+
+	public function testOnlyTrailingHumanMessagesAreMergedIntoTheAgencyInput(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs([]);
+		$first = $this->humanMessage('What is your name?', 100);
+		$answer = $this->assistantMessage('I am the assistant.', 150);
+		$second = $this->humanMessage('And how old are you?', 200);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($second);
+		$this->messageMapper->method('getMessages')->willReturn([$first, $answer, $second]);
+		$this->rebuildService();
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame('And how old are you?', $this->scheduledTask->getInput()['input'] ?? null);
+	}
+
+	/**
+	 * Regular Assistant sessions are not conversational: a human message that
+	 * was left unanswered by a failed generation must not be joined with the
+	 * next one.
+	 */
+	public function testRegularSessionsDoNotMergePendingHumanMessages(): void {
+		$this->setAgentOptionalInputs([]);
+		$first = $this->humanMessage('What is your name?', 100);
+		$second = $this->humanMessage('And how old are you?', 200);
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($second);
+		$this->messageMapper->method('getMessages')->willReturn([$first, $second]);
+		$this->rebuildService();
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame('And how old are you?', $this->scheduledTask->getInput()['input'] ?? null);
+	}
+
+	public function testTheAgencyInputIsTheLastHumanMessageWithoutPendingOnes(): void {
+		$this->setAgentOptionalInputs([]);
+		$this->messageMapper->method('getMessages')->willReturn([$this->humanMessage('What is your name?', 100)]);
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame('What is your name?', $this->scheduledTask->getInput()['input'] ?? null);
 	}
 
 	public function testLanguageInstructionsDoNotOverrideALanguageRequestedByTheUser(): void {

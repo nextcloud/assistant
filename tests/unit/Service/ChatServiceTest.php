@@ -304,6 +304,28 @@ class ChatServiceTest extends TestCase {
 		$this->service->regenerateMessage(null, 1, 1);
 	}
 
+	public function testCreateChatSessionStoresTheRoomToken(): void {
+		$session = $this->service->createChatSession(
+			self::TEST_USER,
+			title: 'My session',
+			requesterUserId: self::OTHER_USER,
+			roomToken: 'the-room-token',
+		);
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertSame('the-room-token', $stored->getRoomToken());
+		$this->assertSame(self::OTHER_USER, $stored->getRequesterUserId());
+	}
+
+	public function testCreateChatSessionWithoutRoomToken(): void {
+		$session = $this->service->createChatSession(self::TEST_USER, title: 'My session');
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertNull($stored->getRoomToken());
+	}
+
 	public function testDeleteSessions(): void {
 		$session1 = $this->createSession(self::TEST_USER);
 		$session2 = $this->createSession(self::TEST_USER);
@@ -400,6 +422,7 @@ class ChatServiceTest extends TestCase {
 		$messageId = $otherMessage->getId();
 
 		$calls = [
+			'cancelPendingGenerationTasks' => fn () => $this->service->cancelPendingGenerationTasks(self::TEST_USER, $sessionId),
 			'createSessionFromMessage' => fn () => $this->service->createSessionFromMessage(self::TEST_USER, $sessionId, $messageId),
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
@@ -429,7 +452,9 @@ class ChatServiceTest extends TestCase {
 		foreach ($calls as $name => $call) {
 			try {
 				$result = $call();
-				$this->assertNull($result, $name . ' returned data of another user');
+				// cancelPendingGenerationTasks returns the number of cancelled tasks,
+				// a non-zero count would mean it cancelled another user's tasks
+				$this->assertTrue($result === null || (is_int($result) && $result === 0), $name . ' returned data of another user');
 			} catch (NotFoundException) {
 				// refused
 			}
@@ -529,5 +554,26 @@ class ChatServiceTest extends TestCase {
 		$this->createMessage($session->getId(), 'Où est le café ?');
 
 		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, ' afé '));
+	}
+
+	/**
+	 * The agent sessions of a deleted human requester are owned by the agent
+	 * user: they are deleted through the requester_user_id column, while the
+	 * requester's own sessions are left alone by this method.
+	 */
+	public function testDeleteAllAgentChatDataOfRequester(): void {
+		$agentSession = $this->createSession(self::OTHER_USER);
+		$agentSession->setRequesterUserId(self::TEST_USER);
+		$this->sessionMapper->update($agentSession);
+		$requesterSession = $this->createSession(self::TEST_USER);
+		$this->createMessage($agentSession->getId());
+		$this->createMessage($requesterSession->getId());
+
+		$this->service->deleteAllAgentChatDataOfRequester(self::TEST_USER);
+
+		$this->assertCount(0, $this->messageMapper->getMessages($agentSession->getId(), 0, 100));
+		$this->assertCount(0, $this->sessionMapper->getUserSessions(self::OTHER_USER, false));
+		$remainingRequesterIds = array_map(static fn (Session $session) => $session->getId(), $this->sessionMapper->getUserSessions(self::TEST_USER, false));
+		$this->assertSame([$requesterSession->getId()], $remainingRequesterIds);
 	}
 }
