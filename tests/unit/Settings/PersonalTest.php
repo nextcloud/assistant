@@ -12,6 +12,7 @@ namespace OCA\Assistant\Tests\Unit\Settings;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\AiTransparencyService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\Settings\Personal;
@@ -65,6 +66,7 @@ class PersonalTest extends TestCase {
 			$this->agentMemoriesService,
 			$this->chatService,
 			$this->mcpServersService,
+			$this->createMock(AiTransparencyService::class),
 			$this->createMock(LoggerInterface::class),
 			$this->appManager,
 			$this->createMock(IURLGenerator::class),
