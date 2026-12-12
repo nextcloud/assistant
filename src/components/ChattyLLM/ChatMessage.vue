@@ -35,25 +35,6 @@
 					{{ message.role === 'human' ? displayName : t('assistant', 'Nextcloud Assistant') }}
 				</div>
 				<div style="display: flex; gap: 5px">
-					<NcPopover v-if="message.reasoning">
-						<template #trigger>
-							<NcButton
-								:aria-label="t('assistant', 'Reasoning content')"
-								:title="t('assistant', 'Reasoning content')">
-								<template #icon>
-									<ReasoningContentIcon :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<template #default>
-							<div class="reasoningcontent_popover_inner">
-								<h6>{{ t('assistant', 'Reasoning content') }}</h6>
-								<NcRichText :text="message.reasoning"
-									:use-extended-markdown="true"
-									:autolink="true" />
-							</div>
-						</template>
-					</NcPopover>
 					<NcPopover v-if="parsedSources.length && !streaming">
 						<template #trigger>
 							<NcButton
@@ -79,7 +60,29 @@
 			</div>
 			<NcDateTime class="message__header__timestamp" :timestamp="new Date((message?.timestamp ?? 0) * 1000)" :ignore-seconds="true" />
 		</div>
-		<div v-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
+		<div v-if="message.reasoning" class="message__reasoning">
+			<NcButton class="message__reasoning__toggle"
+				variant="tertiary"
+				size="small"
+				:aria-expanded="reasoningExpanded ? 'true' : 'false'"
+				:aria-controls="reasoningId"
+				@click="reasoningExpanded = !reasoningExpanded">
+				<template #icon>
+					<NcIconSvgWrapper class="message__reasoning__chevron"
+						:class="{ 'message__reasoning__chevron--expanded': reasoningExpanded }"
+						:svg="chevronSvg"
+						:size="20" />
+				</template>
+				{{ reasoningToggleLabel }}
+			</NcButton>
+			<NcRichText v-show="reasoningExpanded"
+				:id="reasoningId"
+				class="message__reasoning__text"
+				:text="message.reasoning"
+				:use-extended-markdown="true"
+				:autolink="true" />
+		</div>
+		<div v-else-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
 			<NcChip :text="t('assistant', 'Reasoning…')"
 				no-close
 				:variant="!parsedSources.length ? 'primary' : 'secondary'"
@@ -127,11 +130,13 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcChip from '@nextcloud/vue/components/NcChip'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import MessageActions from './MessageActions.vue'
 import AudioDisplay from '../fields/AudioDisplay.vue'
-import { ReasoningContentIcon, ToolInformationIcon } from '../icons/aliases.js'
+import { ToolInformationIcon } from '../icons/aliases.js'
+import ChevronRightSymbol from '@material-symbols/svg-700/outlined/chevron_right.svg?raw'
 
 import { getCurrentUser } from '@nextcloud/auth'
 import { showSuccess } from '@nextcloud/dialogs'
@@ -157,7 +162,7 @@ export default {
 		NcRichText,
 		NcPopover,
 		NcButton,
-		ReasoningContentIcon,
+		NcIconSvgWrapper,
 		ToolInformationIcon,
 
 		MessageActions,
@@ -217,6 +222,9 @@ export default {
 			// TODO This can be removed (and all the custom extract+resolve logic) when fixed in NcRichText
 			references: [],
 			streamedMessageContent: '',
+			// the reasoning is collapsed by default, also while it streams in
+			reasoningExpanded: false,
+			chevronSvg: ChevronRightSymbol,
 		}
 	},
 
@@ -240,6 +248,18 @@ export default {
 		},
 		isOutput() {
 			return this.message.role === 'assistant'
+		},
+		reasoningId() {
+			return 'message-reasoning-' + (this.streaming ? 'streaming' : this.message.id)
+		},
+		reasoningToggleLabel() {
+			// only the reasoning has arrived so far: the model is still thinking
+			if (this.streaming && !this.streamedMessageContent) {
+				return t('assistant', 'Reasoning…')
+			}
+			return this.reasoningExpanded
+				? t('assistant', 'Hide reasoning')
+				: t('assistant', 'Show reasoning')
 		},
 	},
 
@@ -376,8 +396,43 @@ export default {
 	}
 
 	&__streamed-sources,
-	&__streamed-reasoning {
+	&__streamed-reasoning,
+	&__reasoning {
 		margin-left: 2.6em;
+	}
+
+	&__reasoning {
+		margin-bottom: var(--default-grid-baseline);
+
+		// nested to win over the color of NcButton's tertiary variant
+		.message__reasoning__toggle {
+			color: var(--color-text-maxcontrast);
+			// align the chevron with the text of the answer
+			margin-inline-start: calc(var(--default-grid-baseline) * -2);
+		}
+
+		&__chevron {
+			transition: transform var(--animation-quick);
+
+			&--expanded {
+				transform: rotate(90deg);
+			}
+
+			@media (prefers-reduced-motion: reduce) {
+				transition: none;
+			}
+		}
+
+		&__text {
+			margin-block: var(--default-grid-baseline) calc(var(--default-grid-baseline) * 2);
+			padding-inline-start: calc(var(--default-grid-baseline) * 3);
+			border-inline-start: 2px solid var(--color-border);
+			color: var(--color-text-maxcontrast);
+
+			:deep(ol), :deep(ul) {
+				margin-left: 1em;
+			}
+		}
 	}
 
 	&__content {
@@ -403,8 +458,7 @@ export default {
 </style>
 
 <style lang="scss">
-.toolinfo_popover_inner,
-.reasoningcontent_popover_inner {
+.toolinfo_popover_inner {
 	margin: 12px;
 	h6 {
 		margin: 2px;
@@ -413,11 +467,5 @@ export default {
 		list-style-type: disc;
 		padding-left: 18px;
 	}
-}
-
-.reasoningcontent_popover_inner {
-	max-width: 500px;
-	max-height: 400px;
-	overflow-y: auto;
 }
 </style>
