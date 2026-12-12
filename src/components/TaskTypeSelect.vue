@@ -39,6 +39,7 @@
 				:variant="isCategorySelected(variants) ? 'primary' : 'secondary'"
 				:class="{ categorySelected: useModernStyle && isCategorySelected(variants) }"
 				:title="variants.text"
+				:data-category="variants.id"
 				@click="onMenuCategorySelected(variants)">
 				<template #icon>
 					<component :is="variants.icon" />

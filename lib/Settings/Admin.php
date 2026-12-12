@@ -47,6 +47,7 @@ class Admin implements ISettings {
 			&& array_key_exists(\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID, $availableTaskTypes);
 
 		$assistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1', lazy: true) === '1';
+		$tourEnabled = $this->appConfig->getValueString(Application::APP_ID, 'tour_enabled', '1', lazy: true) === '1';
 
 		$freePromptPickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'free_prompt_picker_enabled', '1', lazy: true) === '1';
 		$textToImagePickerEnabled = $this->appConfig->getValueString(Application::APP_ID, 'text_to_image_picker_enabled', '1', lazy: true) === '1';
@@ -72,6 +73,7 @@ class Admin implements ISettings {
 		$adminConfig = [
 			'task_processing_available' => $taskProcessingAvailable,
 			'assistant_enabled' => $assistantEnabled,
+			'tour_enabled' => $tourEnabled,
 			'text_to_image_picker_available' => $textToImageAvailable,
 			'text_to_sticker_available' => $textToStickerAvailable,
 			'text_to_image_picker_enabled' => $textToImagePickerEnabled,

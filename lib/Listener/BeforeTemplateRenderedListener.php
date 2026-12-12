@@ -83,6 +83,10 @@ class BeforeTemplateRenderedListener implements IEventListener {
 				? (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes()))
 				: (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID, $this->taskProcessingManager->getAvailableTaskTypes()));
 			$this->initialStateService->provideInitialState('multimodal_chat_available', $multimodalChatAvailable);
+
+			$tourEnabled = $this->appConfig->getValueString(Application::APP_ID, 'tour_enabled', '1', lazy: true) === '1';
+			$tourSeen = $this->config->getUserValue($this->userId, Application::APP_ID, 'tour_seen', '0') === '1';
+			$this->initialStateService->provideInitialState('show_tour', $tourEnabled && !$tourSeen);
 		}
 		if (class_exists(\OCA\Viewer\Event\LoadViewer::class)) {
 			$this->eventDispatcher->dispatchTyped(new \OCA\Viewer\Event\LoadViewer());

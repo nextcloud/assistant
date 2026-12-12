@@ -171,6 +171,7 @@
 				</NcAppContent>
 			</div>
 		</div>
+		<FirstRunTour />
 	</div>
 </template>
 
@@ -201,6 +202,7 @@ import AssistantFormInputs from './AssistantFormInputs.vue'
 import AssistantFormOutputs from './AssistantFormOutputs.vue'
 import ChattyLLMInputForm from './ChattyLLM/ChattyLLMInputForm.vue'
 import EditableTextField from './ChattyLLM/EditableTextField.vue'
+import FirstRunTour from './FirstRunTour.vue'
 import NoProviderEmptyContent from './NoProviderEmptyContent.vue'
 import RunningEmptyContent from './RunningEmptyContent.vue'
 import TaskList from './TaskList.vue'
@@ -253,6 +255,7 @@ export default {
 		AssistantFormOutputs,
 		ChattyLLMInputForm,
 		EditableTextField,
+		FirstRunTour,
 	},
 	mixins: [navAutoCollapse],
 	provide() {
@@ -689,6 +692,7 @@ export default {
 <style lang="scss" scoped>
 .assistant-form {
 	//width: 100%;
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	align-items: center;

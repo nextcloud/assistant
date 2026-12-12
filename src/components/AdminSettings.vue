@@ -29,6 +29,10 @@
 							@update:model-value="onCheckboxChanged($event, 'assistant_enabled')">
 							{{ t('assistant', 'Nextcloud Assistant in header') }}
 						</NcFormBoxSwitch>
+						<NcFormBoxSwitch :model-value="state.tour_enabled"
+							@update:model-value="onCheckboxChanged($event, 'tour_enabled')">
+							{{ t('assistant', 'Short tour when users open the Assistant for the first time') }}
+						</NcFormBoxSwitch>
 						<NcFormBoxSwitch :model-value="state.free_prompt_picker_enabled"
 							:disabled="!state.free_prompt_task_type_available"
 							@update:model-value="onCheckboxChanged($event, 'free_prompt_picker_enabled')">

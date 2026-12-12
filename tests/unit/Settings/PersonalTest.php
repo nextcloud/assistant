@@ -35,6 +35,8 @@ class PersonalTest extends TestCase {
 	private ChatService&MockObject $chatService;
 	private McpServersService&MockObject $mcpServersService;
 	private IAppManager&MockObject $appManager;
+	private IAppConfig&MockObject $appConfig;
+	private ITaskProcessingManager&MockObject $taskProcessingManager;
 	/** @var array<string, mixed> */
 	private array $initialState = [];
 	private Personal $personal;
@@ -47,6 +49,8 @@ class PersonalTest extends TestCase {
 		$this->chatService = $this->createMock(ChatService::class);
 		$this->mcpServersService = $this->createMock(McpServersService::class);
 		$this->appManager = $this->createMock(IAppManager::class);
+		$this->appConfig = $this->createMock(IAppConfig::class);
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
 
 		$initialStateService = $this->createMock(IInitialState::class);
 		$initialStateService->method('provideInitialState')
@@ -56,10 +60,10 @@ class PersonalTest extends TestCase {
 
 		$this->personal = new Personal(
 			$this->createMock(IConfig::class),
-			$this->createMock(IAppConfig::class),
+			$this->appConfig,
 			$initialStateService,
 			self::USER_ID,
-			$this->createMock(ITaskProcessingManager::class),
+			$this->taskProcessingManager,
 			$this->createMock(SessionMapper::class),
 			$this->agentSkillsService,
 			$this->agentMemoriesService,
@@ -223,5 +227,26 @@ class PersonalTest extends TestCase {
 		$this->personal->getForm();
 
 		$this->assertNull($this->initialState['contextAgentMcpUrl']);
+	}
+
+	/**
+	 * @dataProvider tourAvailableProvider
+	 */
+	public function testTourAvailable(bool $hasProviders, string $tourEnabled, bool $expected): void {
+		$this->taskProcessingManager->method('hasProviders')->willReturn($hasProviders);
+		$this->appConfig->method('getValueString')
+			->willReturnCallback(fn (string $app, string $key, string $default = '') => $key === 'tour_enabled' ? $tourEnabled : $default);
+
+		$this->personal->getForm();
+
+		$this->assertSame($expected, $this->initialState['config']['tour_available']);
+	}
+
+	public static function tourAvailableProvider(): array {
+		return [
+			'enabled' => [true, '1', true],
+			'disabled by the admin' => [true, '0', false],
+			'no AI provider' => [false, '1', false],
+		];
 	}
 }
