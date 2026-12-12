@@ -11,6 +11,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\ChatService;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -23,6 +24,7 @@ use OCP\IConfig;
 use OCP\IUser;
 use OCP\IUserSession;
 use OCP\TaskProcessing\IManager;
+use OCP\TaskProcessing\TaskTypes\TextToTextChat;
 use OCP\Util;
 
 /**
@@ -83,6 +85,21 @@ class BeforeTemplateRenderedListener implements IEventListener {
 				? (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes()))
 				: (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID, $this->taskProcessingManager->getAvailableTaskTypes()));
 			$this->initialStateService->provideInitialState('multimodal_chat_available', $multimodalChatAvailable);
+
+			// users can switch a conversation between the Context Agent and the plain chat model
+			$chatModeChoiceAvailable = $agencyAvailable
+				&& array_key_exists(TextToTextChat::ID, $this->taskProcessingManager->getAvailableTaskTypes())
+				&& $this->appConfig->getValueString(Application::APP_ID, ChatService::CHAT_MODE_SWITCH_ENABLED_KEY, '1', lazy: true) === '1';
+			$this->initialStateService->provideInitialState('chat_mode_choice_available', $chatModeChoiceAvailable);
+			if ($chatModeChoiceAvailable) {
+				// whether files can be attached in the plain chat mode
+				$this->initialStateService->provideInitialState(
+					'multimodal_plain_chat_available',
+					class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID, $this->taskProcessingManager->getAvailableTaskTypes()),
+				);
+				$lastChatMode = $this->config->getUserValue($this->userId, Application::APP_ID, 'chat_last_mode', ChatService::CHAT_MODE_AGENT);
+				$this->initialStateService->provideInitialState('chat_last_mode', in_array($lastChatMode, ChatService::CHAT_MODES, true) ? $lastChatMode : ChatService::CHAT_MODE_AGENT);
+			}
 		}
 		if (class_exists(\OCA\Viewer\Event\LoadViewer::class)) {
 			$this->eventDispatcher->dispatchTyped(new \OCA\Viewer\Event\LoadViewer());

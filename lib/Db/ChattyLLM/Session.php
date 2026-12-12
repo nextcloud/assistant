@@ -27,6 +27,8 @@ use OCP\DB\Types;
  * @method \void setAgencyPendingActions(?string $agencyPendingActions)
  * @method \void setAssignmentId(?int $id)
  * @method \int|null getAssignmentId()
+ * @method \string|null getChatMode()
+ * @method \void setChatMode(?string $chatMode)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
@@ -63,6 +65,12 @@ class Session extends Entity implements \JsonSerializable {
 	 */
 	protected $assignmentId;
 
+	/**
+	 * "agent" to answer with the Context Agent, "chat" to answer with the chat model, null for the default
+	 * @var ?string
+	 */
+	protected $chatMode;
+
 	public static $columns = [
 		'id',
 		'user_id',
@@ -73,7 +81,8 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'is_summary_up_to_date',
 		'is_remembered',
-		'assignment_id'
+		'assignment_id',
+		'chat_mode',
 	];
 	public static $fields = [
 		'id',
@@ -85,7 +94,8 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'isSummaryUpToDate',
 		'isRemembered',
-		'assignmentId'
+		'assignmentId',
+		'chatMode',
 	];
 
 	public function __construct() {
@@ -98,6 +108,7 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('isSummaryUpToDate', Types::SMALLINT);
 		$this->addType('isRemembered', Types::SMALLINT);
 		$this->addType('assignmentId', Types::BIGINT);
+		$this->addType('chatMode', Types::STRING);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -113,6 +124,7 @@ class Session extends Entity implements \JsonSerializable {
 			'is_summary_up_to_date' => $this->getIsSummaryUpToDate(),
 			'is_remembered' => $this->getIsRemembered(),
 			'assignment_id' => $this->getAssignmentId(),
+			'chat_mode' => $this->getChatMode(),
 		];
 	}
 

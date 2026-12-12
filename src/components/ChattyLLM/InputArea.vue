@@ -32,18 +32,18 @@
 				</NcButton>
 			</span>
 		</div>
-		<DocumentPreviews v-if="multimodalChatAvailable && attachedFileIds.length > 0"
+		<DocumentPreviews v-if="attachmentsAvailable && attachedFileIds.length > 0"
 			:file-ids="attachedFileIds"
 			@delete="onDeleteAttachedFile" />
 		<div class="input-area__row">
-			<input v-if="multimodalChatAvailable"
+			<input v-if="attachmentsAvailable"
 				ref="fileInput"
 				type="file"
 				multiple
 				style="display: none;"
 				@cancel.stop
 				@change="onUploadFileSelected">
-			<NcActions v-if="multimodalChatAvailable"
+			<NcActions v-if="attachmentsAvailable"
 				class="input-area__attach"
 				:aria-label="attachFileAriaText"
 				:disabled="disabled || isUploading">
@@ -68,6 +68,11 @@
 					<PlusIcon v-else :size="20" />
 				</template>
 			</NcActions>
+			<ChatModeSelector v-if="chatModeChoiceAvailable"
+				class="input-area__mode"
+				:model-value="chatMode"
+				:disabled="disabled"
+				@update:model-value="$emit('update:chatMode', $event)" />
 			<NcRichContenteditable ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
@@ -131,6 +136,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 
 import AudioRecorderWrapper from '../fields/AudioRecorderWrapper.vue'
+import ChatModeSelector, { CHAT_MODE_AGENT, CHAT_MODE_CHAT } from './ChatModeSelector.vue'
 import DocumentPreviews from './DocumentPreviews.vue'
 
 import isMobile from '../../mixins/isMobile.js'
@@ -155,6 +161,7 @@ export default {
 		AudioRecorderWrapper,
 		BellOutlineIcon,
 		BellRingOutlineIcon,
+		ChatModeSelector,
 		CloseIcon,
 		DocumentPreviews,
 		FolderPlusOutlineIcon,
@@ -196,6 +203,13 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		/**
+		 * Who answers in the conversation: "agent" (Context Agent) or "chat" (plain chat model)
+		 */
+		chatMode: {
+			type: String,
+			default: CHAT_MODE_AGENT,
+		},
 	},
 
 	emits: [
@@ -204,6 +218,7 @@ export default {
 		'submit-audio',
 		'background-notify',
 		'cancel-generation',
+		'update:chatMode',
 	],
 
 	data() {
@@ -229,6 +244,8 @@ export default {
 			attachedFileIds: [],
 			audioChatAvailable: loadState('assistant', 'audio_chat_available', false),
 			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
+			chatModeChoiceAvailable: loadState('assistant', 'chat_mode_choice_available', false),
+			multimodalPlainChatAvailable: loadState('assistant', 'multimodal_plain_chat_available', false),
 			picker: (callback) => getFilePickerBuilder(t('assistant', 'Choose a file'))
 				.setMultiSelect(true)
 				.allowDirectories(false)
@@ -245,6 +262,16 @@ export default {
 	computed: {
 		disabled() {
 			return this.loading.llmGeneration || this.loading.olderMessages || this.loading.initialMessages || this.loading.newHumanMessage || this.loading.newSession
+		},
+		/**
+		 * Whether files can be sent with a message, which depends on who answers
+		 *
+		 * @return {boolean}
+		 */
+		attachmentsAvailable() {
+			return this.chatModeChoiceAvailable && this.chatMode === CHAT_MODE_CHAT
+				? this.multimodalPlainChatAvailable
+				: this.multimodalChatAvailable
 		},
 		chatContentTooLong() {
 			return this.chatContent.length > MAX_TEXT_INPUT_LENGTH || this.attachedFileIds.length > MAX_ATTACHED_FILES
@@ -267,6 +294,12 @@ export default {
 	},
 
 	watch: {
+		attachmentsAvailable(available) {
+			// the files could not be sent along
+			if (!available) {
+				this.attachedFileIds = []
+			}
+		},
 		'loading.llmGeneration': function(generating) {
 			clearTimeout(this.notifyBannerTimer)
 			this.notifyBannerDue = false
@@ -301,7 +334,7 @@ export default {
 			this.notifyBannerDismissed = true
 		},
 		onPaste(e) {
-			if (!this.multimodalChatAvailable || e.clipboardData.files.length === 0) {
+			if (!this.attachmentsAvailable || e.clipboardData.files.length === 0) {
 				return
 			}
 			e.preventDefault()

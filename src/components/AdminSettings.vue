@@ -217,6 +217,17 @@
 				<NcNoteCard type="info">
 					{{ t('assistant', 'This costs one extra LLM call per conversation. Users can always regenerate a title manually.') }}
 				</NcNoteCard>
+				<template v-if="state.context_agent_available">
+					<NcFormBox class="chat-mode-switch">
+						<NcFormBoxSwitch :model-value="state.chat_mode_switch_enabled"
+							@update:model-value="onCheckboxChanged($event, 'chat_mode_switch_enabled')">
+							{{ t('assistant', 'Allow users to choose between the agent and the plain chat model in each conversation') }}
+						</NcFormBoxSwitch>
+					</NcFormBox>
+					<NcNoteCard type="info">
+						{{ t('assistant', 'The agent (Context Agent) can act in Nextcloud, the plain chat model answers faster but cannot act. The choice is only offered when a provider for "Chat" is available as well. When it is not allowed, the agent answers in all conversations.') }}
+					</NcNoteCard>
+				</template>
 				<div class="line">
 					<label for="chat_user_instructions_title">
 						{{ t('assistant', 'Chat User Instructions for Title Generation') }}
@@ -515,7 +526,8 @@ export default {
 		}
 
 		.chat-personal-instructions-switch,
-		.chat-auto-title-switch {
+		.chat-auto-title-switch,
+		.chat-mode-switch {
 			max-width: 900px;
 			margin-top: 12px;
 		}
