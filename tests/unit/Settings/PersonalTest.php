@@ -80,7 +80,7 @@ class PersonalTest extends TestCase {
 	public function testAgentContentIsFalseWithoutContextAgent(): void {
 		$this->chatService->method('isContextAgentAvailable')->willReturn(false);
 		$this->agentSkillsService->expects($this->never())->method('listSkillsBySource');
-		$this->agentMemoriesService->expects($this->never())->method('listMemories');
+		$this->agentMemoriesService->expects($this->never())->method('listMemoryFolder');
 
 		$this->personal->getForm();
 
@@ -92,12 +92,14 @@ class PersonalTest extends TestCase {
 			'user' => [['name' => 'mine', 'description' => 'My skill', 'fileId' => 11]],
 			'global' => [['name' => 'shared', 'description' => 'Shared skill']],
 		];
-		$memories = [['path' => 'work/plans.md', 'fileId' => 21]];
+		$memories = ['entries' => [['name' => 'work', 'path' => 'work', 'type' => 'folder', 'fileId' => 21]], 'total' => 1];
 
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->agentSkillsService->method('listSkillsBySource')->with(self::USER_ID)->willReturn($skills);
 		$this->agentSkillsService->method('getSkillsFolder')->with(self::USER_ID)->willReturn($this->folder(10));
-		$this->agentMemoriesService->method('listMemories')->with(self::USER_ID)->willReturn($memories);
+		$this->agentMemoriesService->method('listMemoryFolder')
+			->with(self::USER_ID, '', 0, AgentMemoriesService::PAGE_SIZE)
+			->willReturn($memories);
 		$this->agentMemoriesService->method('getMemoriesFolder')->with(self::USER_ID)->willReturn($this->folder(20));
 
 		$this->personal->getForm();
@@ -111,11 +113,11 @@ class PersonalTest extends TestCase {
 	}
 
 	public function testAgentContentKeepsMemoriesWhenSkillsFail(): void {
-		$memories = [['path' => 'notes.md', 'fileId' => 21]];
+		$memories = ['entries' => [['name' => 'notes.md', 'path' => 'notes.md', 'type' => 'file', 'fileId' => 21]], 'total' => 1];
 
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->agentSkillsService->method('listSkillsBySource')->willThrowException(new \RuntimeException('broken'));
-		$this->agentMemoriesService->method('listMemories')->willReturn($memories);
+		$this->agentMemoriesService->method('listMemoryFolder')->willReturn($memories);
 		$this->agentMemoriesService->method('getMemoriesFolder')->willReturn($this->folder(20));
 
 		$this->personal->getForm();
@@ -134,7 +136,7 @@ class PersonalTest extends TestCase {
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->agentSkillsService->method('listSkillsBySource')->willReturn($skills);
 		$this->agentSkillsService->method('getSkillsFolder')->willReturn($this->folder(10));
-		$this->agentMemoriesService->method('listMemories')->willThrowException(new \RuntimeException('broken'));
+		$this->agentMemoriesService->method('listMemoryFolder')->willThrowException(new \RuntimeException('broken'));
 
 		$this->personal->getForm();
 

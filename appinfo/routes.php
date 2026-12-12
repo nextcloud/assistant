@@ -43,6 +43,8 @@ return [
 		['name' => 'agentSkillsApi#storeSkill', 'url' => '/api/{apiVersion}/skills', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'agentSkillsApi#loadSkill', 'url' => '/api/{apiVersion}/skills/{skillName}', 'verb' => 'GET', 'requirements' => $requirements],
 
+		['name' => 'agentMemoriesApi#listMemoryFolder', 'url' => '/api/{apiVersion}/memories', 'verb' => 'GET', 'requirements' => $requirements],
+
 		['name' => 'mcpServersApi#listServers', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServer', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServerFromPreset', 'url' => '/api/{apiVersion}/mcp-servers/from-preset', 'verb' => 'POST', 'requirements' => $requirements],
