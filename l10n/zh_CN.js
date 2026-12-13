@@ -268,6 +268,7 @@ OC.L10N.register(
     "Remove {name}" : "移除 {name}",
     "Name" : "名称",
     "URL" : "URL",
+    "Edit {name}" : "编辑 {name}",
     "Value" : "值",
     "Save" : "保存",
     "tool" : "工具",
