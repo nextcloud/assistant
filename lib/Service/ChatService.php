@@ -43,6 +43,13 @@ class ChatService {
 	private const MAX_COPIED_MESSAGE_LENGTH = 4000;
 	/** Minimum length of a message search query, shorter queries match most messages */
 	public const MIN_SEARCH_QUERY_LENGTH = 3;
+	/** The Context Agent answers, it can act in Nextcloud */
+	public const CHAT_MODE_AGENT = 'agent';
+	/** The chat model answers directly, faster but it cannot act */
+	public const CHAT_MODE_CHAT = 'chat';
+	public const CHAT_MODES = [self::CHAT_MODE_AGENT, self::CHAT_MODE_CHAT];
+	/** Admin setting: whether users can choose the mode of a conversation */
+	public const CHAT_MODE_SWITCH_ENABLED_KEY = 'chat_mode_switch_enabled';
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -64,10 +71,11 @@ class ChatService {
 
 	/**
 	 * @param string $context Instructions about this conversation, added after the admin's instructions
+	 * @throws BadRequestException
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = ''): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = '', ?string $chatMode = null): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -83,6 +91,7 @@ class ChatService {
 		}
 
 		$userInstructions = $this->getInstructions($userId, $user, 'chat', $context);
+		$chatMode = $this->validateChatMode($chatMode);
 
 		$session = new Session();
 		$session->setUserId($userId);
@@ -90,6 +99,7 @@ class ChatService {
 		$session->setTimestamp($timestamp);
 		$session->setAgencyConversationToken(null);
 		$session->setAgencyPendingActions(null);
+		$session->setChatMode($chatMode);
 		try {
 			$this->sessionMapper->insert($session);
 		} catch (Exception $e) {
@@ -113,11 +123,12 @@ class ChatService {
 	}
 
 	/**
+	 * @throws BadRequestException
 	 * @throws InternalException
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function updateSession(?string $userId, int $sessionId, ?string $title = null, ?bool $isRemembered = null): Session {
+	public function updateSession(?string $userId, int $sessionId, ?string $title = null, ?bool $isRemembered = null, ?string $chatMode = null): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -128,8 +139,11 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if ($title === null && $isRemembered === null) {
+		if ($title === null && $isRemembered === null && $chatMode === null) {
 			return $session;
+		}
+		if ($chatMode !== null) {
+			$session->setChatMode($this->validateChatMode($chatMode));
 		}
 		if ($title !== null) {
 			// a pending title generation must not overwrite the title the user just set.
@@ -624,15 +638,14 @@ class ChatService {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
 		try {
-			$sessionExists = $this->sessionMapper->exists($userId, $sessionId);
-		} catch (Exception $e) {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if (!$sessionExists) {
-			throw new NotFoundException($this->l10n->t('Session not found'));
-		}
 
-		if ($this->isContextAgentAvailable()) {
+		if ($this->isAgentModeSession($session)) {
 			try {
 				$lastUserMessage = $this->messageMapper->getLastHumanMessage($sessionId);
 			} catch (DoesNotExistException $e) {
@@ -641,13 +654,6 @@ class ChatService {
 				throw new InternalException(previous: $e);
 			}
 
-			try {
-				$session = $this->sessionMapper->getUserSession($userId, $sessionId);
-			} catch (DoesNotExistException $e) {
-				throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
-			} catch (MultipleObjectsReturnedException|Exception $e) {
-				throw new InternalException(previous: $e);
-			}
 			$lastConversationToken = $session->getAgencyConversationToken() ?? self::EMPTY_CONVERSATION_TOKEN;
 
 			$lastAttachments = $lastUserMessage->jsonSerialize()['attachments'];
@@ -881,6 +887,40 @@ class ChatService {
 			lazy: true,
 		) ?: Application::CHAT_USER_INSTRUCTIONS_TITLE;
 		return str_replace('{user}', $userDisplayName, $userInstructions);
+	}
+
+	/**
+	 * Whether users can choose between the Context Agent and the plain chat model for a conversation:
+	 * both must be available and the administrator must allow it
+	 */
+	public function isChatModeChoiceAvailable(): bool {
+		return $this->appConfig->getValueString(Application::APP_ID, self::CHAT_MODE_SWITCH_ENABLED_KEY, '1', lazy: true) === '1'
+			&& $this->isContextAgentAvailable()
+			&& in_array(TextToTextChat::ID, $this->taskProcessingManager->getAvailableTaskTypeIds(), true);
+	}
+
+	/**
+	 * Whether the Context Agent answers in a session. It does when it is available,
+	 * unless the user chose the plain chat mode for the session and is allowed to.
+	 */
+	public function isAgentModeSession(Session $session): bool {
+		if (!$this->isContextAgentAvailable()) {
+			return false;
+		}
+		return $session->getChatMode() !== self::CHAT_MODE_CHAT || !$this->isChatModeChoiceAvailable();
+	}
+
+	/**
+	 * @throws BadRequestException
+	 */
+	private function validateChatMode(?string $chatMode): ?string {
+		if ($chatMode === null) {
+			return null;
+		}
+		if (!in_array($chatMode, self::CHAT_MODES, true)) {
+			throw new BadRequestException($this->l10n->t('Unknown chat mode'));
+		}
+		return $chatMode;
 	}
 
 	public function isContextAgentAvailable(): bool {

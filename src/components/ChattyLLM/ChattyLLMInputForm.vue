@@ -295,6 +295,8 @@
 				class="session-area__input-area"
 				:loading="loading"
 				:is-notify-enabled="isNotifyEnabled"
+				:chat-mode="chatMode"
+				@update:chat-mode="onChatModeChange"
 				@submit="handleSubmit"
 				@submit-audio="handleSubmitAudio"
 				@background-notify="onBackgroundNotify"
@@ -351,6 +353,7 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
+import { CHAT_MODE_AGENT, CHAT_MODE_CHAT } from './ChatModeSelector.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
@@ -524,10 +527,32 @@ export default {
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
+			chatModeChoiceAvailable: loadState('assistant', 'chat_mode_choice_available', false),
+			// the mode of new conversations: the one the user chose last
+			lastChatMode: loadState('assistant', 'chat_last_mode', CHAT_MODE_AGENT),
 		}
 	},
 
 	computed: {
+		/**
+		 * Who answers in the active conversation, or in the next one if none is active
+		 *
+		 * @return {string}
+		 */
+		chatMode() {
+			if (this.active === null) {
+				return this.lastChatMode
+			}
+			return this.active.chat_mode ?? CHAT_MODE_AGENT
+		},
+		/**
+		 * Whether the Context Agent answers in the active conversation
+		 *
+		 * @return {boolean}
+		 */
+		agentAnswers() {
+			return this.agencyAvailable && !(this.chatModeChoiceAvailable && this.chatMode === CHAT_MODE_CHAT)
+		},
 		deletionDialogOpen: {
 			get() {
 				return this.sessionIdsToDelete !== null
@@ -1612,6 +1637,7 @@ export default {
 				const newSessionResponse = await axios.put(getChatURL('/new_session'), {
 					timestamp: +new Date() / 1000 | 0,
 					title,
+					chat_mode: this.chatModeChoiceAvailable ? this.lastChatMode : null,
 				})
 				const newSessionResponseData = newSessionResponse.data
 				console.debug('newSession response:', newSessionResponseData)
@@ -2028,6 +2054,28 @@ export default {
 				showError(t('assistant', 'Error updating the notification setting'))
 			} finally {
 				this.loading.assignmentNotify = false
+			}
+		},
+
+		async onChatModeChange(mode) {
+			this.lastChatMode = mode
+			// new conversations start in the mode chosen last
+			axios.put(generateUrl('/apps/assistant/config'), { values: { chat_last_mode: mode } })
+				.catch((error) => {
+					console.error('[Assistant] failed to save the chat mode', error)
+				})
+			if (this.active === null) {
+				return
+			}
+			const session = this.active
+			const previousMode = session.chat_mode
+			session.chat_mode = mode
+			try {
+				await axios.put(getChatURL(`/sessions/${session.id}`), { chat_mode: mode })
+			} catch (error) {
+				session.chat_mode = previousMode
+				console.error('[Assistant] failed to change the mode of the conversation', error)
+				showError(t('assistant', 'Failed to change the mode of the conversation'))
 			}
 		},
 

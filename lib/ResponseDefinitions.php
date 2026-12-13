@@ -60,7 +60,8 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     summary: ?string,
  *     is_remembered: bool,
  *     is_summary_up_to_date: bool,
- *     assignment_id: ?int
+ *     assignment_id: ?int,
+ *     chat_mode: ?string,
  * }
  *
  * @psalm-type AssistantChatMessage = array{
