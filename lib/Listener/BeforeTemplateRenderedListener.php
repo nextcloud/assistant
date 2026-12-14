@@ -11,6 +11,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AssistantService;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -39,6 +40,7 @@ class BeforeTemplateRenderedListener implements IEventListener {
 		private AssistantService $assistantService,
 		private ?string $userId,
 		private IManager $taskProcessingManager,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -57,6 +59,12 @@ class BeforeTemplateRenderedListener implements IEventListener {
 		}
 
 		$this->eventDispatcher->dispatchTyped(new RenderReferenceEvent());
+
+		// the app may be restricted to some groups, in that case
+		// do not load any assistant script or state for this user
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
+			return;
+		}
 
 		$adminAssistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1', lazy: true) === '1';
 		$userAssistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
