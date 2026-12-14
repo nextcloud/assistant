@@ -253,6 +253,14 @@ class AssignmentsService {
 					$assignment->getRequesterUserId(),
 					$this->getScheduledTaskThreadTitle($assignment),
 				);
+				// the marker opens or recreates the thread: store it on the
+				// assignment right away, so a run that fails before its reply
+				// does not make the next run open another thread
+				$threadId = $session->getThreadId();
+				if ($threadId !== null && $threadId !== $assignment->getTalkThreadId()) {
+					$assignment->setTalkThreadId($threadId);
+					$this->assignmentMapper->update($assignment);
+				}
 			}
 			$this->chatService->createMessage($userId, $session->getId(), Message::ROLE_HUMAN, $assignment->getPrompt());
 			$this->chatService->scheduleAssignmentMessageGeneration($userId, $session->getId());

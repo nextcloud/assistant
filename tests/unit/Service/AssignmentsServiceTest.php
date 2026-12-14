@@ -493,4 +493,57 @@ class AssignmentsServiceTest extends TestCase {
 
 		$this->service->scheduleAssignmentRun(self::AGENT_USER_ID, 9);
 	}
+
+	/**
+	 * The run marker opens the task's Talk thread: the thread id must be
+	 * stored on the assignment right away, so that a run that fails before
+	 * its reply does not make every further run open a new thread.
+	 */
+	public function testScheduledRunStoresTheThreadOpenedByTheRunMarker(): void {
+		$session = $this->makeSession();
+		$this->sessionMapper->method('getUserSessionForAssignment')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($session);
+		$assignment = $this->makeAssignment(9);
+		$assignment->setRequesterUserId(self::REQUESTER_USER_ID);
+		$this->assignmentMapper->method('find')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($assignment);
+		$this->agentsService->method('canRequesterAccessAgent')->willReturn(true);
+		$this->agentTalkService->method('postAssignmentRunMarker')
+			->willReturnCallback(static function (Session $session): void {
+				// like postAgentMessage(), the marker remembers the opened thread
+				$session->setThreadId(self::THREAD_ID);
+			});
+
+		$updated = null;
+		$this->assignmentMapper->expects(self::exactly(2))->method('update')
+			->willReturnCallback(static function (Assignment $assignment) use (&$updated): Assignment {
+				$updated = $assignment;
+				return $assignment;
+			});
+
+		$this->service->scheduleAssignmentRun(self::AGENT_USER_ID, 9);
+
+		$this->assertSame(self::THREAD_ID, $updated?->getTalkThreadId());
+	}
+
+	public function testScheduledRunWithoutRunMarkerThreadKeepsTheAssignmentThread(): void {
+		$session = $this->makeSession();
+		$this->sessionMapper->method('getUserSessionForAssignment')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($session);
+		$assignment = $this->makeAssignment(9);
+		$assignment->setRequesterUserId(self::REQUESTER_USER_ID);
+		$this->assignmentMapper->method('find')
+			->with(self::AGENT_USER_ID, 9)
+			->willReturn($assignment);
+		$this->agentsService->method('canRequesterAccessAgent')->willReturn(true);
+		// the marker could not be posted: no thread was opened
+		$this->agentTalkService->method('postAssignmentRunMarker');
+
+		$this->assignmentMapper->expects(self::exactly(1))->method('update');
+
+		$this->service->scheduleAssignmentRun(self::AGENT_USER_ID, 9);
+	}
 }
