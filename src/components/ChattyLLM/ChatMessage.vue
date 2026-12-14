@@ -65,8 +65,8 @@
 				variant="tertiary"
 				size="small"
 				:aria-expanded="reasoningExpanded ? 'true' : 'false'"
-				:aria-controls="reasoningId"
-				@click="reasoningExpanded = !reasoningExpanded">
+				:aria-controls="reasoningExpanded ? reasoningId : undefined"
+				@click="$emit('update:reasoningExpanded', !reasoningExpanded)">
 				<template #icon>
 					<NcIconSvgWrapper class="message__reasoning__chevron"
 						:class="{ 'message__reasoning__chevron--expanded': reasoningExpanded }"
@@ -75,11 +75,12 @@
 				</template>
 				{{ reasoningToggleLabel }}
 			</NcButton>
-			<NcRichText v-show="reasoningExpanded"
+			<NcRichText v-if="reasoningExpanded"
 				:id="reasoningId"
 				class="message__reasoning__text"
 				:text="message.reasoning"
 				:use-extended-markdown="true"
+				:references="reasoningReferences"
 				:autolink="true" />
 		</div>
 		<div v-else-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
@@ -207,9 +208,14 @@ export default {
 			type: Object,
 			default: null,
 		},
+		// kept by the parent so that it survives the switch from the streamed to the stored message
+		reasoningExpanded: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
-	emits: ['chat-about', 'delete', 'regenerate'],
+	emits: ['chat-about', 'delete', 'regenerate', 'update:reasoningExpanded'],
 
 	data: () => {
 		return {
@@ -222,8 +228,8 @@ export default {
 			// TODO This can be removed (and all the custom extract+resolve logic) when fixed in NcRichText
 			references: [],
 			streamedMessageContent: '',
-			// the reasoning is collapsed by default, also while it streams in
-			reasoningExpanded: false,
+			// never filled: no reference resolution for links in the reasoning, see references
+			reasoningReferences: [],
 			chevronSvg: ChevronRightSymbol,
 		}
 	},
@@ -253,13 +259,14 @@ export default {
 			return 'message-reasoning-' + (this.streaming ? 'streaming' : this.message.id)
 		},
 		reasoningToggleLabel() {
+			if (this.reasoningExpanded) {
+				return t('assistant', 'Hide reasoning')
+			}
 			// only the reasoning has arrived so far: the model is still thinking
 			if (this.streaming && !this.streamedMessageContent) {
 				return t('assistant', 'Reasoning…')
 			}
-			return this.reasoningExpanded
-				? t('assistant', 'Hide reasoning')
-				: t('assistant', 'Show reasoning')
+			return t('assistant', 'Show reasoning')
 		},
 	},
 
