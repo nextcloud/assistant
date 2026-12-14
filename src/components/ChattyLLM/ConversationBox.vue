@@ -24,11 +24,14 @@
 				:key="'message' + idx"
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
-				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1)"
+				:show-chat-about="showChatAbout && canChatAbout(message)"
+				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
+				:chat-about-loading="message.id === chatAboutMessageId"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
 				:information-source-names="informationSourceNames"
+				@chat-about="$emit('chat-about', message)"
 				@regenerate="regenerate(message.id)"
 				@delete="deleteMessage(message.id)" />
 			<ChatMessage v-if="streamingMessage"
@@ -96,9 +99,17 @@ export default {
 			type: Object,
 			default: null,
 		},
+		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
+		chatAboutMessageId: {
+			type: Number,
+			default: null,
+		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['chat-about', 'delete', 'regenerate'],
 
 	data: () => {
 		return {
@@ -106,6 +117,12 @@ export default {
 			deleteMessageId: null,
 			informationSourceNames: loadState('assistant', 'contextAgentToolSources', {}),
 		}
+	},
+
+	computed: {
+		hasHumanMessage() {
+			return this.messages?.some(message => message.role === 'human') ?? false
+		},
 	},
 
 	watch: {
@@ -122,6 +139,15 @@ export default {
 	},
 
 	methods: {
+		/**
+		 * @param {object} message A chat message
+		 * @return {boolean} Whether the message is a task output with text a new chat can start from
+		 */
+		canChatAbout(message) {
+			return message.role === 'assistant'
+				&& !!message.ocp_task_id
+				&& !!message.content?.trim()
+		},
 		deleteMessage(messageId) {
 			console.debug('Convo box deleteMessage id:', messageId)
 			this.deleteMessageId = messageId

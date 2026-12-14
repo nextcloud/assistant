@@ -52,5 +52,6 @@
 		<file name="tests/stubs/oc_core_command_base.php" />
 		<file name="tests/stubs/oc_hooks_oca_files.php" />
 		<file name="tests/stubs/oc_transcription.php" />
+		<file name="tests/stubs/oca_appapi_publicfunctions.php" />
 	</stubs>
 </psalm>

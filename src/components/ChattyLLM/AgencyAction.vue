@@ -66,6 +66,32 @@
 </template>
 
 <script>
+import {
+	mdiAccountCog,
+	mdiAccountGroup,
+	mdiAccountPlus,
+	mdiAccountRemove,
+	mdiBookmarkCheck,
+	mdiBookmarkPlus,
+	mdiBookmarkRemove,
+	mdiCalendarCheck,
+	mdiCalendarPlus,
+	mdiCardPlus,
+	mdiChatPlus,
+	mdiCog,
+	mdiCommentPlus,
+	mdiContentCopy,
+	mdiDelete,
+	mdiEmailPlus,
+	mdiFileMove,
+	mdiFolderPlus,
+	mdiFormTextbox,
+	mdiLockOpen,
+	mdiSend,
+	mdiShareVariant,
+	mdiTools,
+	mdiUpload,
+} from '@mdi/js'
 import ArrowExpandIcon from 'vue-material-design-icons/ArrowExpand.vue'
 
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -73,6 +99,38 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 
 const maxDisplayedArgs = 3
+
+// icon names sent by the backend (ChattyLLMController)
+// mapped to the closest existing icons in @mdi/js
+const actionIcons = {
+	AccountGroup: mdiAccountGroup,
+	AccountGroupEdit: mdiAccountCog,
+	AccountGroupPlus: mdiAccountPlus,
+	AccountGroupRemove: mdiAccountRemove,
+	AccountPlus: mdiAccountPlus,
+	AccountRemove: mdiAccountRemove,
+	AccountShare: mdiAccountGroup,
+	BookmarkEdit: mdiBookmarkCheck,
+	BookmarkPlus: mdiBookmarkPlus,
+	BookmarkRemove: mdiBookmarkRemove,
+	CalendarCheck: mdiCalendarCheck,
+	CalendarPlus: mdiCalendarPlus,
+	CardPlus: mdiCardPlus,
+	ChatPlus: mdiChatPlus,
+	Cog: mdiCog,
+	CommentPlus: mdiCommentPlus,
+	Delete: mdiDelete,
+	EmailPlus: mdiEmailPlus,
+	FileCopy: mdiContentCopy,
+	FileMove: mdiFileMove,
+	FolderPlus: mdiFolderPlus,
+	FormTextbox: mdiFormTextbox,
+	LockOpen: mdiLockOpen,
+	Send: mdiSend,
+	ShareVariant: mdiShareVariant,
+	Upload: mdiUpload,
+	Tools: mdiTools,
+}
 
 // The names of what a confirmed action touches, shown as "Card: Fix login page". The keys are the names
 // Context Agent sends its labels under (LABEL_FIELDS there), and never change.
@@ -153,13 +211,18 @@ export default {
 
 	data: () => {
 		return {
-			iconPath: null,
 			detailsOpen: false,
 			hasTruncatedParams: false,
 		}
 	},
 
 	computed: {
+		iconPath() {
+			const name = this.action.icon ?? 'Tools'
+			// hasOwn avoids inherited properties like 'constructor' or 'toString'
+			// resolving to a function instead of falling back to mdiTools
+			return Object.hasOwn(actionIcons, name) ? actionIcons[name] : mdiTools
+		},
 		// labels name the items the action touches, looked up by the backend by the ids among the
 		// arguments, as a map from a fixed set of names (card, board, ...) to what the items are called,
 		// or to a list of them when there are several; older backends send none
@@ -196,7 +259,6 @@ export default {
 	},
 
 	mounted() {
-		this.getIcon()
 		// the observer callback also runs once right after observe(), which covers the initial render
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
 		this.resizeObserver.observe(this.$el)
@@ -232,10 +294,6 @@ export default {
 			window.requestAnimationFrame(() => {
 				this.hasTruncatedParams = this.$refs.params?.some(el => el.scrollWidth > el.clientWidth) ?? false
 			})
-		},
-		async getIcon() {
-			const { ['mdi' + (this.action.icon ?? 'Tools')]: icon } = await import('@mdi/js')
-			this.iconPath = icon
 		},
 	},
 }
