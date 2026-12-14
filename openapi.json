@@ -4074,6 +4074,7 @@
                                                                     "scope",
                                                                     "status",
                                                                     "custom_status",
+                                                                    "restricted",
                                                                     "access_users",
                                                                     "access_groups"
                                                                 ],
@@ -4102,6 +4103,9 @@
                                                                     "custom_status": {
                                                                         "type": "string",
                                                                         "nullable": true
+                                                                    },
+                                                                    "restricted": {
+                                                                        "type": "boolean"
                                                                     },
                                                                     "access_users": {
                                                                         "type": "array",
@@ -4223,7 +4227,7 @@
             "post": {
                 "operationId": "agents_api-create-agent",
                 "summary": "Create an agent (admin only)",
-                "description": "A dedicated Nextcloud user is created in the default database backend if it does not exist yet.\nThis endpoint requires admin access",
+                "description": "A dedicated Nextcloud user is created in the default database backend.\nThis endpoint requires admin access",
                 "tags": [
                     "agents"
                 ],
@@ -4250,7 +4254,7 @@
                                     "userId": {
                                         "type": "string",
                                         "default": "",
-                                        "description": "The user id of the agent's dedicated Nextcloud user"
+                                        "description": "The user id of the agent's dedicated Nextcloud user, which must not exist yet"
                                     },
                                     "personality": {
                                         "type": "string",
@@ -4265,7 +4269,7 @@
                                     "accessUsers": {
                                         "type": "array",
                                         "default": [],
-                                        "description": "User ids that may access the agent (empty = every user)",
+                                        "description": "User ids that may access the agent",
                                         "items": {
                                             "type": "string"
                                         }
@@ -4273,10 +4277,15 @@
                                     "accessGroups": {
                                         "type": "array",
                                         "default": [],
-                                        "description": "Group ids that may access the agent (empty = every user)",
+                                        "description": "Group ids that may access the agent",
                                         "items": {
                                             "type": "string"
                                         }
+                                    },
+                                    "restrictAccess": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "When true, only the listed users and groups may access the agent"
                                     },
                                     "status": {
                                         "type": "string",
@@ -4349,6 +4358,7 @@
                                                                 "scope",
                                                                 "status",
                                                                 "custom_status",
+                                                                "restricted",
                                                                 "access_users",
                                                                 "access_groups"
                                                             ],
@@ -4378,6 +4388,9 @@
                                                                     "type": "string",
                                                                     "nullable": true
                                                                 },
+                                                                "restricted": {
+                                                                    "type": "boolean"
+                                                                },
                                                                 "access_users": {
                                                                     "type": "array",
                                                                     "items": {
@@ -4402,7 +4415,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid data",
+                        "description": "Invalid data, e.g. the user id is already taken",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4624,11 +4637,17 @@
                                             "type": "string"
                                         }
                                     },
+                                    "restrictAccess": {
+                                        "type": "boolean",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "When not null, replaces whether only the listed users and groups may access the agent; a restricted agent without any listed user or group cannot be used by anybody"
+                                    },
                                     "status": {
                                         "type": "string",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "When not null, replaces the user status message shown for the agent"
+                                        "description": "When not null, replaces the user status message shown for the agent (empty = default status message)"
                                     }
                                 }
                             }
@@ -4706,6 +4725,7 @@
                                                                 "scope",
                                                                 "status",
                                                                 "custom_status",
+                                                                "restricted",
                                                                 "access_users",
                                                                 "access_groups"
                                                             ],
@@ -4734,6 +4754,9 @@
                                                                 "custom_status": {
                                                                     "type": "string",
                                                                     "nullable": true
+                                                                },
+                                                                "restricted": {
+                                                                    "type": "boolean"
                                                                 },
                                                                 "access_users": {
                                                                     "type": "array",
