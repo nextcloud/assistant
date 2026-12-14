@@ -9,6 +9,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Files\Event\LoadAdditionalScriptsEvent;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -28,11 +29,18 @@ class LoadAdditionalScriptsListener implements IEventListener {
 		private IAppConfig $appConfig,
 		private IInitialState $initialStateService,
 		private ITaskProcessingManager $taskProcessingManager,
+		private IAppManager $appManager,
 	) {
 	}
 
 	public function handle(Event $event): void {
 		if (!$event instanceof LoadAdditionalScriptsEvent) {
+			return;
+		}
+
+		// the app may be restricted to some groups, in that case
+		// do not load any assistant script for this user
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
 			return;
 		}
 

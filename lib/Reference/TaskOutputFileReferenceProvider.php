@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Reference;
 
 use OCA\Assistant\AppInfo\Application;
+use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\IReference;
 use OCP\Collaboration\Reference\IReferenceManager;
 use OCP\Collaboration\Reference\IReferenceProvider;
@@ -26,6 +27,7 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 		private IURLGenerator $urlGenerator,
 		private TaskProcessingManager $taskProcessingManager,
 		private ?string $userId,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -33,6 +35,11 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 	 * @inheritDoc
 	 */
 	public function matchReference(string $referenceText): bool {
+		// the app may be restricted to some groups, in that case
+		// let the generic link reference provider handle this URL
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
+			return false;
+		}
 		return $this->getLinkInfo($referenceText) !== null;
 	}
 
