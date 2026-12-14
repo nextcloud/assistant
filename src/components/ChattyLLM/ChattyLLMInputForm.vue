@@ -2246,10 +2246,13 @@ export default {
 			this.active.answeredAgencyActions = agencyActionsKey(this.active.sessionAgencyPendingActions)
 		},
 
-		// the session object, also when another session is shown meanwhile
+		// the session object, also when another session is shown meanwhile;
+		// the shown one first, as reloading the session list replaces the objects in it
 		sessionById(sessionId) {
-			return this.sessions?.find((session) => session.id === sessionId)
-				?? (this.active?.id === sessionId ? this.active : null)
+			if (this.active?.id === sessionId) {
+				return this.active
+			}
+			return this.sessions?.find((session) => session.id === sessionId) ?? null
 		},
 
 		// the actions are no longer answered from here: a later session check shows them while they wait
@@ -2273,7 +2276,10 @@ export default {
 			if (session) {
 				session.sessionAgencyPendingActions = null
 			}
-			showError(t('assistant', 'There is nothing to confirm any more.'))
+			// a session that is not shown has no card that could have been meant
+			if (this.active?.id === sessionId) {
+				showError(t('assistant', 'There is nothing to confirm any more.'))
+			}
 		},
 
 		async cancelAssignmentRun(sessionId) {
