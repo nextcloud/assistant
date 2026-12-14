@@ -125,8 +125,8 @@ export default {
 			STREAMING_KEY,
 			// expanded reasoning blocks, by message ID or STREAMING_KEY, collapsed by default
 			expandedReasoning: {},
-			// last message before the streamed one, to find the stored message that replaces it
-			lastMessageIdBeforeStream: null,
+			// messages shown before the stream, to find the stored message that replaces it
+			messageIdsBeforeStream: new Set(),
 		}
 	},
 
@@ -139,7 +139,7 @@ export default {
 	watch: {
 		streamingMessage(newMessage, oldMessage) {
 			if (newMessage && !oldMessage) {
-				this.lastMessageIdBeforeStream = this.messages?.at(-1)?.id ?? null
+				this.messageIdsBeforeStream = new Set(this.messages?.map(message => message.id))
 				return
 			}
 			if (newMessage || !oldMessage) {
@@ -150,10 +150,11 @@ export default {
 			if (this.expandedReasoning[STREAMING_KEY]
 				&& storedMessage?.role === 'assistant'
 				&& storedMessage.session_id === oldMessage.session_id
-				&& storedMessage.id !== this.lastMessageIdBeforeStream) {
+				&& !this.messageIdsBeforeStream.has(storedMessage.id)) {
 				this.setReasoningExpanded(storedMessage.id, true)
 			}
 			this.setReasoningExpanded(STREAMING_KEY, false)
+			this.messageIdsBeforeStream = new Set()
 		},
 		'loading.messageDelete': function() {
 			if (!this.loading.messageDelete) {
