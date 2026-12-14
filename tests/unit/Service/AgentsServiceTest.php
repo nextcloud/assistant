@@ -327,6 +327,25 @@ class AgentsServiceTest extends TestCase {
 		$this->service->updateAgent(5, status: 'New status');
 	}
 
+	/**
+	 * An empty status on update means "use the default status message", like
+	 * on creation: clearing the message would leave the agent user without
+	 * any status in Talk while the admin list still shows the default one.
+	 */
+	public function testUpdateAgentWithEmptyStatusAppliesTheDefaultMessage(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$this->agentMapper->method('getById')->willReturn($agent);
+		$this->agentStatusService->expects($this->once())
+			->method('setAgentStatus')
+			->with('agent1', 'Default status');
+		$this->agentMapper->method('update')
+			->willReturnCallback(static function ($updated) {
+				return $updated;
+			});
+
+		$this->service->updateAgent(5, status: '');
+	}
+
 	public function testUpdateAgentRejectsATooLongStatus(): void {
 		$agent = $this->createAgentEntity(5, 'agent1');
 		$this->agentMapper->method('getById')->willReturn($agent);

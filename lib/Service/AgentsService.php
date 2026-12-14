@@ -187,7 +187,13 @@ class AgentsService {
 			$this->agentMapper->setAcl($id, $this->makeAclEntries($accessUsers, $accessGroups));
 		}
 		if ($status !== null) {
-			$this->agentStatusService->setAgentStatus($agent->getUserId(), $status);
+			// an empty status means "use the default status message", like on
+			// creation: clearing the message would leave the agent user without
+			// any status in Talk, while the admin list shows the default one
+			$this->agentStatusService->setAgentStatus(
+				$agent->getUserId(),
+				trim($status) !== '' ? $status : $this->agentStatusService->getDefaultStatusMessage(),
+			);
 		}
 		return $agent;
 	}
