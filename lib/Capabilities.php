@@ -63,6 +63,13 @@ class Capabilities implements IPublicCapability {
 			return $capabilities;
 		}
 
+		// the app may be restricted to some groups, in that case
+		// do not advertise any assistant capability to this user
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
+			$capabilities[Application::APP_ID]['enabled'] = false;
+			return $capabilities;
+		}
+
 		$adminAssistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1') === '1';
 		$userAssistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
 		$assistantEnabled = $adminAssistantEnabled && $userAssistantEnabled;
