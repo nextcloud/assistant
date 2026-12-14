@@ -21,7 +21,7 @@
 			ref="highlighted"
 			:key="'highlighted-' + argName"
 			class="highlighted">
-			<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
+			<strong>{{ getHighlightName(argName) }}:</strong> {{ getParamValue(argValue) }}
 		</span>
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
@@ -53,7 +53,7 @@
 				<p v-for="(argValue, argName) in highlightedArguments"
 					:key="'highlighted-' + argName"
 					class="details-param">
-					<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
+					<strong>{{ getHighlightName(argName) }}:</strong> {{ getParamValue(argValue) }}
 				</p>
 			</div>
 			<!-- what else the action is called with: set apart from the labels and highlights, also
@@ -204,6 +204,30 @@ const labelNames = {
 	ticket_number: t('assistant', 'Ticket number'),
 }
 
+// The names of the arguments Context Agent highlights, what an action sends or sets, shown as
+// "Subject: Q1 budget review". They are the tools' parameter names (see highlight= there); a
+// name not listed here is shown the way the other arguments are.
+const highlightNames = {
+	// TRANSLATORS The subject line of an email
+	subject: t('assistant', 'Subject'),
+	// TRANSLATORS The text of an email
+	body: t('assistant', 'Body'),
+	// TRANSLATORS Shown before a title that an item gets, e.g. the new title of a card or page
+	title: t('assistant', 'Title'),
+	description: t('assistant', 'Description'),
+	// TRANSLATORS The date by which a task or card is due
+	due_date: t('assistant', 'Due date'),
+	start_date: t('assistant', 'Start date'),
+	// TRANSLATORS A chat message or comment that is sent
+	message: t('assistant', 'Message'),
+	// TRANSLATORS An emoji reaction added to a chat message
+	reaction: t('assistant', 'Reaction'),
+	// TRANSLATORS The instructions a Scheduled Task runs with
+	prompt: t('assistant', 'Prompt'),
+	// TRANSLATORS The new name of a team
+	name: t('assistant', 'Name'),
+}
+
 export default {
 	name: 'AgencyAction',
 
@@ -304,6 +328,9 @@ export default {
 		getLabelName(name) {
 			// a name added in Context Agent after this version is still shown, the way arguments are
 			return Object.hasOwn(labelNames, name) ? labelNames[name] : this.getParamName(name)
+		},
+		getHighlightName(argName) {
+			return Object.hasOwn(highlightNames, argName) ? highlightNames[argName] : this.getParamName(argName)
 		},
 		getLabelValue(value) {
 			// quoted, so a comma inside a name is not read as two of them
