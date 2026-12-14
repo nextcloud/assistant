@@ -48,8 +48,8 @@ export function richEditorHtmlToText(html) {
 		.replace(/<br>/gmi, '\n')
 		.replace(/<\/div>/gmi, '\n')
 		// Stops at the first ">", which is enough here: the editor only takes plain text (plaintext-only,
-		// or pasting as text where that is unsupported) and gets no user data for mention bubbles,
-		// so no markup with attributes reaches it
+		// or pasting (not dropping) as text where that is unsupported) and gets no user data for mention
+		// bubbles, so no markup with attributes reaches it
 		.replace(/<[^>]*>/gm, '')
 	const textarea = document.createElement('textarea')
 	textarea.innerHTML = withoutTags

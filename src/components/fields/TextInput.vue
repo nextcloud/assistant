@@ -175,6 +175,7 @@ export default {
 			maxLength: MAX_TEXT_INPUT_LENGTH,
 			editorRawValue: null,
 			editorTextValue: null,
+			editableMissingWarned: false,
 		}
 	},
 
@@ -186,8 +187,8 @@ export default {
 			// NcRichContenteditable un-escapes &amp; when rendering, so a literal "&lt;" would show as "<"
 			// FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
 			// Remove together with richEditorHtmlToText once fixed, or every "&" would show as "&amp;"
-			// The editor's maxlength hint counts this escaped string; the limit that applies (limitLabel,
-			// canSubmit of the form) counts the decoded value
+			// The editor's maxlength hint and its Enter to submit count this escaped string; the limit that
+			// applies (limitLabel, canSubmit of the form) counts the decoded value
 			return (this.value ?? '').replace(/&/g, '&amp;')
 		},
 		formattedValue() {
@@ -237,7 +238,8 @@ export default {
 		onEditorUpdate(rawValue) {
 			const editable = this.$refs.input?.$refs?.contenteditable
 				?? this.$refs.input?.$el?.querySelector?.('[contenteditable]')
-			if (!editable) {
+			if (!editable && !this.editableMissingWarned) {
+				this.editableMissingWarned = true
 				console.warn('[Assistant] Editable element of NcRichContenteditable not found, HTML entities in the value are not decoded')
 			}
 			const text = editable ? richEditorHtmlToText(editable.innerHTML) : rawValue
