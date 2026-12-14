@@ -243,6 +243,24 @@ class AgentTalkServiceTest extends TestCase {
 		$this->assertNull($session->getRoomToken(), 'the fallback session is returned as it is');
 	}
 
+	/**
+	 * The listener also fires for system messages (calls, joins, reactions, ...).
+	 * Those never trigger an agent, so they must not even trigger the agent
+	 * lookup of the author, whatever the author is.
+	 */
+	public function testUnhandledSystemMessageVerbDoesNotTriggerTheAgentLookup(): void {
+		$this->agentsService->expects($this->never())->method('getAgentByUserId');
+		$this->chatService->expects($this->never())->method('createMessage');
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$comment = $this->getComment();
+		$comment->method('getActorType')->willReturn('users');
+		$comment->method('getActorId')->willReturn(self::HUMAN_USER_ID);
+		$comment->method('getVerb')->willReturn('join');
+
+		$this->service->handleIncomingTalkMessage($this->getRoom(), $comment);
+	}
+
 	public function testAgentSessionIsCreatedInsideTheLockWithItsRoom(): void {
 		$agent = new Agent();
 		$agent->setId(1);

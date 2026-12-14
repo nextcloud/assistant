@@ -92,13 +92,12 @@ class AgentTalkService {
 			if ($authorActorType !== 'users') {
 				return;
 			}
-			// Ignore messages sent by agent users to avoid loops
-			if ($this->agentsService->getAgentByUserId($authorActorId) !== null) {
-				return;
-			}
 
 			// only chat messages and file shares are handled;
-			// other system messages (calls, polls, ...) never trigger an agent
+			// other system messages (calls, polls, ...) never trigger an agent.
+			// The check comes before the agent lookup: the listener also fires
+			// for system messages, which must not trigger a database query
+			// per message on instances without agents.
 			$verb = $comment->getVerb();
 			$fileShare = null;
 			if ($verb === \OCA\Talk\Chat\ChatManager::VERB_OBJECT_SHARED) {
@@ -109,6 +108,11 @@ class AgentTalkService {
 					return;
 				}
 			} elseif ($verb !== \OCA\Talk\Chat\ChatManager::VERB_MESSAGE) {
+				return;
+			}
+
+			// Ignore messages sent by agent users to avoid loops
+			if ($this->agentsService->getAgentByUserId($authorActorId) !== null) {
 				return;
 			}
 
