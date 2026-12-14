@@ -58,13 +58,15 @@ class BeforeTemplateRenderedListener implements IEventListener {
 			return;
 		}
 
-		$this->eventDispatcher->dispatchTyped(new RenderReferenceEvent());
-
 		// the app may be restricted to some groups, in that case
 		// do not load any assistant script or state for this user
+		// and skip dispatching RenderReferenceEvent which loads
+		// the reference scripts of other apps
 		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
 			return;
 		}
+
+		$this->eventDispatcher->dispatchTyped(new RenderReferenceEvent());
 
 		$adminAssistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1', lazy: true) === '1';
 		$userAssistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
