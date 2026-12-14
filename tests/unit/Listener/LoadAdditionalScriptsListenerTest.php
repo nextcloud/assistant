@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Listener;
 
 use OCA\Assistant\Listener\LoadAdditionalScriptsListener;
+use OCA\Assistant\Tests\Unit\ResetUtilStaticPropertiesTrait;
 use OCA\Files\Event\LoadAdditionalScriptsEvent;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Services\IInitialState;
@@ -22,12 +23,16 @@ use OCP\Util;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
+require_once __DIR__ . '/../ResetUtilStaticPropertiesTrait.php';
+
 /**
  * When the assistant app is restricted to some groups, the file action
  * and new file menu scripts must not be loaded for users outside of
  * these groups.
  */
 class LoadAdditionalScriptsListenerTest extends TestCase {
+
+	use ResetUtilStaticPropertiesTrait;
 
 	private IAppConfig&MockObject $appConfig;
 	private IInitialState&MockObject $initialStateService;
@@ -49,11 +54,11 @@ class LoadAdditionalScriptsListenerTest extends TestCase {
 			TextToImage::ID => [],
 		]);
 
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 	}
 
 	protected function tearDown(): void {
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 		parent::tearDown();
 	}
 

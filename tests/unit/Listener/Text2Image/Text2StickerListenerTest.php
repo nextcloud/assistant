@@ -11,6 +11,7 @@ namespace OCA\Assistant\Tests\Unit\Listener\Text2Image;
 
 use OCA\Assistant\Listener\Text2Image\Text2StickerListener;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
+use OCA\Assistant\Tests\Unit\ResetUtilStaticPropertiesTrait;
 use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\RenderReferenceEvent;
 use OCP\IAppConfig;
@@ -21,11 +22,15 @@ use OCP\Util;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
+require_once __DIR__ . '/../../ResetUtilStaticPropertiesTrait.php';
+
 /**
  * When the assistant app is restricted to some groups, the smart picker
  * scripts must not be loaded for users outside of these groups.
  */
 class Text2StickerListenerTest extends TestCase {
+
+	use ResetUtilStaticPropertiesTrait;
 
 	private const SCRIPT = 'assistant/js/assistant-stickerGeneration';
 
@@ -49,11 +54,11 @@ class Text2StickerListenerTest extends TestCase {
 			TextToStickerTaskType::ID => [],
 		]);
 
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 	}
 
 	protected function tearDown(): void {
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 		parent::tearDown();
 	}
 

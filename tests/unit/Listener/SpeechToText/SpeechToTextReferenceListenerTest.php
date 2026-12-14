@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Listener\SpeechToText;
 
 use OCA\Assistant\Listener\SpeechToText\SpeechToTextReferenceListener;
+use OCA\Assistant\Tests\Unit\ResetUtilStaticPropertiesTrait;
 use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\RenderReferenceEvent;
 use OCP\IAppConfig;
@@ -20,11 +21,15 @@ use OCP\Util;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
+require_once __DIR__ . '/../../ResetUtilStaticPropertiesTrait.php';
+
 /**
  * When the assistant app is restricted to some groups, the smart picker
  * scripts must not be loaded for users outside of these groups.
  */
 class SpeechToTextReferenceListenerTest extends TestCase {
+
+	use ResetUtilStaticPropertiesTrait;
 
 	private const SCRIPT = 'assistant/js/assistant-speechToTextReference';
 
@@ -45,11 +50,11 @@ class SpeechToTextReferenceListenerTest extends TestCase {
 		$this->appConfig->method('getValueString')->willReturn('1');
 		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn([AudioToText::ID => []]);
 
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 	}
 
 	protected function tearDown(): void {
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 		parent::tearDown();
 	}
 

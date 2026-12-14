@@ -11,6 +11,7 @@ namespace OCA\Assistant\Tests\Unit\Listener;
 
 use OCA\Assistant\Listener\BeforeTemplateRenderedListener;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Tests\Unit\ResetUtilStaticPropertiesTrait;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -27,6 +28,8 @@ use OCP\Util;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
+require_once __DIR__ . '/../ResetUtilStaticPropertiesTrait.php';
+
 /**
  * When the assistant app is restricted to some groups, the main script,
  * the assistant state and the reference event dispatch must be skipped
@@ -35,6 +38,8 @@ use Test\TestCase;
  * widgets' scripts of other apps would be loaded for nothing.
  */
 class BeforeTemplateRenderedListenerTest extends TestCase {
+
+	use ResetUtilStaticPropertiesTrait;
 
 	private IUserSession&MockObject $userSession;
 	private IConfig&MockObject $config;
@@ -73,11 +78,11 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 		$this->appConfig->method('getValueString')->willReturn('1');
 		$this->appConfig->method('getValueInt')->willReturn(0);
 
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 	}
 
 	protected function tearDown(): void {
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 		parent::tearDown();
 	}
 

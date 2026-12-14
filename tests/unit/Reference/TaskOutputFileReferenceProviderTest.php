@@ -10,7 +10,6 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Reference;
 
 use OCA\Assistant\Reference\TaskOutputFileReferenceProvider;
-use OCA\Assistant\Service\AssistantService;
 use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\IReferenceManager;
 use OCP\Collaboration\Reference\LinkReferenceProvider;
@@ -33,7 +32,6 @@ class TaskOutputFileReferenceProviderTest extends TestCase {
 	private LinkReferenceProvider&MockObject $linkReferenceProvider;
 	private IURLGenerator&MockObject $urlGenerator;
 	private TaskProcessingManager&MockObject $taskProcessingManager;
-	private AssistantService&MockObject $assistantService;
 	private IAppManager&MockObject $appManager;
 
 	protected function setUp(): void {
@@ -43,7 +41,6 @@ class TaskOutputFileReferenceProviderTest extends TestCase {
 		$this->linkReferenceProvider = $this->createMock(LinkReferenceProvider::class);
 		$this->urlGenerator = $this->createMock(IURLGenerator::class);
 		$this->taskProcessingManager = $this->createMock(TaskProcessingManager::class);
-		$this->assistantService = $this->createMock(AssistantService::class);
 		$this->appManager = $this->createMock(IAppManager::class);
 
 		$this->urlGenerator->method('linkToOCSRouteAbsolute')->willReturnCallback(
@@ -64,7 +61,6 @@ class TaskOutputFileReferenceProviderTest extends TestCase {
 			$this->linkReferenceProvider,
 			$this->urlGenerator,
 			$this->taskProcessingManager,
-			$this->assistantService,
 			'admin',
 			$this->appManager,
 		);

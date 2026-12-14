@@ -10,11 +10,14 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Listener;
 
 use OCA\Assistant\Listener\TaskOutputFileReferenceListener;
+use OCA\Assistant\Tests\Unit\ResetUtilStaticPropertiesTrait;
 use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\RenderReferenceEvent;
 use OCP\Util;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
+
+require_once __DIR__ . '/../ResetUtilStaticPropertiesTrait.php';
 
 /**
  * When the assistant app is restricted to some groups, the task output
@@ -22,6 +25,8 @@ use Test\TestCase;
  * groups.
  */
 class TaskOutputFileReferenceListenerTest extends TestCase {
+
+	use ResetUtilStaticPropertiesTrait;
 
 	private const SCRIPT = 'assistant/js/assistant-taskOutputFileReference';
 
@@ -32,11 +37,11 @@ class TaskOutputFileReferenceListenerTest extends TestCase {
 
 		$this->appManager = $this->createMock(IAppManager::class);
 
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 	}
 
 	protected function tearDown(): void {
-		Util::resetStaticProperties();
+		self::resetUtilStaticProperties();
 		parent::tearDown();
 	}
 
