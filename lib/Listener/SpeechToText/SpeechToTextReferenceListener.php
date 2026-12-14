@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Listener\SpeechToText;
 
 use OCA\Assistant\AppInfo\Application;
+use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\RenderReferenceEvent;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -26,6 +27,7 @@ class SpeechToTextReferenceListener implements IEventListener {
 		private IAppConfig $appConfig,
 		private ?string $userId,
 		private ITaskProcessingManager $taskProcessingManager,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -33,6 +35,13 @@ class SpeechToTextReferenceListener implements IEventListener {
 		if (!$event instanceof RenderReferenceEvent) {
 			return;
 		}
+
+		// the app may be restricted to some groups, in that case
+		// do not load any assistant script for this user
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
+			return;
+		}
+
 		if ($this->appConfig->getValueString(Application::APP_ID, 'speech_to_text_picker_enabled', '1', lazy: true) === '1'
 			&& ($this->userId === null || $this->config->getUserValue($this->userId, Application::APP_ID, 'speech_to_text_picker_enabled', '1') === '1')) {
 
