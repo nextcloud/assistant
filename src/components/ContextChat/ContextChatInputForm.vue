@@ -26,29 +26,14 @@
 		</NcCheckboxRadioSwitch>
 		<div v-if="sccEnabled" class="line spaced">
 			<!-- We can only select providers with the search task type -->
-			<div v-if="!isSearch"
-				class="radios">
-				<NcCheckboxRadioSwitch
-					type="radio"
-					:model-value="inputs.scopeType"
-					:value="ScopeType.SOURCE"
-					:button-variant="true"
-					button-variant-grouped="horizontal"
-					name="scopeType"
-					@update:model-value="onScopeTypeChanged(ScopeType.SOURCE)">
-					{{ tStrings[ScopeType.SOURCE] }}
-				</NcCheckboxRadioSwitch>
-				<NcCheckboxRadioSwitch
-					type="radio"
-					:model-value="inputs.scopeType"
-					:value="ScopeType.PROVIDER"
-					:button-variant="true"
-					button-variant-grouped="horizontal"
-					name="scopeType"
-					@update:model-value="onScopeTypeChanged(ScopeType.PROVIDER)">
-					{{ tStrings[ScopeType.PROVIDER] }}
-				</NcCheckboxRadioSwitch>
-			</div>
+			<NcRadioGroup v-if="!isSearch"
+				:label="t('assistant', 'Context scope')"
+				hide-label
+				:model-value="inputs.scopeType"
+				@update:model-value="onScopeTypeChanged">
+				<NcRadioGroupButton :value="ScopeType.SOURCE" :label="tStrings[ScopeType.SOURCE]" />
+				<NcRadioGroupButton :value="ScopeType.PROVIDER" :label="tStrings[ScopeType.PROVIDER]" />
+			</NcRadioGroup>
 			<NcButton
 				variant="secondary"
 				:disabled="scopeListMetaArray.length === 0"
@@ -137,6 +122,8 @@ import PlaylistRemoveIcon from 'vue-material-design-icons/PlaylistRemove.vue'
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcRadioGroup from '@nextcloud/vue/components/NcRadioGroup'
+import NcRadioGroupButton from '@nextcloud/vue/components/NcRadioGroupButton'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 
@@ -208,6 +195,8 @@ export default {
 		NcAvatar,
 		NcButton,
 		NcCheckboxRadioSwitch,
+		NcRadioGroup,
+		NcRadioGroupButton,
 		NcSelect,
 		PlaylistRemoveIcon,
 		NcNoteCard,
@@ -422,14 +411,6 @@ export default {
 	.spaced {
 		justify-content: space-between;
 		align-items: center;
-	}
-
-	.radios {
-		display: flex;
-
-		:deep(.checkbox-radio-switch__text) {
-			flex: unset !important;
-		}
 	}
 
 	.selector-form {

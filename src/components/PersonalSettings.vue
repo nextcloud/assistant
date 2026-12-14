@@ -176,6 +176,24 @@
 				</div>
 			</template>
 			<McpServersSettings v-if="mcpServers" :initial-state="mcpServers" />
+			<div v-if="contextAgentMcpUrl" class="context-agent-mcp">
+				<h3>{{ t('assistant', 'Nextcloud MCP server') }}</h3>
+				<p>{{ t('assistant', 'Other AI applications can use the tools of the assistant through this MCP server. Authenticate with an app password in the Authorization header, for example "Authorization: Bearer APP_PASSWORD".') }}</p>
+				<NcTextField id="context_agent_mcp_url"
+					:model-value="contextAgentMcpUrl"
+					class="context-agent-mcp__field"
+					:label="t('assistant', 'MCP server URL')"
+					readonly
+					show-trailing-button
+					:trailing-button-label="mcpUrlCopied ? t('assistant', 'Copied') : t('assistant', 'Copy to clipboard')"
+					@focus="$event.target.select()"
+					@trailing-button-click="copyMcpUrl">
+					<template #trailing-button-icon>
+						<CheckIcon v-if="mcpUrlCopied" :size="20" />
+						<ContentCopyIcon v-else :size="20" />
+					</template>
+				</NcTextField>
+			</div>
 			<div v-if="rememberedConversations.length > 0">
 				<h3>{{ t('assistant', 'Remembered conversations') }}</h3>
 				<p>{{ t('assistant', 'The following conversations are remembered by the Assistant Chat and will be taken into account for every new conversation:') }}</p>
@@ -207,6 +225,8 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
+import CheckIcon from 'vue-material-design-icons/Check.vue'
+import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 
@@ -230,6 +250,8 @@ export default {
 		NcNoteCard,
 		NcTextArea,
 		NcTextField,
+		CheckIcon,
+		ContentCopyIcon,
 		LightbulbOutlineIcon,
 		MemoryIcon,
 	},
@@ -243,6 +265,8 @@ export default {
 			rememberedConversations: loadState('assistant', 'rememberedSessions'),
 			agentContent: loadState('assistant', 'agentContent', false),
 			mcpServers: loadState('assistant', 'mcpServers', false),
+			contextAgentMcpUrl: loadState('assistant', 'contextAgentMcpUrl', null),
+			mcpUrlCopied: false,
 			optionsToSave: {},
 		}
 	},
@@ -264,6 +288,19 @@ export default {
 	methods: {
 		getFileUrl(fileId) {
 			return generateUrl('/f/{fileId}', { fileId })
+		},
+		async copyMcpUrl() {
+			try {
+				await navigator.clipboard.writeText(this.contextAgentMcpUrl)
+			} catch (error) {
+				// the clipboard API needs a secure context
+				showError(t('assistant', 'Could not copy to clipboard'))
+				return
+			}
+			this.mcpUrlCopied = true
+			setTimeout(() => {
+				this.mcpUrlCopied = false
+			}, 2000)
 		},
 		delayedValueUpdate(newValue, key) {
 			// delay() shares one timer, so a second edit within the delay cancels the
@@ -324,6 +361,7 @@ export default {
 
 	.switch-group,
 	.chat-instructions__field,
+	.context-agent-mcp__field,
 	.agent-content {
 		max-width: 800px;
 		margin-top: 12px;

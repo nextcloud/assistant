@@ -24,6 +24,7 @@ use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IDateTimeFormatter;
+use OCP\IDateTimeZone;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IUserManager;
@@ -100,6 +101,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$l10nFactory,
 			$this->createMock(IRootFolder::class),
 			$this->createMock(IDateTimeFormatter::class),
+			$this->createMock(IDateTimeZone::class),
 		);
 	}
 
