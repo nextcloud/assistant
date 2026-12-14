@@ -28,10 +28,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
 /**
- * When the assistant app is restricted to some groups, the main script
- * and the assistant state must not be loaded for users outside of
- * these groups, but the reference event must still be dispatched so
- * that the reference widgets of other apps keep working.
+ * When the assistant app is restricted to some groups, the main script,
+ * the assistant state and the reference event dispatch must be skipped
+ * for users outside of these groups. The reference event must only be
+ * dispatched when the app is available, otherwise the reference
+ * widgets' scripts of other apps would be loaded for nothing.
  */
 class BeforeTemplateRenderedListenerTest extends TestCase {
 
@@ -107,14 +108,14 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 		$this->assertSame($expected, $referenceEvents !== []);
 	}
 
-	public function testAppRestrictedForUserDoesNotLoadScriptNorState(): void {
+	public function testAppRestrictedForUserDoesNotDispatchReferenceEventNorLoadScriptNorState(): void {
 		$this->userSession->method('getUser')->willReturn($this->createMock(IUser::class));
 		$this->appManager->method('isEnabledForUser')->willReturn(false);
 		$this->initialStateService->expects($this->never())->method('provideInitialState');
 
 		$this->getListener()->handle($this->getEvent());
 
-		$this->assertReferenceEventDispatched(true);
+		$this->assertReferenceEventDispatched(false);
 		$this->assertNotContains('assistant/js/assistant-main', Util::getScripts());
 	}
 
