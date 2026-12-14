@@ -1700,7 +1700,9 @@ export default {
 					return
 				}
 				if (code === 'session_already_thinking') {
-					// e.g. a card answered in another tab: the answer to it is being generated
+					// e.g. a card answered in another tab: the answer to it is being generated there,
+					// and if that fails, the card has to come back here
+					this.forgetAgencyAnswer(sessionId)
 					showError(t('assistant', 'The Assistant is still working on this conversation.'))
 					return
 				}
@@ -2244,17 +2246,32 @@ export default {
 			this.active.answeredAgencyActions = agencyActionsKey(this.active.sessionAgencyPendingActions)
 		},
 
-		offerAgencyActionsAgain(sessionId) {
-			if (this.active?.id !== sessionId) {
-				return
+		// the session object, also when another session is shown meanwhile
+		sessionById(sessionId) {
+			return this.sessions?.find((session) => session.id === sessionId)
+				?? (this.active?.id === sessionId ? this.active : null)
+		},
+
+		// the actions are no longer answered from here: a later session check shows them while they wait
+		forgetAgencyAnswer(sessionId) {
+			const session = this.sessionById(sessionId)
+			if (session) {
+				session.answeredAgencyActions = null
 			}
-			this.active.answeredAgencyActions = null
-			this.active.agencyAnswered = false
+			return session
+		},
+
+		offerAgencyActionsAgain(sessionId) {
+			const session = this.forgetAgencyAnswer(sessionId)
+			if (session) {
+				session.agencyAnswered = false
+			}
 		},
 
 		dropAgencyActions(sessionId) {
-			if (this.active?.id === sessionId) {
-				this.active.sessionAgencyPendingActions = null
+			const session = this.sessionById(sessionId)
+			if (session) {
+				session.sessionAgencyPendingActions = null
 			}
 			showError(t('assistant', 'There is nothing to confirm any more.'))
 		},
@@ -2275,7 +2292,8 @@ export default {
 					// confirmed or cancelled elsewhere in the meantime
 					this.dropAgencyActions(sessionId)
 				} else if (code === 'session_already_thinking') {
-					// the run goes on, the card stays answered
+					// the run goes on, answered elsewhere: if that fails, the card has to come back here
+					this.forgetAgencyAnswer(sessionId)
 					showError(t('assistant', 'This run cannot be cancelled while the Assistant is working on it.'))
 				} else {
 					showError(t('assistant', 'Error cancelling this run'))

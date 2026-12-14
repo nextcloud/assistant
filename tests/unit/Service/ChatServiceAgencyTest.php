@@ -317,6 +317,19 @@ class ChatServiceAgencyTest extends TestCase {
 		);
 	}
 
+	public function testRetryingAnAssignmentRunStartsWithoutThePreviousRunsConversation(): void {
+		// e.g. "Retry response generation" after the start of a run failed: the stored token is the previous run's
+		$this->session->setAssignmentId(7);
+		$this->session->setAgencyConversationToken('previous-run-token');
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID, 0);
+
+		$this->assertNotNull($this->scheduledTask);
+		$input = $this->scheduledTask->getInput();
+		$this->assertSame(0, $input['confirmation']);
+		$this->assertSame(ChatService::EMPTY_CONVERSATION_TOKEN, $input['conversation_token']);
+	}
+
 	public function testConfirmingIsRefusedWithoutPendingActions(): void {
 		// e.g. the run was cancelled from another tab in the meantime
 		$this->session->setAssignmentId(7);
