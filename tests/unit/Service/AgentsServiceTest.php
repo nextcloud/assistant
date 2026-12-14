@@ -112,9 +112,31 @@ class AgentsServiceTest extends TestCase {
 			->with(7, [
 				['type' => 'user', 'target' => 'user1'],
 				['type' => 'group', 'target' => 'group1'],
-			]);
+			], true);
 
 		$this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1'], ['group1']);
+	}
+
+	/**
+	 * Restricting an agent without selecting anybody stores an empty access
+	 * list with the restriction flag: nobody can use the agent.
+	 */
+	public function testCreateAgentRestrictedWithoutAccessListStoresAnEmptyRestrictedAcl(): void {
+		$this->agentUserService->expects($this->once())
+			->method('createAgentUser');
+		$this->agentStatusService->expects($this->once())
+			->method('setAgentStatus')
+			->with('code_agent', 'Default status');
+		$this->agentMapper->method('insert')
+			->willReturnCallback(static function ($agent) {
+				$agent->setId(7);
+				return $agent;
+			});
+		$this->agentMapper->expects($this->once())
+			->method('setAcl')
+			->with(7, [], true);
+
+		$this->service->createAgent('Code Agent', 'code_agent', '', '', restrictAccess: true);
 	}
 
 	public function testCreateAgentWithoutAccessListStoresNoAcl(): void {
@@ -386,9 +408,61 @@ class AgentsServiceTest extends TestCase {
 			->with(5, [
 				['type' => 'user', 'target' => 'user2'],
 				['type' => 'group', 'target' => 'group1'],
-			]);
+			], true);
 
 		$this->service->updateAgent(5, accessUsers: ['user2']);
+	}
+
+	/**
+	 * The access restriction is explicit: saving an agent whose access list
+	 * became empty (e.g. its last allowed user was deleted) while keeping the
+	 * restriction must not open the agent to every user.
+	 */
+	public function testUpdateAgentKeepsTheRestrictionWhenTheListBecomesEmpty(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$agent->setRestricted(1);
+		$this->agentMapper->method('getById')->willReturn($agent);
+		$this->agentMapper->method('update')
+			->willReturnCallback(static function ($updated) {
+				return $updated;
+			});
+		$this->agentMapper->method('getAcl')->willReturn([]);
+		$this->agentMapper->expects($this->once())->method('setAcl')
+			->with(5, [], true);
+
+		$this->service->updateAgent(5, personality: 'New personality', accessUsers: [], accessGroups: [], restrictAccess: true);
+	}
+
+	public function testUpdateAgentUnrestrictsTheAgentWithAnEmptyList(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$this->agentMapper->method('getById')->willReturn($agent);
+		$this->agentMapper->method('update')
+			->willReturnCallback(static function ($updated) {
+				return $updated;
+			});
+		$this->agentMapper->method('getAcl')->willReturn([]);
+		$this->agentMapper->expects($this->once())->method('setAcl')
+			->with(5, [], false);
+
+		$this->service->updateAgent(5, accessUsers: [], accessGroups: [], restrictAccess: false);
+	}
+
+	/**
+	 * API callers that do not send the restriction flag get the previous
+	 * behavior: the restriction is derived from the resulting access list.
+	 */
+	public function testUpdateAgentWithoutRestrictAccessDerivesItFromTheEntries(): void {
+		$agent = $this->createAgentEntity(5, 'agent1');
+		$this->agentMapper->method('getById')->willReturn($agent);
+		$this->agentMapper->method('update')
+			->willReturnCallback(static function ($updated) {
+				return $updated;
+			});
+		$this->agentMapper->method('getAcl')->willReturn([]);
+		$this->agentMapper->expects($this->once())->method('setAcl')
+			->with(5, [], false);
+
+		$this->service->updateAgent(5, accessUsers: []);
 	}
 
 	public function testCanUserAccessAgentChecksTheUserGroups(): void {
@@ -421,6 +495,7 @@ class AgentsServiceTest extends TestCase {
 
 	public function testSerializeAgentExposesTheCustomAndEffectiveStatus(): void {
 		$agent = $this->createAgentEntity(5, 'agent1');
+		$agent->setRestricted(1);
 		$this->agentMapper->method('getAcl')->willReturn([]);
 		$user = $this->createMock(IUser::class);
 		$user->method('getDisplayName')->willReturn('Agent One');
@@ -434,6 +509,7 @@ class AgentsServiceTest extends TestCase {
 		$this->assertSame('Agent One', $serialized['display_name']);
 		$this->assertSame('Custom status', $serialized['status']);
 		$this->assertSame('Custom status', $serialized['custom_status']);
+		$this->assertTrue($serialized['restricted']);
 		$this->assertSame([], $serialized['access_users']);
 		$this->assertSame([], $serialized['access_groups']);
 	}

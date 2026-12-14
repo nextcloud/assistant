@@ -86,6 +86,7 @@ class AgentsService {
 	 * @param string $scope
 	 * @param list<string> $accessUsers User ids that may access the agent
 	 * @param list<string> $accessGroups Group ids that may access the agent
+	 * @param bool $restrictAccess When true, only the listed users and groups may access the agent
 	 * @param string|null $status When null, the default status message is applied to the agent user
 	 * @return Agent
 	 * @throws AgentUserException
@@ -94,7 +95,7 @@ class AgentsService {
 	 */
 	public function createAgent(
 		string $name, string $userId, string $personality, string $scope,
-		array $accessUsers = [], array $accessGroups = [], ?string $status = null,
+		array $accessUsers = [], array $accessGroups = [], bool $restrictAccess = false, ?string $status = null,
 	): Agent {
 		if ($status !== null && mb_strlen($status) > AgentStatusService::MAX_STATUS_MESSAGE_LENGTH) {
 			throw new AgentUserException($this->l10n->t('The agent status is too long'));
@@ -111,8 +112,11 @@ class AgentsService {
 		}
 		try {
 			$agent = $this->agentMapper->insert($agent);
-			if ($accessUsers !== [] || $accessGroups !== []) {
-				$this->agentMapper->setAcl((int)$agent->getId(), $this->makeAclEntries($accessUsers, $accessGroups));
+			// a non-empty access list restricts the agent by itself; an empty
+			// one only does so when the access restriction was requested, in
+			// which case nobody has access
+			if ($restrictAccess || $accessUsers !== [] || $accessGroups !== []) {
+				$this->agentMapper->setAcl((int)$agent->getId(), $this->makeAclEntries($accessUsers, $accessGroups), true);
 			}
 			$this->agentStatusService->setAgentStatus(
 				$agent->getUserId(),
@@ -150,6 +154,8 @@ class AgentsService {
 	 * @param string|null $scope
 	 * @param list<string>|null $accessUsers When not null, replaces the list of user ids that may access the agent
 	 * @param list<string>|null $accessGroups When not null, replaces the list of group ids that may access the agent
+	 * @param bool|null $restrictAccess When not null, replaces whether only the listed users and groups may access the agent;
+	 *                                  when null, it is derived from the resulting access list
 	 * @param string|null $status When not null, replaces the user status message of the agent user
 	 * @return Agent
 	 * @throws AgentUserException when the agent does not exist anymore
@@ -157,7 +163,7 @@ class AgentsService {
 	 */
 	public function updateAgent(
 		int $id, ?string $personality = null, ?string $scope = null,
-		?array $accessUsers = null, ?array $accessGroups = null, ?string $status = null,
+		?array $accessUsers = null, ?array $accessGroups = null, ?bool $restrictAccess = null, ?string $status = null,
 	): Agent {
 		try {
 			$agent = $this->agentMapper->getById($id);
@@ -180,11 +186,15 @@ class AgentsService {
 			$agent->setScope(trim($scope));
 		}
 		$agent = $this->agentMapper->update($agent);
-		if ($accessUsers !== null || $accessGroups !== null) {
+		if ($accessUsers !== null || $accessGroups !== null || $restrictAccess !== null) {
 			$entries = $this->getAgentAccess($id);
 			$accessUsers ??= $entries['users'];
 			$accessGroups ??= $entries['groups'];
-			$this->agentMapper->setAcl($id, $this->makeAclEntries($accessUsers, $accessGroups));
+			// a non-empty access list restricts the agent by itself; when the
+			// restriction flag is not provided (API callers without it), an
+			// empty list means "every user", like before the flag existed
+			$restricted = $restrictAccess ?? ($accessUsers !== [] || $accessGroups !== []);
+			$this->agentMapper->setAcl($id, $this->makeAclEntries($accessUsers, $accessGroups), $restricted);
 		}
 		if ($status !== null) {
 			// an empty status means "use the default status message", like on
@@ -314,7 +324,7 @@ class AgentsService {
 	/**
 	 * The representation of an agent sent to the admin settings and the agents API
 	 *
-	 * @return array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}
+	 * @return array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, restricted: bool, access_users: list<string>, access_groups: list<string>}
 	 * @throws Exception
 	 */
 	public function serializeAgent(Agent $agent): array {
@@ -328,13 +338,14 @@ class AgentsService {
 			'scope' => $agent->getScope(),
 			'status' => $this->agentStatusService->getStatus($agent->getUserId()),
 			'custom_status' => $this->agentStatusService->getCustomMessage($agent->getUserId()),
+			'restricted' => (bool)$agent->getRestricted(),
 			'access_users' => $access['users'],
 			'access_groups' => $access['groups'],
 		];
 	}
 
 	/**
-	 * @return list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}>
+	 * @return list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, restricted: bool, access_users: list<string>, access_groups: list<string>}>
 	 * @throws Exception
 	 */
 	public function serializeAgents(): array {
@@ -347,7 +358,8 @@ class AgentsService {
 
 	/**
 	 * Whether the user may access the agent:
-	 * an empty access list means every user has access,
+	 * an empty access list means every user has access, unless the agent is
+	 * restricted, in which case nobody has access,
 	 * otherwise the user must be listed by id or belong to a listed group.
 	 *
 	 * @param Agent $agent

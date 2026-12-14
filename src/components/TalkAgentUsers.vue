@@ -76,16 +76,26 @@
 					:placeholder="t('assistant', 'Describe the agent\'s personality, tone, what it can do, in which language it should reply…')" />
 				<NcTextField v-model="newAgent.scope"
 					:label="t('assistant', 'Scope (optional)')" />
-				<NcSelectUsers
-					v-model="newAgent.access"
-					class="talk-agents__select"
-					:multiple="true"
-					:input-label="t('assistant', 'Allowed user accounts and groups (optional)')"
-					:options="accessOptions"
-					:loading="searchingAccess"
-					@search="onSearchAccess" />
-				<p class="talk-agents__access-hint">
-					{{ t('assistant', 'Leave the user accounts and groups empty so that every user can use this agent.') }}
+				<NcCheckboxRadioSwitch v-model="newAgent.restrictAccess" type="switch">
+					{{ t('assistant', 'Restrict the use of this agent to selected user accounts and groups') }}
+				</NcCheckboxRadioSwitch>
+				<template v-if="newAgent.restrictAccess">
+					<NcSelectUsers
+						v-model="newAgent.access"
+						class="talk-agents__select"
+						:multiple="true"
+						:input-label="t('assistant', 'Allowed user accounts and groups')"
+						:options="accessOptions"
+						:loading="searchingAccess"
+						@search="onSearchAccess" />
+					<p class="talk-agents__access-hint">
+						{{ newAgent.access.length === 0
+							? t('assistant', 'Nobody can use this agent until you select at least one user account or group.')
+							: t('assistant', 'Only the selected user accounts and groups can use this agent.') }}
+					</p>
+				</template>
+				<p v-else class="talk-agents__access-hint">
+					{{ t('assistant', 'Every user can use this agent.') }}
 				</p>
 			</div>
 			<template #actions>
@@ -123,16 +133,26 @@
 					:helper-text="t('assistant', 'Shown as the agent\'s status message. Leave it empty to use the default status message. The agent account always shows as online.')" />
 				<NcTextField v-model="editingAgentData.scope"
 					:label="t('assistant', 'Scope (optional)')" />
-				<NcSelectUsers
-					v-model="editingAgentData.access"
-					class="talk-agents__select"
-					:multiple="true"
-					:input-label="t('assistant', 'Allowed user accounts and groups (optional)')"
-					:options="accessOptions"
-					:loading="searchingAccess"
-					@search="onSearchAccess" />
-				<p class="talk-agents__access-hint">
-					{{ t('assistant', 'Leave the user accounts and groups empty so that every user can use this agent.') }}
+				<NcCheckboxRadioSwitch v-model="editingAgentData.restrictAccess" type="switch">
+					{{ t('assistant', 'Restrict the use of this agent to selected user accounts and groups') }}
+				</NcCheckboxRadioSwitch>
+				<template v-if="editingAgentData.restrictAccess">
+					<NcSelectUsers
+						v-model="editingAgentData.access"
+						class="talk-agents__select"
+						:multiple="true"
+						:input-label="t('assistant', 'Allowed user accounts and groups')"
+						:options="accessOptions"
+						:loading="searchingAccess"
+						@search="onSearchAccess" />
+					<p class="talk-agents__access-hint">
+						{{ editingAgentData.access.length === 0
+							? t('assistant', 'Nobody can use this agent until you select at least one user account or group.')
+							: t('assistant', 'Only the selected user accounts and groups can use this agent.') }}
+					</p>
+				</template>
+				<p v-else class="talk-agents__access-hint">
+					{{ t('assistant', 'Every user can use this agent.') }}
 				</p>
 			</div>
 			<template #actions>
@@ -259,8 +279,8 @@ export default {
 			saving: false,
 			deletingAgent: null,
 			alsoDeleteUser: false,
-			newAgent: { name: '', userId: '', personality: '', scope: '', status: '', access: [] },
-			editingAgentData: { id: null, display_name: '', personality: '', scope: '', status: '', access: [] },
+			newAgent: { name: '', userId: '', personality: '', scope: '', status: '', restrictAccess: false, access: [] },
+			editingAgentData: { id: null, display_name: '', personality: '', scope: '', status: '', restrictAccess: false, access: [] },
 			accessOptions: [],
 			searchingAccess: false,
 			accessSearchTimeout: null,
@@ -339,6 +359,7 @@ export default {
 				// only the custom message is editable, the effective status
 				// falls back to the default one when this is empty
 				status: agent.custom_status ?? '',
+				restrictAccess: agent.restricted ?? false,
 				access: [
 					...(agent.access_users ?? []).map((userId) => makeUserAccessEntry(userId)),
 					...(agent.access_groups ?? []).map((groupId) => makeGroupAccessEntry(groupId)),
@@ -395,8 +416,12 @@ export default {
 					personality: this.newAgent.personality,
 					scope: this.newAgent.scope,
 					status: this.newAgent.status,
-					accessUsers: this.accessUserIds(this.newAgent.access),
-					accessGroups: this.accessGroupIds(this.newAgent.access),
+					restrictAccess: this.newAgent.restrictAccess,
+					// without the restriction, an empty access list means that
+					// every user can use the agent: the stale selection of a
+					// switched-off restriction must not be stored
+					accessUsers: this.newAgent.restrictAccess ? this.accessUserIds(this.newAgent.access) : [],
+					accessGroups: this.newAgent.restrictAccess ? this.accessGroupIds(this.newAgent.access) : [],
 				})
 				this.$emit('agent-created', response.data.ocs.data.agent)
 				showSuccess(t('assistant', 'Agent created'))
@@ -411,7 +436,7 @@ export default {
 		},
 		resetCreateModal() {
 			this.showCreateModal = false
-			this.newAgent = { name: '', userId: '', personality: '', scope: '', status: '', access: [] }
+			this.newAgent = { name: '', userId: '', personality: '', scope: '', status: '', restrictAccess: false, access: [] }
 		},
 		async saveAgent() {
 			this.saving = true
@@ -420,8 +445,12 @@ export default {
 					personality: this.editingAgentData.personality,
 					scope: this.editingAgentData.scope,
 					status: this.editingAgentData.status,
-					accessUsers: this.accessUserIds(this.editingAgentData.access),
-					accessGroups: this.accessGroupIds(this.editingAgentData.access),
+					restrictAccess: this.editingAgentData.restrictAccess,
+					// without the restriction, an empty access list means that
+					// every user can use the agent: the stale selection of a
+					// switched-off restriction must not be stored
+					accessUsers: this.editingAgentData.restrictAccess ? this.accessUserIds(this.editingAgentData.access) : [],
+					accessGroups: this.editingAgentData.restrictAccess ? this.accessGroupIds(this.editingAgentData.access) : [],
 				})
 				this.$emit('agent-updated', response.data.ocs.data.agent)
 				showSuccess(t('assistant', 'Agent saved'))

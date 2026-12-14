@@ -109,18 +109,20 @@ class AgentMapper extends QBMapper {
 	}
 
 	/**
-	 * Replace the access control entries of an agent.
-	 * Saving entries marks the agent as restricted: an access list that became
-	 * empty afterwards (e.g. because its last entry was deleted along with the
-	 * user or group it targeted) then means that nobody has access, instead of
-	 * everybody.
+	 * Replace the access control entries of an agent and its restriction flag.
+	 * A restricted agent only grants access to the users and groups of its
+	 * access list; a restricted agent with an empty list grants access to
+	 * nobody. Restricting an agent without selecting anybody is therefore
+	 * possible, e.g. when the last entry was deleted along with the user or
+	 * group it targeted.
 	 *
 	 * @param int $agentId
 	 * @param list<array{type: string, target: string}> $entries
+	 * @param bool $restricted
 	 * @return void
 	 * @throws Exception
 	 */
-	public function setAcl(int $agentId, array $entries): void {
+	public function setAcl(int $agentId, array $entries, bool $restricted): void {
 		$this->db->beginTransaction();
 		try {
 			$qb = $this->db->getQueryBuilder();
@@ -141,7 +143,7 @@ class AgentMapper extends QBMapper {
 
 			$qb = $this->db->getQueryBuilder();
 			$qb->update('assistant_agents')
-				->set('restricted', $qb->createPositionalParameter($entries === [] ? 0 : 1, IQueryBuilder::PARAM_INT))
+				->set('restricted', $qb->createPositionalParameter($restricted ? 1 : 0, IQueryBuilder::PARAM_INT))
 				->where($qb->expr()->eq('id', $qb->createPositionalParameter($agentId, IQueryBuilder::PARAM_INT)));
 			$qb->executeStatement();
 

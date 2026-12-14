@@ -69,7 +69,7 @@ class AgentsApiController extends OCSController {
 	/**
 	 * List all agents (admin only)
 	 *
-	 * @return DataResponse<Http::STATUS_OK, array{agents: list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}>}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{agents: list<array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, restricted: bool, access_users: list<string>, access_groups: list<string>}>}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>
 	 *
 	 * 200: Agents returned
 	 * 403: User is not an admin
@@ -91,10 +91,11 @@ class AgentsApiController extends OCSController {
 	 * @param string $userId The user id of the agent's dedicated Nextcloud user, which must not exist yet
 	 * @param string $personality The agent's system prompt
 	 * @param string $scope Optional scope for later use
-	 * @param list<string> $accessUsers User ids that may access the agent (empty = every user)
-	 * @param list<string> $accessGroups Group ids that may access the agent (empty = every user)
+	 * @param list<string> $accessUsers User ids that may access the agent
+	 * @param list<string> $accessGroups Group ids that may access the agent
+	 * @param bool $restrictAccess When true, only the listed users and groups may access the agent
 	 * @param string $status The user status message shown for the agent (empty = default status message)
-	 * @return DataResponse<Http::STATUS_CREATED, array{agent: array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_CREATED, array{agent: array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, restricted: bool, access_users: list<string>, access_groups: list<string>}}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 201: Agent created
 	 * 400: Invalid data, e.g. the user id is already taken
@@ -104,7 +105,7 @@ class AgentsApiController extends OCSController {
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['agents'])]
 	public function createAgent(
 		string $name = '', string $userId = '', string $personality = '', string $scope = '',
-		array $accessUsers = [], array $accessGroups = [], string $status = '',
+		array $accessUsers = [], array $accessGroups = [], bool $restrictAccess = false, string $status = '',
 	): DataResponse {
 		if (!$this->checkAdmin()) {
 			return new DataResponse(['error' => $this->l10n->t('Only administrators can manage agents')], Http::STATUS_FORBIDDEN);
@@ -127,7 +128,11 @@ class AgentsApiController extends OCSController {
 		}
 		try {
 			// an empty status means "use the default status message"
-			$agent = $this->agentsService->createAgent($name, $userId, $personality, $scope, $accessUsers, $accessGroups, $status !== '' ? $status : null);
+			$agent = $this->agentsService->createAgent(
+				$name, $userId, $personality, $scope,
+				$accessUsers, $accessGroups, $restrictAccess,
+				$status !== '' ? $status : null,
+			);
 			return new DataResponse(['agent' => $this->agentsService->serializeAgent($agent)], Http::STATUS_CREATED);
 		} catch (AgentUserException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
@@ -144,8 +149,10 @@ class AgentsApiController extends OCSController {
 	 * @param string|null $scope The new scope
 	 * @param list<string>|null $accessUsers When not null, replaces the user ids that may access the agent
 	 * @param list<string>|null $accessGroups When not null, replaces the group ids that may access the agent
-	 * @param string|null $status When not null, replaces the user status message shown for the agent
-	 * @return DataResponse<Http::STATUS_OK, array{agent: array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{error: string}, array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 * @param bool|null $restrictAccess When not null, replaces whether only the listed users and groups may access the agent;
+	 *                                  a restricted agent without any listed user or group cannot be used by anybody
+	 * @param string|null $status When not null, replaces the user status message shown for the agent (empty = default status message)
+	 * @return DataResponse<Http::STATUS_OK, array{agent: array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, restricted: bool, access_users: list<string>, access_groups: list<string>}}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{error: string}, array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Agent updated
 	 * 400: Invalid data
@@ -156,7 +163,7 @@ class AgentsApiController extends OCSController {
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['agents'])]
 	public function updateAgent(
 		int $id, ?string $personality = null, ?string $scope = null,
-		?array $accessUsers = null, ?array $accessGroups = null, ?string $status = null,
+		?array $accessUsers = null, ?array $accessGroups = null, ?bool $restrictAccess = null, ?string $status = null,
 	): DataResponse {
 		if (!$this->checkAdmin()) {
 			return new DataResponse(['error' => $this->l10n->t('Only administrators can manage agents')], Http::STATUS_FORBIDDEN);
@@ -175,7 +182,7 @@ class AgentsApiController extends OCSController {
 			}
 		}
 		try {
-			$agent = $this->agentsService->updateAgent($id, $personality, $scope, $accessUsers, $accessGroups, $status);
+			$agent = $this->agentsService->updateAgent($id, $personality, $scope, $accessUsers, $accessGroups, $restrictAccess, $status);
 			return new DataResponse(['agent' => $this->agentsService->serializeAgent($agent)]);
 		} catch (AgentUserException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
