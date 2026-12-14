@@ -267,9 +267,11 @@ export default {
 			if (labels === null || typeof labels !== 'object' || Array.isArray(labels)) {
 				return null
 			}
+			// a blank name names nothing, and would hide the plain preview for it
+			const isText = (text) => typeof text === 'string' && text.trim() !== ''
 			const entries = Object.entries(labels).filter(([, value]) => Array.isArray(value)
-				? value.length > 0 && value.every(item => typeof item === 'string')
-				: typeof value === 'string' && value !== '')
+				? value.length > 0 && value.every(isText)
+				: isText(value))
 			return entries.length > 0 ? Object.fromEntries(entries) : null
 		},
 		// the arguments the tool marks as what the action sends or sets, like the subject and body of
@@ -387,8 +389,8 @@ export default {
 	.highlighted {
 		width: 100%;
 		overflow-wrap: anywhere;
-		white-space: pre-line;
-		// a long text, like the body of an email, stays short on the card; the details have it all
+		// a long text, like the body of an email, stays short on the card, with its line breaks
+		// collapsed so the three lines hold text rather than blank ones; the details have it all
 		display: -webkit-box;
 		-webkit-line-clamp: 3;
 		-webkit-box-orient: vertical;
