@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Reference;
 
 use OCA\Assistant\AppInfo\Application;
+use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\IReference;
 use OCP\Collaboration\Reference\IReferenceManager;
 use OCP\Collaboration\Reference\IReferenceProvider;
