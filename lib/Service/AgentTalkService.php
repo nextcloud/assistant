@@ -982,11 +982,14 @@ class AgentTalkService {
 			} catch (Exception $e) {
 				throw new InternalException($e->getMessage(), previous: $e);
 			}
+			// the personality replaces the admin instructions as the system
+			// prompt, but a blank one must not blank out the instructions
+			$personality = $agent->getPersonality();
 			$session = $this->chatService->createChatSession(
 				$agent->getUserId(),
 				timestamp: null,
 				title: $sessionTitle,
-				systemPrompt: $agent->getPersonality(),
+				systemPrompt: trim($personality ?? '') !== '' ? $personality : null,
 				requesterUserId: $humanUserId,
 				roomToken: $originRoomToken,
 			);

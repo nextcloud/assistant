@@ -261,6 +261,59 @@ class AgentTalkServiceTest extends TestCase {
 		$this->service->handleIncomingTalkMessage($this->getRoom(), $comment);
 	}
 
+	/**
+	 * A blank personality must not replace the admin instructions with an
+	 * empty system prompt: without a personality, the session falls back to
+	 * the admin-configured user instructions.
+	 */
+	public function testAgentSessionWithoutPersonalityUsesTheAdminInstructions(): void {
+		$agent = new Agent();
+		$agent->setId(1);
+		$agent->setUserId(self::AGENT_USER_ID);
+		$agent->setPersonality('');
+
+		$newSession = new Session();
+		$newSession->setId(100);
+		$this->sessionMapper->method('getAgentSession')
+			->willThrowException(new DoesNotExistException('no session yet'));
+		$systemPrompt = 'unset';
+		$this->chatService->expects($this->once())
+			->method('createChatSession')
+			->willReturnCallback(static function (?string $userId, ?int $timestamp, ?string $title, string $context, ?string $systemPromptArg, ?string $requesterUserId, ?string $roomToken) use ($newSession, &$systemPrompt): Session {
+				$systemPrompt = $systemPromptArg;
+				return $newSession;
+			});
+
+		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
+		$method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+
+		$this->assertNull($systemPrompt);
+	}
+
+	public function testAgentSessionIsCreatedWithTheAgentPersonality(): void {
+		$agent = new Agent();
+		$agent->setId(1);
+		$agent->setUserId(self::AGENT_USER_ID);
+		$agent->setPersonality('Be nice.');
+
+		$newSession = new Session();
+		$newSession->setId(100);
+		$this->sessionMapper->method('getAgentSession')
+			->willThrowException(new DoesNotExistException('no session yet'));
+		$systemPrompt = null;
+		$this->chatService->expects($this->once())
+			->method('createChatSession')
+			->willReturnCallback(static function (?string $userId, ?int $timestamp, ?string $title, string $context, ?string $systemPromptArg, ?string $requesterUserId, ?string $roomToken) use ($newSession, &$systemPrompt): Session {
+				$systemPrompt = $systemPromptArg;
+				return $newSession;
+			});
+
+		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
+		$method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+
+		$this->assertSame('Be nice.', $systemPrompt);
+	}
+
 	public function testAgentSessionIsCreatedInsideTheLockWithItsRoom(): void {
 		$agent = new Agent();
 		$agent->setId(1);
