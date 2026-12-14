@@ -16,6 +16,13 @@
 			class="label">
 			<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
 		</span>
+		<!-- what the action sends or sets, in full up to a few lines -->
+		<span v-for="(argValue, argName) in highlightedArguments"
+			ref="highlighted"
+			:key="'highlighted-' + argName"
+			class="highlighted">
+			<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
+		</span>
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
 			:key="argName"
@@ -37,19 +44,24 @@
 		<NcDialog v-model:open="detailsOpen"
 			:name="action.name"
 			size="normal">
-			<div v-if="labels" class="details-labels">
+			<div v-if="isGrouped" class="details-labels">
 				<p v-for="(value, name) in labels"
 					:key="'label-' + name"
 					class="details-param">
 					<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
 				</p>
+				<p v-for="(argValue, argName) in highlightedArguments"
+					:key="'highlighted-' + argName"
+					class="details-param">
+					<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
+				</p>
 			</div>
-			<!-- what the action is actually called with: set apart from the labels, which only name it,
-				also for screen readers, which do not see the visual separation -->
-			<div :class="{ 'details-arguments': labels }"
-				:role="labels ? 'group' : undefined"
-				:aria-label="labels ? t('assistant', 'Parameters') : undefined">
-				<p v-for="(argValue, argName) in action.args"
+			<!-- what else the action is called with: set apart from the labels and highlights, also
+				for screen readers, which do not see the visual separation -->
+			<div :class="{ 'details-arguments': isGrouped }"
+				:role="isGrouped ? 'group' : undefined"
+				:aria-label="isGrouped ? t('assistant', 'Parameters') : undefined">
+				<p v-for="(argValue, argName) in restArguments"
 					:key="argName"
 					class="details-param">
 					<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
@@ -236,20 +248,37 @@ export default {
 				: typeof value === 'string' && value !== '')
 			return entries.length > 0 ? Object.fromEntries(entries) : null
 		},
+		// the arguments the tool marks as what the action sends or sets, like the subject and body of
+		// an email; shown as the action has them, so they need no lookup (older backends send none)
+		highlightedArguments() {
+			const names = Array.isArray(this.action.highlighted) ? this.action.highlighted : []
+			return Object.fromEntries(names
+				.filter(name => typeof name === 'string' && Object.hasOwn(this.action.args, name))
+				.map(name => [name, this.action.args[name]]))
+		},
+		// labels and highlights replace the plain preview; without either the card looks as it always did
+		isGrouped() {
+			return this.labels !== null || Object.keys(this.highlightedArguments).length > 0
+		},
 		previewArguments() {
-			// with labels the card names what the action touches and leaves every argument to the
-			// details, so the two are never read as one list
-			if (this.labels) {
+			if (this.isGrouped) {
 				return {}
 			}
 			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
 		},
+		restArguments() {
+			return Object.fromEntries(Object.entries(this.action.args)
+				.filter(([argName]) => !Object.hasOwn(this.highlightedArguments, argName)))
+		},
+		shownArgsCount() {
+			return Object.keys(this.previewArguments).length + Object.keys(this.highlightedArguments).length
+		},
 		hiddenArgsCount() {
-			return Object.keys(this.action.args).length - Object.keys(this.previewArguments).length
+			return Object.keys(this.action.args).length - this.shownArgsCount
 		},
 		hiddenArgsText() {
 			// with nothing listed there is nothing for them to be "more" than
-			return Object.keys(this.previewArguments).length === 0
+			return this.shownArgsCount === 0
 				? this.n('assistant', '%n parameter', '%n parameters', this.hiddenArgsCount)
 				: this.n('assistant', '+%n more parameter', '+%n more parameters', this.hiddenArgsCount)
 		},
@@ -292,7 +321,8 @@ export default {
 		updateTruncation() {
 			// defer to the next frame to avoid "ResizeObserver loop" warnings
 			window.requestAnimationFrame(() => {
-				this.hasTruncatedParams = this.$refs.params?.some(el => el.scrollWidth > el.clientWidth) ?? false
+				this.hasTruncatedParams = (this.$refs.params?.some(el => el.scrollWidth > el.clientWidth) ?? false)
+					|| (this.$refs.highlighted?.some(el => el.scrollHeight > el.clientHeight) ?? false)
 			})
 		},
 	},
@@ -325,6 +355,17 @@ export default {
 
 	.label {
 		overflow-wrap: anywhere;
+	}
+
+	.highlighted {
+		width: 100%;
+		overflow-wrap: anywhere;
+		white-space: pre-line;
+		// a long text, like the body of an email, stays short on the card; the details have it all
+		display: -webkit-box;
+		-webkit-line-clamp: 3;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
 	}
 
 	.hidden-params {
