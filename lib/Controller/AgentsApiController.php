@@ -85,10 +85,10 @@ class AgentsApiController extends OCSController {
 	/**
 	 * Create an agent (admin only)
 	 *
-	 * A dedicated Nextcloud user is created in the default database backend if it does not exist yet.
+	 * A dedicated Nextcloud user is created in the default database backend.
 	 *
 	 * @param string $name The name of the agent
-	 * @param string $userId The user id of the agent's dedicated Nextcloud user
+	 * @param string $userId The user id of the agent's dedicated Nextcloud user, which must not exist yet
 	 * @param string $personality The agent's system prompt
 	 * @param string $scope Optional scope for later use
 	 * @param list<string> $accessUsers User ids that may access the agent (empty = every user)
@@ -97,7 +97,7 @@ class AgentsApiController extends OCSController {
 	 * @return DataResponse<Http::STATUS_CREATED, array{agent: array{id: int, user_id: string, display_name: string, personality: ?string, scope: ?string, status: string, custom_status: ?string, access_users: list<string>, access_groups: list<string>}}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>|DataResponse<Http::STATUS_FORBIDDEN, array{error: string}, array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 201: Agent created
-	 * 400: Invalid data
+	 * 400: Invalid data, e.g. the user id is already taken
 	 * 403: User is not an admin
 	 * 500: Agent creation failed
 	 */
