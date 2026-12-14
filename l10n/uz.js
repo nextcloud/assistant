@@ -34,6 +34,7 @@ OC.L10N.register(
     "Tasks" : "Tasks",
     "Weather" : "Ob-havo",
     "Travel" : "Sayohat",
+    "Images" : "Tasvirlar",
     "Write" : "Yozish",
     "Good morning, {name}" : "Xayrli tong, {name}",
     "Good afternoon, {name}" : "Hayrli kun, {name}",

@@ -224,6 +224,7 @@ export default {
 .p-dialog-mask {
 	z-index: 5000 !important;
 }
+
 #assistantTextProcessingModal.insideViewer .p-dialog-mask {
 	z-index: 9998 !important;
 }
@@ -231,7 +232,6 @@ export default {
 .assistant-modal.p-dialog {
 	position: relative;
 	max-width: 100%;
-	height: calc(100vh - 32px);
 	max-height: calc(100vh - 32px);
 	height: 80%;
 	width: min(1220px, 90vw);

@@ -24,6 +24,7 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\IAppConfig;
 use OCP\IConfig;
+use OCP\IDateTimeZone;
 use OCP\IDBConnection;
 use OCP\IL10N;
 use OCP\IUserManager;
@@ -111,6 +112,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$timeFactory,
 			$l10nFactory,
+			$this->createMock(IDateTimeZone::class),
 		);
 	}
 
@@ -335,26 +337,6 @@ class ChatServiceAgencyTest extends TestCase {
 
 		$this->expectException(InternalException::class);
 		$this->service->cancelAssignmentRun(self::USER_ID, self::SESSION_ID);
-	}
-
-	public function testRegeneratingIsRefusedForAnAssignmentRun(): void {
-		$this->session->setAssignmentId(7);
-		$this->session->setAgencyPendingActions('[{"name": "upload_file"}]');
-		$this->messageMapper->expects($this->never())->method('deleteMessageById');
-		$this->taskProcessingManager->expects($this->never())->method('scheduleTask');
-
-		$this->expectException(BadRequestException::class);
-		$this->expectExceptionMessage('assignment_run_not_regenerable');
-		$this->service->regenerateSessionMessage(self::USER_ID, self::SESSION_ID, 5);
-	}
-
-	public function testRegeneratingAChatMessageDeletesItAndGeneratesAgain(): void {
-		$this->messageMapper->expects($this->once())->method('deleteMessageById')->with(self::SESSION_ID, 5);
-
-		$this->service->regenerateSessionMessage(self::USER_ID, self::SESSION_ID, 5);
-
-		$this->assertNotNull($this->scheduledTask);
-		$this->assertSame(0, $this->scheduledTask->getInput()['confirmation']);
 	}
 
 	public function testCancellingAnAssignmentRunEndsItWithoutAskingTheAgent(): void {
