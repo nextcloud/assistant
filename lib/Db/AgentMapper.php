@@ -155,6 +155,27 @@ class AgentMapper extends QBMapper {
 	}
 
 	/**
+	 * Lock the row of an agent, so that concurrent get-or-create of its
+	 * sessions serialize: the row exists whether or not the agent already
+	 * has sessions, unlike a FOR UPDATE on the agent's session rows, which
+	 * locks nothing while the first session of a context is created.
+	 * No-op on SQLite.
+	 *
+	 * @param string $agentUserId
+	 * @return void
+	 * @throws Exception
+	 */
+	public function lockAgentRow(string $agentUserId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($agentUserId, IQueryBuilder::PARAM_STR)))
+			->forUpdate();
+		$result = $qb->executeQuery();
+		$result->closeCursor();
+	}
+
+	/**
 	 * Remove the access control entries of all agents targeting the same user or group
 	 *
 	 * @param string $type The ACL entry type, 'user' or 'group'

@@ -238,6 +238,11 @@ class AgentTalkServiceTest extends TestCase {
 		$this->sessionMapper->expects($this->once())
 			->method('lockAgentSessionsForRequester')
 			->with(self::AGENT_USER_ID, self::HUMAN_USER_ID);
+		// the agent row is locked first: the row lock serializes the
+		// get-or-create even when no session exists yet
+		$this->agentsService->expects($this->once())
+			->method('lockAgentRow')
+			->with(self::AGENT_USER_ID);
 		$this->chatService->expects($this->never())->method('createChatSession');
 
 		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
@@ -333,6 +338,9 @@ class AgentTalkServiceTest extends TestCase {
 			->willReturnCallback(static function () use (&$lockSequence): void {
 				$lockSequence[] = 'lock';
 			});
+		$this->agentsService->expects($this->once())
+			->method('lockAgentRow')
+			->with(self::AGENT_USER_ID);
 		$this->chatService->expects($this->once())
 			->method('createChatSession')
 			->with(

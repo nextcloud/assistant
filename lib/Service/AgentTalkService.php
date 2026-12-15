@@ -959,17 +959,20 @@ class AgentTalkService {
 		$sessionTitle = $agentName . self::THREAD_TITLE_SEPARATOR . $contextRoomName;
 
 		// the session must not be created twice by concurrent messages: the
-		// agent's sessions for this requester are locked and re-checked within
-		// a transaction before a new one is inserted, the row is stored
-		// complete, including the origin room. The row locking is a no-op on
-		// SQLite and does not block inserts of not yet existing rows on
-		// PostgreSQL and Oracle, the re-check keeps the race window small there.
+		// agent's row and the agent's sessions for this requester are locked
+		// and re-checked within a transaction before a new one is inserted,
+		// the row is stored complete, including the origin room. The agent
+		// row lock serializes the creation even when no session exists yet,
+		// which a FOR UPDATE on the session rows alone would not (it locks
+		// nothing then). The locking is a no-op on SQLite, the re-check and
+		// the fallback cover the callers that do not honor row locks.
 		try {
 			$this->db->beginTransaction();
 		} catch (Exception $e) {
 			throw new InternalException($e->getMessage(), previous: $e);
 		}
 		try {
+			$this->agentsService->lockAgentRow($agent->getUserId());
 			$this->sessionMapper->lockAgentSessionsForRequester($agent->getUserId(), $humanUserId);
 			try {
 				$session = $this->sessionMapper->getAgentSession(

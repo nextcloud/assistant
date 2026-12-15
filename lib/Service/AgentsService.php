@@ -369,6 +369,18 @@ class AgentsService {
 	}
 
 	/**
+	 * Lock the row of an agent, so that concurrent get-or-create of its
+	 * sessions serialize, see AgentMapper::lockAgentRow
+	 *
+	 * @param string $agentUserId
+	 * @return void
+	 * @throws \OCP\DB\Exception
+	 */
+	public function lockAgentRow(string $agentUserId): void {
+		$this->agentMapper->lockAgentRow($agentUserId);
+	}
+
+	/**
 	 * Whether the user may access the agent:
 	 * an empty access list means every user has access, unless the agent is
 	 * restricted, in which case nobody has access,
