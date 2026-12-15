@@ -316,6 +316,9 @@ export default {
 			if (!query) {
 				this.accessSearchId++
 				this.accessOptions = []
+				// a pending search run must not leave the picker loading when
+				// its result is dropped with the cleared query
+				this.searchingAccess = false
 				return
 			}
 			this.accessSearchTimeout = setTimeout(() => this.searchAccess(query), 200)
