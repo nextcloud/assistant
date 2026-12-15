@@ -19,7 +19,9 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
 use OCP\Files\Folder;
+use OCP\Files\IFilenameValidator;
 use OCP\Files\IRootFolder;
+use OCP\Files\Node;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IDateTimeFormatter;
@@ -64,6 +66,7 @@ class ChatService {
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
 		private readonly IRootFolder $rootFolder,
+		private readonly IFilenameValidator $filenameValidator,
 		private readonly IDateTimeFormatter $dateTimeFormatter,
 		private readonly IDateTimeZone $dateTimeZone,
 	) {
@@ -432,18 +435,9 @@ class ChatService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function exportSession(?string $userId, int $sessionId, string $folderPath): string {
+	public function exportSession(?string $userId, int $sessionId, int $folderId): string {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
-		}
-
-		$relativeFolderPath = trim($folderPath, '/');
-		if (str_contains($relativeFolderPath, "\0")
-			|| str_contains($relativeFolderPath, '\\')
-			|| in_array('.', explode('/', $relativeFolderPath), true)
-			|| in_array('..', explode('/', $relativeFolderPath), true)
-		) {
-			throw new BadRequestException($this->l10n->t('Invalid folder path'));
 		}
 
 		try {
@@ -458,23 +452,10 @@ class ChatService {
 		$title = $this->getExportTitle($session);
 		$content = $this->buildExportMarkdown($title, $session, $messages);
 
-		$baseName = preg_replace('~[\\\\/:*?"<>|]+~', '_', $title);
-		// File names are limited to 255 bytes; keep room for the " (N).md" suffix
-		$baseName = mb_strcut($baseName ?? '', 0, self::EXPORT_BASENAME_MAX_BYTES, 'UTF-8');
-		$baseName = trim($baseName, ' .');
-		if ($baseName === '') {
-			$baseName = 'chat';
-		}
-
 		try {
 			$userFolder = $this->rootFolder->getUserFolder($userId);
-			$folder = $relativeFolderPath === '' ? $userFolder : $userFolder->get($relativeFolderPath);
-			if (!$folder instanceof Folder) {
-				throw new BadRequestException($this->l10n->t('The selected path is not a folder'));
-			}
-			if (!$folder->isCreatable()) {
-				throw new ForbiddenException($this->l10n->t('You do not have permission to write to this folder'));
-			}
+			$folder = $this->getExportFolder($userFolder, $folderId);
+			$baseName = $this->getExportBaseName($title);
 
 			$fileName = $baseName . '.md';
 			for ($i = 2; $folder->nodeExists($fileName); $i++) {
@@ -482,8 +463,8 @@ class ChatService {
 			}
 			$file = $folder->newFile($fileName, $content);
 
-			return ($relativeFolderPath === '' ? '' : '/' . $relativeFolderPath) . '/' . $file->getName();
-		} catch (BadRequestException|ForbiddenException $e) {
+			return $userFolder->getRelativePath($file->getPath()) ?? throw new InternalException('The exported file is outside of the user folder');
+		} catch (BadRequestException|ForbiddenException|InternalException|NotFoundException $e) {
 			throw $e;
 		} catch (\OCP\Files\NotFoundException $e) {
 			throw new NotFoundException($this->l10n->t('The selected folder was not found'), previous: $e);
@@ -492,6 +473,41 @@ class ChatService {
 		} catch (\Throwable $e) {
 			throw new InternalException(previous: $e);
 		}
+	}
+
+	/**
+	 * @throws BadRequestException
+	 * @throws ForbiddenException
+	 * @throws NotFoundException
+	 */
+	private function getExportFolder(Folder $userFolder, int $folderId): Folder {
+		// The same folder can be available several times with different permissions
+		$nodes = $userFolder->getById($folderId);
+		if ($nodes === []) {
+			throw new NotFoundException($this->l10n->t('The selected folder was not found'));
+		}
+		$folders = array_filter($nodes, static fn (Node $node): bool => $node instanceof Folder);
+		if ($folders === []) {
+			throw new BadRequestException($this->l10n->t('The selected file is not a folder'));
+		}
+		foreach ($folders as $folder) {
+			if ($folder->isCreatable()) {
+				return $folder;
+			}
+		}
+		throw new ForbiddenException($this->l10n->t('You do not have permission to write to this folder'));
+	}
+
+	/**
+	 * @return string The file name for an export, without the extension
+	 */
+	private function getExportBaseName(string $title): string {
+		// Control characters are never allowed in file names, but sanitizeFilename() keeps them
+		$baseName = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $title) ?? '';
+		// Keep room for the " (N).md" suffix, file names are limited to 250 bytes
+		$baseName = mb_strcut($baseName, 0, self::EXPORT_BASENAME_MAX_BYTES, 'UTF-8');
+		$baseName = trim($baseName, ' .');
+		return $this->filenameValidator->sanitizeFilename($baseName === '' ? 'chat' : $baseName);
 	}
 
 	private function getExportTitle(Session $session): string {

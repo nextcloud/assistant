@@ -1070,11 +1070,11 @@ export default {
 					label: t('assistant', 'Export'),
 					variant: 'primary',
 					callback: (nodes) => {
-						if (!nodes || nodes.length === 0 || !nodes[0].path) {
+						if (!nodes || nodes.length === 0 || !nodes[0].id) {
 							showError(t('assistant', 'No folder selected'))
 							return
 						}
-						this.exportSessionToFolder(session, nodes[0].path)
+						this.exportSessionToFolder(session, nodes[0].id)
 					},
 				})
 				.build()
@@ -1085,13 +1085,10 @@ export default {
 			}
 		},
 
-		async exportSessionToFolder(session, folderPath) {
+		async exportSessionToFolder(session, folderId) {
 			this.loading.sessionExport = true
 			try {
-				const exportResponse = await axios.post(getChatURL('/export_session'), {
-					sessionId: session.id,
-					folderPath,
-				})
+				const exportResponse = await axios.post(getChatURL(`/sessions/${session.id}/export`), { folderId })
 				showSuccess(t('assistant', 'Chat session exported to {path}', { path: exportResponse.data.path }))
 			} catch (error) {
 				console.error('exportSessionToFolder error:', error)

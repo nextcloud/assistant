@@ -7003,7 +7003,7 @@
                 }
             }
         },
-        "/ocs/v2.php/apps/assistant/chat/export_session": {
+        "/ocs/v2.php/apps/assistant/chat/sessions/{sessionId}/export": {
             "post": {
                 "operationId": "chattyllm-export-session",
                 "summary": "Export a chat session",
@@ -7026,18 +7026,13 @@
                             "schema": {
                                 "type": "object",
                                 "required": [
-                                    "sessionId",
-                                    "folderPath"
+                                    "folderId"
                                 ],
                                 "properties": {
-                                    "sessionId": {
+                                    "folderId": {
                                         "type": "integer",
                                         "format": "int64",
-                                        "description": "The session ID"
-                                    },
-                                    "folderPath": {
-                                        "type": "string",
-                                        "description": "The folder to save the file in, relative to the user's files"
+                                        "description": "The file ID of the folder to save the file in"
                                     }
                                 }
                             }
@@ -7045,6 +7040,16 @@
                     }
                 },
                 "parameters": [
+                    {
+                        "name": "sessionId",
+                        "in": "path",
+                        "description": "The session ID",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
                     {
                         "name": "OCS-APIRequest",
                         "in": "header",
@@ -7094,7 +7099,7 @@
                         }
                     },
                     "400": {
-                        "description": "The folder path is invalid or not a folder",
+                        "description": "The folder ID does not belong to a folder",
                         "content": {
                             "application/json": {
                                 "schema": {
