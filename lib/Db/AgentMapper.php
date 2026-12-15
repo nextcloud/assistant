@@ -206,7 +206,12 @@ class AgentMapper extends QBMapper {
 		$result = $qb->executeQuery();
 		$restricted = $result->fetchOne();
 		$result->closeCursor();
-		return $restricted !== false && (int)$restricted === 1;
+		if ($restricted === false) {
+			// the agent row is gone, e.g. the agent was deleted while a Talk
+			// handler was still running with the loaded agent: deny access
+			return true;
+		}
+		return (int)$restricted === 1;
 	}
 
 	/**
