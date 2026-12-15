@@ -233,12 +233,16 @@ const GROUP_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 
 const makeUserAccessEntry = (userId, displayName = null) => ({
 	id: userId,
 	displayName: displayName || userId,
+	// the picker filters by display name and subname: without the id as
+	// subname, an account could not be found by searching for its id
+	subname: userId,
 	user: userId,
 	type: 'user',
 })
 const makeGroupAccessEntry = (groupId, displayName = null) => ({
 	id: groupId,
 	displayName: displayName || groupId,
+	subname: groupId,
 	isNoUser: true,
 	iconSvg: GROUP_ICON_SVG,
 	iconName: 'group',
