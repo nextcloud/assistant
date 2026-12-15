@@ -29,6 +29,8 @@ use Psr\Log\LoggerInterface;
 class SessionSummaryService {
 	public const BATCH_SIZE = 10;
 	public const SUMMARY_MESSAGE_LIMIT = 150;
+	public const SUMMARY_MAX_MESSAGE_CHARS = 2000;
+	public const SUMMARY_DEFAULT_MAX_INPUT_CHARS = 12000;
 
 	public const MAX_INJECTED_SUMMARIES = 10;
 
@@ -60,10 +62,7 @@ class SessionSummaryService {
 				}
 
 				$prompt = "Summarize insights about the user's circumstances, preferences and choices from the following conversation. Be as concise as possible. Especially mention any facts or numbers stated by the user. Do not add an introductory sentence or any other remarks.\n\n";
-
-				foreach ($messages as $message) {
-					$prompt .= $message->getRole() . ': ' . $message->getContent() . "\n\n";
-				}
+				$prompt .= $this->formatConversation($messages);
 
 				$task = new Task(TextToText::ID, [
 					'input' => $prompt,
@@ -76,6 +75,30 @@ class SessionSummaryService {
 				$this->logger->warning('Failed to generate summary for chat session ' . $session->getId(), ['exception' => $e]);
 			}
 		}
+	}
+
+	/**
+	 * Formats the newest messages that fit into the configured input size, each one shortened to a maximum length
+	 *
+	 * @param list<Message> $messages oldest first
+	 */
+	private function formatConversation(array $messages): string {
+		$maxInputChars = intval($this->appConfig->getValueString(Application::APP_ID, 'summary_max_input_chars', (string)self::SUMMARY_DEFAULT_MAX_INPUT_CHARS, lazy: true));
+		$entries = [];
+		$length = 0;
+		foreach (array_reverse($messages) as $message) {
+			$content = $message->getContent();
+			if (mb_strlen($content) > self::SUMMARY_MAX_MESSAGE_CHARS) {
+				$content = mb_substr($content, 0, self::SUMMARY_MAX_MESSAGE_CHARS) . ' […]';
+			}
+			$entry = $message->getRole() . ': ' . $content . "\n\n";
+			$length += mb_strlen($entry);
+			if ($length > $maxInputChars && $entries !== []) {
+				break;
+			}
+			$entries[] = $entry;
+		}
+		return implode('', array_reverse($entries));
 	}
 
 	public function regenerateSummariesForOutdatedSessions(string $userId): void {
