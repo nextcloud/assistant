@@ -299,6 +299,20 @@ class ChatServiceTest extends TestCase {
 		$this->assertSame($answer->getId(), end($messages)->getId());
 	}
 
+	public function testRegenerateMessageRefusesScheduledTaskRuns(): void {
+		$session = $this->createSession(self::TEST_USER, null, 7);
+		$this->createMessage($session->getId());
+		$answer = $this->createAssistantMessage($session->getId(), null);
+
+		try {
+			$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $answer->getId());
+			$this->fail('A scheduled task run must not be regenerated');
+		} catch (RegenerationRefusedException) {
+		}
+		$messages = $this->getAllMessages($session->getId());
+		$this->assertSame($answer->getId(), end($messages)->getId());
+	}
+
 	public function testRegenerateMessageWithoutUser(): void {
 		$this->expectException(UnauthorizedException::class);
 		$this->service->regenerateMessage(null, 1, 1);
@@ -400,6 +414,7 @@ class ChatServiceTest extends TestCase {
 		$messageId = $otherMessage->getId();
 
 		$calls = [
+			'cancelAssignmentRun' => fn () => $this->service->cancelAssignmentRun(self::TEST_USER, $sessionId),
 			'createSessionFromMessage' => fn () => $this->service->createSessionFromMessage(self::TEST_USER, $sessionId, $messageId),
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),

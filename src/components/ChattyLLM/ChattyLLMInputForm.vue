@@ -261,12 +261,13 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:can-regenerate="!isAssignment"
 						:show-chat-about="isAssignment"
 						:chat-about-message-id="chatAboutMessageId"
 						@chat-about="onChatAboutRun"
 						@regenerate="runRegenerationTask"
 						@delete="deleteMessage" />
-					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
+					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human' && !active?.sessionAgencyPendingActions" class="session-area__chat-area__active-session__utility-button">
 						<NcButton
 							:aria-label="t('assistant', 'Retry response generation')"
 							:disabled="loading.initialMessages || loading.llmGeneration"
@@ -279,6 +280,7 @@
 			</div>
 			<AgencyConfirmation v-if="active?.sessionAgencyPendingActions && active?.agencyAnswered === false"
 				:actions="active?.sessionAgencyPendingActions"
+				:is-assignment="isAssignment"
 				class="session-area__agency-confirmation"
 				@confirm="onAgencyAnswer(true)"
 				@reject="onAgencyAnswer(false)" />
@@ -776,6 +778,8 @@ export default {
 				if (this.pollCheckSessionTimeout) {
 					clearTimeout(this.pollCheckSessionTimeout)
 				}
+				const session = this.active
+				const agencyAnswerSeq = session.agencyAnswerSeq
 				const checkSessionResponse = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
 				const checkSessionResponseData = checkSessionResponse.data
 				if (checkSessionResponseData?.sessionTitle && checkSessionResponseData?.sessionTitle !== this.active.title) {
@@ -785,8 +789,13 @@ export default {
 				console.debug('check session response:', checkSessionResponseData)
 				this.active.is_remembered = checkSessionResponseData?.is_remembered
 				// update the pending actions when switching conversations
-				this.active.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
-				this.active.agencyAnswered = false
+				// until an answer to a card is handled, the stored actions are the ones it answered,
+				// also in a response to a check that started before the answer
+				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
+					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
+					// while an answer is generated, the card waits for it
+					session.agencyAnswered = checkSessionResponseData.messageTaskId !== null
+				}
 				if (checkSessionResponseData.messageTaskId !== null) {
 					try {
 						this.loading.llmGeneration = true
@@ -818,6 +827,8 @@ export default {
 							this.focusOnInputField()
 						}
 					} catch (error) {
+						// a run that did not answer still waits for its actions to be confirmed
+						this.offerAgencyActionsAgain(sessionId)
 						if (error instanceof TaskPollCancelledError) {
 							return
 						}
@@ -1017,7 +1028,7 @@ export default {
 			// sending a message if there are pending actions means the user rejected the actions
 			// so we can consider the agency confirmation answered
 			if (this.active.sessionAgencyPendingActions) {
-				this.active.agencyAnswered = true
+				this.markAgencyAnswered()
 			}
 
 			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
@@ -1040,7 +1051,7 @@ export default {
 			// sending a message if there are pending actions means the user rejected the actions
 			// so we can consider the agency confirmation answered
 			if (this.active.sessionAgencyPendingActions) {
-				this.active.agencyAnswered = true
+				this.markAgencyAnswered()
 			}
 
 			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
@@ -1601,6 +1612,8 @@ export default {
 				await this.runGenerationTask(sessionId, agencyConfirm, generateTitle)
 			} catch (error) {
 				this.loading.newHumanMessage = false
+				// the message, and so an answer to a confirmation card, was not sent
+				this.offerAgencyActionsAgain(sessionId)
 				console.error('newMessage error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new message'))
 			}
@@ -1676,6 +1689,20 @@ export default {
 					this.focusOnInputField()
 				}
 			} catch (error) {
+				const code = error?.response?.data?.error
+				if (code === 'no_pending_actions') {
+					// confirmed or cancelled elsewhere in the meantime
+					this.dropAgencyActions(sessionId)
+					return
+				}
+				if (code === 'session_already_thinking') {
+					// e.g. a card answered in another tab: the answer to it is being generated there,
+					// a later session check shows the card again if that fails
+					showError(t('assistant', 'The Assistant is still working on this conversation.'))
+					return
+				}
+				// a run that did not answer still waits for its actions to be confirmed
+				this.offerAgencyActionsAgain(sessionId)
 				if (error instanceof TaskPollCancelledError) {
 					return
 				}
@@ -2183,20 +2210,90 @@ export default {
 		},
 
 		async onAgencyAnswer(confirm) {
-			this.active.agencyAnswered = true
-			// send accept/reject message
-			const role = Roles.HUMAN
-			const content = ''
-			const timestamp = +new Date() / 1000 | 0
+			const session = this.active
+			this.markAgencyAnswered()
+			session.agencyAnswerInFlight = true
+			try {
+				if (!confirm && this.isAssignment) {
+					await this.cancelAssignmentRun(this.active.id)
+					return
+				}
+				// send accept/reject message
+				const role = Roles.HUMAN
+				const content = ''
+				const timestamp = +new Date() / 1000 | 0
 
-			if (this.active === null) {
-				await this.newSession()
+				if (this.active === null) {
+					await this.newSession()
+				}
+
+				// this.messages.push({ role, content, timestamp })
+				this.chatContent = ''
+				this.scrollToLastMessage()
+				await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
+			} finally {
+				session.agencyAnswerInFlight = false
+				// a check started while the answer was handled read the actions it answered
+				session.agencyAnswerSeq = (session.agencyAnswerSeq ?? 0) + 1
 			}
+		},
 
-			// this.messages.push({ role, content, timestamp })
-			this.chatContent = ''
-			this.scrollToLastMessage()
-			await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
+		markAgencyAnswered() {
+			this.active.agencyAnswered = true
+			// counts the answers to cards of this session: a check started before one reads the actions it answered
+			this.active.agencyAnswerSeq = (this.active.agencyAnswerSeq ?? 0) + 1
+		},
+
+		// the session object, also when another session is shown meanwhile;
+		// the shown one first, as reloading the session list replaces the objects in it
+		sessionById(sessionId) {
+			if (this.active?.id === sessionId) {
+				return this.active
+			}
+			return this.sessions?.find((session) => session.id === sessionId) ?? null
+		},
+
+		offerAgencyActionsAgain(sessionId) {
+			const session = this.sessionById(sessionId)
+			if (session) {
+				session.agencyAnswered = false
+			}
+		},
+
+		dropAgencyActions(sessionId) {
+			const session = this.sessionById(sessionId)
+			if (session) {
+				session.sessionAgencyPendingActions = null
+			}
+			// a session that is not shown has no card that could have been meant
+			if (this.active?.id === sessionId) {
+				showError(t('assistant', 'There is nothing to confirm any more.'))
+			}
+		},
+
+		async cancelAssignmentRun(sessionId) {
+			try {
+				const response = await axios.post(getChatURL(`/sessions/${sessionId}/cancel_run`))
+				if (this.active?.id !== sessionId) {
+					return
+				}
+				this.active.sessionAgencyPendingActions = null
+				this.messages.push(response.data)
+				this.scrollToLastMessage()
+			} catch (error) {
+				console.error('cancelAssignmentRun error:', error)
+				const code = error?.response?.data?.error
+				if (code === 'no_pending_actions') {
+					// confirmed or cancelled elsewhere in the meantime
+					this.dropAgencyActions(sessionId)
+				} else if (code === 'session_already_thinking') {
+					// the run goes on, answered elsewhere: a later session check shows the card again if that fails
+					showError(t('assistant', 'This run cannot be cancelled while the Assistant is working on it.'))
+				} else {
+					showError(t('assistant', 'Error cancelling this run'))
+					this.offerAgencyActionsAgain(sessionId)
+				}
+			}
 		},
 
 		async saveLastSelectedTaskType(taskType) {
