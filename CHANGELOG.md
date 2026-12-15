@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## 3.5.3 - 2026-12-15
+
+### Fixed
+- Respect the download permission of shared files and pick the mount that shows the content of a shared file when parsing files, generating previews and listing task files @vyacheslavhulyaev-glitch [#854](https://github.com/nextcloud/assistant/pull/854)
+- Only load assistant scripts, advertise capabilities and resolve task output file references for users the app is enabled for @julien-nc [#852](https://github.com/nextcloud/assistant/pull/852)
+
 ## 3.5.2 - 2026-11-26
 
 ### Changed
