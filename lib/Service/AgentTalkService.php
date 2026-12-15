@@ -1656,6 +1656,11 @@ class AgentTalkService {
 					$this->notifyEditedAgentMessage($explanationRoom, $pointerComment);
 					return;
 				}
+				// the edit failed: the fallback pointer posted below succeeds,
+				// the stale "generating an answer" message must not stay next
+				// to it. When the fallback post throws, the caller's cleanup
+				// deletes the explanation as well.
+				$this->deleteGenerationExplanation($session);
 			}
 		}
 
