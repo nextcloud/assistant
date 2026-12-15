@@ -1193,13 +1193,16 @@ class AgentTalkService {
 		}
 
 		// generated files of a multimodal answer are posted as Talk file
-		// shares, then the spoken answer as a voice message
+		// shares, then the spoken answer as a voice message; a posted file is
+		// a delivered reply of the turn even when there is no text answer
+		$fileComment = null;
 		foreach ($outputFileIds as $outputFileId) {
-			$this->postAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
+			$fileComment ??= $this->postAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
 		}
 		if ($audioFileId !== null) {
-			$voicePosted = $this->postAgentTalkFileMessage($room, $session, $threaded, $audioFileId, true);
-			if (!$voicePosted) {
+			$voiceComment = $this->postAgentTalkFileMessage($room, $session, $threaded, $audioFileId, true);
+			$fileComment ??= $voiceComment;
+			if ($voiceComment === null) {
 				// the audio task did produce the spoken answer, but it could
 				// not be shared in Talk: the human must not be left without
 				// any clue about the missing voice message
@@ -1266,10 +1269,11 @@ class AgentTalkService {
 			}
 		}
 
-		if ($postedComment !== null || $confirmPosted) {
-			// the pointer links to the answer, or to the confirmation request
+		if ($postedComment !== null || $fileComment !== null || $confirmPosted) {
+			// the pointer links to the answer, to the posted file when the
+			// turn only delivered one, or to the confirmation request
 			// when the turn only carries it
-			$pointerComment = $postedComment ?? $confirmationComment;
+			$pointerComment = $postedComment ?? $fileComment ?? $confirmationComment;
 			try {
 				$this->postGroupRoomPointer($session, $room, $pointerComment, $groupExplanationRoom);
 			} catch (\Throwable $e) {
@@ -1281,7 +1285,7 @@ class AgentTalkService {
 		}
 
 		// an agency confirmation turn has no reply content, only the confirmation message
-		$this->markGenerationCompleted($session, $postedComment !== null || $confirmPosted);
+		$this->markGenerationCompleted($session, $postedComment !== null || $fileComment !== null || $confirmPosted);
 	}
 
 	/**
@@ -1462,15 +1466,14 @@ class AgentTalkService {
 	 *
 	 * Best effort: failures are logged, the text answer is already posted.
 	 *
-	 * @return bool Whether the file was posted
+	 * @return IComment|null The posted file share message, null when it could not be posted
 	 */
-	private function postAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): bool {
+	private function postAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
 		if (!class_exists('OCA\Talk\Service\ConversationFolderService')) {
-			return false;
+			return null;
 		}
 		try {
-			$this->doPostAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
-			return true;
+			return $this->doPostAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
 		} catch (\Throwable $e) {
 			$this->logger->warning('Could not post the generated file of an agent answer on the first attempt', [
 				'agentUserId' => $session->getUserId(),
@@ -1497,15 +1500,14 @@ class AgentTalkService {
 		}
 
 		try {
-			$this->doPostAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
-			return true;
+			return $this->doPostAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
 		} catch (\Throwable $e) {
 			$this->logger->error('Could not store the generated file of an agent answer in the Talk conversation folder', [
 				'agentUserId' => $session->getUserId(),
 				'fileId' => $fileId,
 				'exception' => $e,
 			]);
-			return false;
+			return null;
 		}
 	}
 
@@ -1514,10 +1516,11 @@ class AgentTalkService {
 	 * the agent's conversation folder for the room and post it as a Talk
 	 * file share.
 	 *
+	 * @return IComment|null The posted file share message, null when it could not be posted
 	 * @throws \OCP\Files\NotFoundException
 	 * @throws \OCP\Files\NotPermittedException
 	 */
-	protected function doPostAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): void {
+	protected function doPostAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
 		$node = $this->taskProcessingService->getOutputFile($fileId);
 
 		// the stored mimetype of task output files is unreliable
@@ -1564,7 +1567,7 @@ class AgentTalkService {
 
 		/** @var \OCA\Talk\Chat\ChatManager $chatManager */
 		$chatManager = Server::get(\OCA\Talk\Chat\ChatManager::class);
-		$chatManager->addSystemMessage(
+		return $chatManager->addSystemMessage(
 			$room,
 			null,
 			'users',

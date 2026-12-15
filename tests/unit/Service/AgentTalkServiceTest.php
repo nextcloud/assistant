@@ -627,9 +627,9 @@ class AgentTalkServiceTest extends TestCase {
 			->method('doPostAgentTalkFileMessage')
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(new NotFoundException('Node does not exist')),
-				null,
+				$this->createMock(IComment::class),
 			);
-		$this->assertTrue($this->postGeneratedFile($service));
+		$this->assertNotNull($this->postGeneratedFile($service));
 	}
 
 	/**
@@ -650,7 +650,7 @@ class AgentTalkServiceTest extends TestCase {
 				$this->throwException(new NotFoundException('Node does not exist')),
 			);
 
-		$this->assertFalse($this->postGeneratedFile($service));
+		$this->assertNull($this->postGeneratedFile($service));
 	}
 
 	/**
@@ -662,9 +662,10 @@ class AgentTalkServiceTest extends TestCase {
 		$setupManager->expects($this->never())->method('tearDown');
 
 		$service = $this->createFilePostingService($userManager, $setupManager);
-		$service->expects($this->once())->method('doPostAgentTalkFileMessage');
+		$service->expects($this->once())->method('doPostAgentTalkFileMessage')
+			->willReturn($this->createMock(IComment::class));
 
-		$this->assertTrue($this->postGeneratedFile($service));
+		$this->assertNotNull($this->postGeneratedFile($service));
 	}
 
 	private function createFilePostingMocks(): array {
@@ -699,7 +700,7 @@ class AgentTalkServiceTest extends TestCase {
 			->getMock();
 	}
 
-	private function postGeneratedFile(AgentTalkService $service, int $fileId = 77, bool $asVoiceMessage = true): bool {
+	private function postGeneratedFile(AgentTalkService $service, int $fileId = 77, bool $asVoiceMessage = true): ?IComment {
 		$method = new \ReflectionMethod(AgentTalkService::class, 'postAgentTalkFileMessage');
 		return $method->invoke($service, $this->getRoom(), $this->session, true, $fileId, $asVoiceMessage);
 	}
