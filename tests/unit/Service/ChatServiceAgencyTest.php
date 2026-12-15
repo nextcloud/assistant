@@ -261,6 +261,36 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->assertStringContainsString('take precedence', $userInstructions);
 	}
 
+	/**
+	 * When the admin clears the personality of an agent, the sessions created
+	 * with the previous personality must not keep running with it: they get
+	 * the default chat instructions like the sessions created after the same
+	 * edit, instead of the stored system message with the old personality.
+	 */
+	public function testAgentSessionsGetTheDefaultInstructionsWhenThePersonalityIsCleared(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$agent = new Agent();
+		$agent->setUserId('agent_user_id');
+		$agent->setPersonality('  ');
+		$this->setAgent($agent);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		// the stored system message must not be used, it still has the old personality
+		$this->messageMapper->method('getFirstNMessages')
+			->with(self::SESSION_ID, 1, Message::ROLE_SYSTEM)
+			->willReturn($this->systemMessage('The previous personality.'));
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? '';
+		$this->assertStringContainsString('You, the assistant', $userInstructions);
+		$this->assertStringNotContainsString('The previous personality.', $userInstructions);
+	}
+
 	public function testAgentSessionsFallBackToTheStoredInstructionsWhenTheAgentIsGone(): void {
 		$session = new Session();
 		$session->setUserId('agent_user_id');

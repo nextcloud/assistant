@@ -1194,11 +1194,13 @@ class ChatService {
 	 * The user instructions to use when scheduling a generation of an agent session:
 	 * the agent's current personality, so that a personality change also applies
 	 * to the sessions that were created with the previous one.
+	 * A cleared personality gets the default chat instructions, the stored
+	 * system message would still contain the previous personality.
 	 * The stored system message is only used as a fallback, e.g. when the agent
 	 * user or the agent row is gone.
 	 *
 	 * @param Session $session
-	 * @return string|null Null when the session is not an agent session or the agent personality is not available
+	 * @return string|null Null when the session is not an agent session or the agent row is gone
 	 */
 	private function getAgentSessionUserInstructions(Session $session): ?string {
 		$requesterUserId = $session->getRequesterUserId();
@@ -1212,7 +1214,10 @@ class ChatService {
 		}
 		$personality = $agent->getPersonality();
 		if ($personality === null || trim($personality) === '') {
-			return null;
+			// the personality was cleared: the stored system message still
+			// contains the previous one, so use the default chat instructions
+			// like the sessions created after the same edit do
+			return $this->getInstructions($requesterUserId, $this->userManager->get($requesterUserId), 'chat');
 		}
 		// agent personalities can also address the human requester with {user}
 		$personality = str_replace('{user}', $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId, $personality);
