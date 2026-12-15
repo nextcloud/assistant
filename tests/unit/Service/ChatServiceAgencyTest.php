@@ -467,6 +467,32 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->assertStringContainsString(self::USER_INSTRUCTIONS, $userInstructions);
 	}
 
+	/**
+	 * When the stored system message of an agent session cannot be read, the
+	 * session's own instructions are dropped but the identity line must still
+	 * be sent: the model must keep knowing which agent it is and which human
+	 * user it is talking with.
+	 */
+	public function testAgentSessionKeepsTheIdentityLineWhenTheStoredPromptCannotBeRead(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
+		$this->messageMapper->method('getFirstNMessages')
+			->willThrowException(new \OCP\DB\Exception('database down'));
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$userInstructions = $this->scheduledTask->getInput()['user_instructions'] ?? null;
+		$this->assertNotNull($userInstructions);
+		$this->assertStringContainsString('agent_user_id', $userInstructions);
+		$this->assertStringContainsString(self::USER_ID, $userInstructions);
+		$this->assertStringNotContainsString(self::USER_INSTRUCTIONS, $userInstructions);
+	}
+
 	public function testHumanSessionsGetNoIdentityLine(): void {
 		$this->setAgentOptionalInputs(['user_instructions' => 'shape']);
 		$this->messageMapper->method('getFirstNMessages')

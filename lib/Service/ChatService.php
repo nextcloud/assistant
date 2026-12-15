@@ -1264,7 +1264,9 @@ class ChatService {
 	/**
 	 * Pass the session's user instructions to an agency task if its provider supports them.
 	 * The agent appends them to its own system prompt, they do not replace it.
-	 * If they cannot be read, the task is scheduled without them.
+	 * If they cannot be read, the task is scheduled without them, but an agent
+	 * session still gets its identity line: the model must not lose track of
+	 * which human user it is talking with and whose account runs its tools.
 	 * The identity line is passed by agent sessions, so the model knows
 	 * which assistant agent it is and which human user it is talking with.
 	 * When $withUserInstructions is false (unattended assignment runs), only
@@ -1280,7 +1282,8 @@ class ChatService {
 				$userInstructions = $this->getSessionSystemPrompt($sessionId);
 			} catch (InternalException $e) {
 				$this->logger->warning('Could not get the user instructions of the session, the agent will run without them', ['exception' => $e, 'sessionId' => $sessionId]);
-				return;
+				// an unreadable prompt must not drop the identity line
+				$userInstructions = '';
 			}
 		}
 		if ($identityLine !== null) {
