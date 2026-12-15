@@ -400,9 +400,9 @@ export default {
 					return entry
 				}
 			}))
-			const resolvedById = new Map(resolved.map((entry) => [entry.id, entry]))
+			const resolvedByKey = new Map(resolved.map((entry) => [`${entry.type}:${entry.id}`, entry]))
 			this.editingAgentData.access = this.editingAgentData.access
-				.map((entry) => resolvedById.get(entry.id) ?? entry)
+				.map((entry) => resolvedByKey.get(`${entry.type}:${entry.id}`) ?? entry)
 		},
 		accessUserIds(selectedEntries) {
 			return (selectedEntries ?? [])
