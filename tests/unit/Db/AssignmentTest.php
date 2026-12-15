@@ -23,7 +23,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertEquals($expected, $assignment->isDueToRun(new \DateTimeImmutable($now)));
 	}
 
-	public function isDueDataProvider(): array {
+	public static function isDueDataProvider(): array {
 		return [
 			['FREQ=DAILY', '1970-01-02T00:00:00Z', '@0', 'UTC', '1970-01-02T00:00:00Z', true],
 			['FREQ=DAILY', '@0', '@0', 'UTC', '1970-01-02T00:00:00Z', false],
@@ -67,7 +67,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertSame($expected, $assignment->isDueToRun(new \DateTimeImmutable($now)));
 	}
 
-	public function looseRuleDataProvider(): array {
+	public static function looseRuleDataProvider(): array {
 		return [
 			['FREQ=DAILY;', '2026-01-01T08:00:00Z', '2026-01-02T08:00:00Z', true],
 			[' FREQ=DAILY ; INTERVAL=2 ', '2026-01-01T08:00:00Z', '2026-01-02T08:00:00Z', false],
@@ -99,7 +99,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertSame($expected, $assignment->isDueToRun(new \DateTimeImmutable($now)));
 	}
 
-	public function frequentRuleDataProvider(): array {
+	public static function frequentRuleDataProvider(): array {
 		return [
 			// walking all occurrences from the start needs more than 512 MB
 			['FREQ=MINUTELY', '2023-11-18T00:00:00Z', '2026-11-18T11:59:30Z', 'UTC', '2026-11-18T12:00:00Z', true],
@@ -145,7 +145,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertTrue($assignment->isDueToRun(new \DateTimeImmutable('2026-01-02T09:00:00Z')));
 	}
 
-	public function ruleWithStartDataProvider(): array {
+	public static function ruleWithStartDataProvider(): array {
 		return [
 			["DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY"],
 			["DTSTART:20200101T000000Z\r\nRRULE:FREQ=DAILY\r\n"],
@@ -156,7 +156,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		];
 	}
 
-	public function neverOccurringRuleDataProvider(): array {
+	public static function neverOccurringRuleDataProvider(): array {
 		return [
 			['FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30'],
 			['FREQ=MONTHLY;BYMONTH=2;BYMONTHDAY=30'],
@@ -176,7 +176,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertSame($rrule, $assignment->getRecurrence());
 	}
 
-	public function validRecurrenceDataProvider(): array {
+	public static function validRecurrenceDataProvider(): array {
 		return [
 			['FREQ=DAILY'],
 			['FREQ=WEEKLY;BYDAY=MO'],
@@ -219,7 +219,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertSame($expected, $assignment->getRecurrence());
 	}
 
-	public function cleanedUpRecurrenceDataProvider(): array {
+	public static function cleanedUpRecurrenceDataProvider(): array {
 		return [
 			// trimmed
 			['   ', ''],
@@ -268,7 +268,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		self::assertNull($assignment->getRecurrence());
 	}
 
-	public function invalidRecurrenceDataProvider(): array {
+	public static function invalidRecurrenceDataProvider(): array {
 		return [
 			// checked by Assignment
 			['FREQ=WEEKLY;BYDAY=XX', 'BYDAY values must be weekdays'],

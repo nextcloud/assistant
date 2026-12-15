@@ -291,6 +291,15 @@
 					<span>{{ t('assistant', 'No global skills folder configured') }}</span>
 				</div>
 			</div>
+			<div class="team-agents">
+				<h4>
+					{{ t('assistant', 'Team agents') }}
+				</h4>
+				<TalkTeamAgents :team-agents="state.team_agents"
+					@team-agent-created="onTeamAgentCreated"
+					@team-agent-updated="onTeamAgentUpdated"
+					@team-agent-deleted="onTeamAgentDeleted" />
+			</div>
 			<div v-if="state.context_agent_available" class="mcp-user-servers">
 				<h4>
 					{{ t('assistant', 'MCP servers of users') }}
@@ -339,6 +348,8 @@ import { generateUrl } from '@nextcloud/router'
 
 import { delay } from '../utils.js'
 
+import TalkTeamAgents from './TalkTeamAgents.vue'
+
 export default {
 	name: 'AdminSettings',
 
@@ -355,6 +366,7 @@ export default {
 		NcFormBox,
 		NcFormBoxSwitch,
 		OpenInNewIcon,
+		TalkTeamAgents,
 	},
 
 	data() {
@@ -370,6 +382,18 @@ export default {
 	},
 
 	methods: {
+		onTeamAgentCreated(teamAgent) {
+			this.state.team_agents.push(teamAgent)
+		},
+		onTeamAgentUpdated(teamAgent) {
+			const index = this.state.team_agents.findIndex((a) => a.id === teamAgent.id)
+			if (index !== -1) {
+				this.state.team_agents.splice(index, 1, teamAgent)
+			}
+		},
+		onTeamAgentDeleted(teamAgent) {
+			this.state.team_agents = this.state.team_agents.filter((a) => a.id !== teamAgent.id)
+		},
 		isUnsignedIntStr(value) {
 			return /^\d+$/.test(value)
 		},
@@ -550,6 +574,10 @@ export default {
 		&__set-by {
 			color: var(--color-text-maxcontrast);
 		}
+	}
+
+	.team-agents {
+		margin-top: 16px;
 	}
 }
 </style>
