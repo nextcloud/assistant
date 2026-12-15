@@ -89,10 +89,9 @@ class AgentsServiceTest extends TestCase {
 				return $agent;
 			});
 
-		$agent = $this->service->createAgent('Code Agent', 'code_agent', 'Be nice.', 'tool:code');
+		$agent = $this->service->createAgent('Code Agent', 'code_agent', 'Be nice.');
 		$this->assertSame('code_agent', $agent->getUserId());
 		$this->assertSame('Be nice.', $agent->getPersonality());
-		$this->assertSame('tool:code', $agent->getScope());
 		$this->assertSame(7, $agent->getId());
 		$this->assertSame(0, $agent->getRestricted());
 	}
@@ -118,7 +117,7 @@ class AgentsServiceTest extends TestCase {
 				['type' => 'group', 'target' => 'group1'],
 			], true);
 
-		$agent = $this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1'], ['group1']);
+		$agent = $this->service->createAgent('Code Agent', 'code_agent', '', ['user1'], ['group1']);
 		// the inserted row must already carry the restriction flag: between
 		// the insert and the ACL write, an excluded user must not pass the
 		// access check
@@ -146,7 +145,7 @@ class AgentsServiceTest extends TestCase {
 			->method('setAcl')
 			->with(7, [], true);
 
-		$this->service->createAgent('Code Agent', 'code_agent', '', '', restrictAccess: true);
+		$this->service->createAgent('Code Agent', 'code_agent', '', restrictAccess: true);
 	}
 
 	public function testCreateAgentWithoutAccessListStoresNoAcl(): void {
@@ -163,7 +162,7 @@ class AgentsServiceTest extends TestCase {
 		$this->agentMapper->expects($this->never())
 			->method('setAcl');
 
-		$this->service->createAgent('Code Agent', 'code_agent', '', '');
+		$this->service->createAgent('Code Agent', 'code_agent', '');
 	}
 
 	public function testCreateAgentFailsIfUserProvisioningFails(): void {
@@ -173,7 +172,7 @@ class AgentsServiceTest extends TestCase {
 		$this->agentMapper->expects($this->never())->method('insert');
 
 		$this->expectException(AgentUserException::class);
-		$this->service->createAgent('Code Agent', 'code_agent', 'Be nice.', '');
+		$this->service->createAgent('Code Agent', 'code_agent', 'Be nice.');
 	}
 
 	/**
@@ -191,7 +190,7 @@ class AgentsServiceTest extends TestCase {
 			->with('code_agent');
 
 		$this->expectException(Exception::class);
-		$this->service->createAgent('Code Agent', 'code_agent', 'Be nice.', '');
+		$this->service->createAgent('Code Agent', 'code_agent', 'Be nice.');
 	}
 
 	/**
@@ -216,7 +215,7 @@ class AgentsServiceTest extends TestCase {
 		$this->agentUserService->expects($this->once())->method('deleteAgentUser');
 
 		try {
-			$this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1']);
+			$this->service->createAgent('Code Agent', 'code_agent', '', ['user1']);
 			self::fail('The creation failure must be reported');
 		} catch (Exception $e) {
 			// the half-created agent row is the one deleted: asserting outside
@@ -239,7 +238,7 @@ class AgentsServiceTest extends TestCase {
 				return $agent;
 			});
 
-		$this->service->createAgent('Code Agent', 'code_agent', '', '', status: 'Busy until tomorrow');
+		$this->service->createAgent('Code Agent', 'code_agent', '', status: 'Busy until tomorrow');
 	}
 
 	public function testCreateAgentRejectsATooLongStatus(): void {
@@ -247,21 +246,8 @@ class AgentsServiceTest extends TestCase {
 		$this->agentStatusService->expects($this->never())->method('setAgentStatus');
 
 		$this->expectException(AgentUserException::class);
-		$this->service->createAgent('Code Agent', 'code_agent', '', '',
+		$this->service->createAgent('Code Agent', 'code_agent', '',
 			status: str_repeat('a', AgentStatusService::MAX_STATUS_MESSAGE_LENGTH + 1));
-	}
-
-	/**
-	 * The scope has the same limit as on update: an agent created with a
-	 * longer scope could not be saved again from the edit form.
-	 */
-	public function testCreateAgentRejectsATooLongScope(): void {
-		$this->agentUserService->expects($this->never())->method('createAgentUser');
-		$this->agentStatusService->expects($this->never())->method('setAgentStatus');
-
-		$this->expectException(AgentUserException::class);
-		$this->expectExceptionMessage('The agent scope is too long');
-		$this->service->createAgent('Code Agent', 'code_agent', '', str_repeat('a', 4_001));
 	}
 
 	public function testDeleteAgentDeletesTheChatSessionsOfTheAgent(): void {

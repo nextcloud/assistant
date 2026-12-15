@@ -43,9 +43,6 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 			$table->addColumn('personality', Types::TEXT, [
 				'notnull' => false,
 			]);
-			$table->addColumn('scope', Types::TEXT, [
-				'notnull' => false,
-			]);
 			// whether the agent access list is a restriction:
 			// an empty list of a restricted agent means nobody has access,
 			// an empty list of a non-restricted agent means everybody has access

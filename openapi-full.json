@@ -4093,7 +4093,6 @@
                                                                     "user_id",
                                                                     "display_name",
                                                                     "personality",
-                                                                    "scope",
                                                                     "status",
                                                                     "custom_status",
                                                                     "restricted",
@@ -4112,10 +4111,6 @@
                                                                         "type": "string"
                                                                     },
                                                                     "personality": {
-                                                                        "type": "string",
-                                                                        "nullable": true
-                                                                    },
-                                                                    "scope": {
                                                                         "type": "string",
                                                                         "nullable": true
                                                                     },
@@ -4283,11 +4278,6 @@
                                         "default": "",
                                         "description": "The agent's system prompt"
                                     },
-                                    "scope": {
-                                        "type": "string",
-                                        "default": "",
-                                        "description": "Optional scope for later use"
-                                    },
                                     "accessUsers": {
                                         "type": "array",
                                         "default": [],
@@ -4377,7 +4367,6 @@
                                                                 "user_id",
                                                                 "display_name",
                                                                 "personality",
-                                                                "scope",
                                                                 "status",
                                                                 "custom_status",
                                                                 "restricted",
@@ -4396,10 +4385,6 @@
                                                                     "type": "string"
                                                                 },
                                                                 "personality": {
-                                                                    "type": "string",
-                                                                    "nullable": true
-                                                                },
-                                                                "scope": {
                                                                     "type": "string",
                                                                     "nullable": true
                                                                 },
@@ -4635,12 +4620,6 @@
                                         "default": null,
                                         "description": "The new personality (system prompt)"
                                     },
-                                    "scope": {
-                                        "type": "string",
-                                        "nullable": true,
-                                        "default": null,
-                                        "description": "The new scope"
-                                    },
                                     "accessUsers": {
                                         "type": "array",
                                         "nullable": true,
@@ -4744,7 +4723,6 @@
                                                                 "user_id",
                                                                 "display_name",
                                                                 "personality",
-                                                                "scope",
                                                                 "status",
                                                                 "custom_status",
                                                                 "restricted",
@@ -4763,10 +4741,6 @@
                                                                     "type": "string"
                                                                 },
                                                                 "personality": {
-                                                                    "type": "string",
-                                                                    "nullable": true
-                                                                },
-                                                                "scope": {
                                                                     "type": "string",
                                                                     "nullable": true
                                                                 },

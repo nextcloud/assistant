@@ -74,8 +74,6 @@
 					:link-auto-complete="false"
 					:aria-label="t('assistant', 'Agent personality (system prompt)')"
 					:placeholder="t('assistant', 'Describe the agent\'s personality, tone, what it can do, in which language it should reply…')" />
-				<NcTextField v-model="newAgent.scope"
-					:label="t('assistant', 'Scope (optional)')" />
 				<NcCheckboxRadioSwitch v-model="newAgent.restrictAccess" type="switch">
 					{{ t('assistant', 'Restrict the use of this agent to selected user accounts and groups') }}
 				</NcCheckboxRadioSwitch>
@@ -131,8 +129,6 @@
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
 					:helper-text="t('assistant', 'Shown as the agent\'s status message. Leave it empty to use the default status message. The agent account always shows as online.')" />
-				<NcTextField v-model="editingAgentData.scope"
-					:label="t('assistant', 'Scope (optional)')" />
 				<NcCheckboxRadioSwitch v-model="editingAgentData.restrictAccess" type="switch">
 					{{ t('assistant', 'Restrict the use of this agent to selected user accounts and groups') }}
 				</NcCheckboxRadioSwitch>
@@ -283,8 +279,8 @@ export default {
 			saving: false,
 			deletingAgent: null,
 			alsoDeleteUser: false,
-			newAgent: { name: '', userId: '', personality: '', scope: '', status: '', restrictAccess: false, access: [] },
-			editingAgentData: { id: null, display_name: '', personality: '', scope: '', status: '', restrictAccess: false, access: [] },
+			newAgent: { name: '', userId: '', personality: '', status: '', restrictAccess: false, access: [] },
+			editingAgentData: { id: null, display_name: '', personality: '', status: '', restrictAccess: false, access: [] },
 			accessOptions: [],
 			searchingAccess: false,
 			accessSearchTimeout: null,
@@ -362,7 +358,6 @@ export default {
 				id: agent.id,
 				display_name: agent.display_name,
 				personality: agent.personality ?? '',
-				scope: agent.scope ?? '',
 				// only the custom message is editable, the effective status
 				// falls back to the default one when this is empty
 				status: agent.custom_status ?? '',
@@ -421,7 +416,6 @@ export default {
 					name: this.newAgent.name,
 					userId: this.newAgent.userId,
 					personality: this.newAgent.personality,
-					scope: this.newAgent.scope,
 					status: this.newAgent.status,
 					restrictAccess: this.newAgent.restrictAccess,
 					// without the restriction, an empty access list means that
@@ -443,14 +437,13 @@ export default {
 		},
 		resetCreateModal() {
 			this.showCreateModal = false
-			this.newAgent = { name: '', userId: '', personality: '', scope: '', status: '', restrictAccess: false, access: [] }
+			this.newAgent = { name: '', userId: '', personality: '', status: '', restrictAccess: false, access: [] }
 		},
 		async saveAgent() {
 			this.saving = true
 			try {
 				const response = await axios.put(agentUrl(this.editingAgentData.id), {
 					personality: this.editingAgentData.personality,
-					scope: this.editingAgentData.scope,
 					status: this.editingAgentData.status,
 					restrictAccess: this.editingAgentData.restrictAccess,
 					// without the restriction, an empty access list means that
