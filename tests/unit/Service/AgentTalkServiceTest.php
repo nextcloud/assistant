@@ -88,6 +88,8 @@ class AgentTalkServiceTest extends TestCase {
 		$agent->setUserId(self::AGENT_USER_ID);
 		$this->agentsService->method('getAgentByUserId')->willReturn($agent);
 		$this->agentsService->method('canUserAccessAgent')->willReturn(true);
+		// the handlers check the access through the composed method
+		$this->agentsService->method('canRequesterAccessAgent')->willReturn(true);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$humanUser = $this->createMock(IUser::class);
 		$humanUser->method('getUID')->willReturn(self::HUMAN_USER_ID);
@@ -146,6 +148,8 @@ class AgentTalkServiceTest extends TestCase {
 		$this->agentsService = $this->createMock(AgentsService::class);
 		$this->agentsService->method('getAgentByUserId')->willReturn($agent);
 		$this->agentsService->method('canUserAccessAgent')->willReturn(false);
+		// the handlers check the access through the composed method
+		$this->agentsService->method('canRequesterAccessAgent')->willReturn(false);
 	}
 
 	/**
