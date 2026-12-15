@@ -14,11 +14,11 @@ use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Listener\ChattyLLMTaskListener;
-use OCA\Assistant\Service\AgentTalkService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
 use OCA\Assistant\Service\TaskProcessingService;
+use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
@@ -71,11 +71,11 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				return $session;
 			});
 
-		$this->rebuildListener($this->createMock(AgentTalkService::class));
+		$this->rebuildListener($this->createMock(TeamAgentTalkService::class));
 	}
 
 	private function rebuildListener(
-		AgentTalkService $agentTalkService,
+		TeamAgentTalkService $teamAgentTalkService,
 		?SessionMapper $sessionMapper = null,
 		?NotificationService $notificationService = null,
 		?AssignmentsService $assignmentsService = null,
@@ -84,7 +84,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			$this->messageMapper,
 			$sessionMapper ?? $this->sessionMapper,
 			$this->createMock(TaskProcessingService::class),
-			$agentTalkService,
+			$teamAgentTalkService,
 			$assignmentsService ?? $this->createMock(AssignmentsService::class),
 			$this->logger,
 			$notificationService ?? $this->notificationService,
@@ -210,92 +210,92 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			});
 	}
 
-	private function givenAgentSession(SessionMapper&MockObject $sessionMapper, Session $session): void {
+	private function givenTeamAgentSession(SessionMapper&MockObject $sessionMapper, Session $session): void {
 		$sessionMapper->method('getUserSession')->willReturn($session);
 		$sessionMapper->method('update');
 	}
 
-	public function testAgentReplyReceivesTheAudioTranscript(): void {
+	public function testTeamAgentReplyReceivesTheAudioTranscript(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$session = new Session();
 		$session->setAssignmentId(null);
 		$session->setRequesterUserId('alice');
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 
 		$this->givenUnstoredMessage();
 
-		/** @var AgentTalkService&MockObject $agentTalkService */
-		$agentTalkService = $this->createMock(AgentTalkService::class);
-		$agentTalkService->expects($this->once())
-			->method('postAgentTalkReply')
+		/** @var TeamAgentTalkService&MockObject $teamAgentTalkService */
+		$teamAgentTalkService = $this->createMock(TeamAgentTalkService::class);
+		$teamAgentTalkService->expects($this->once())
+			->method('postTeamAgentTalkReply')
 			->with(
 				$session,
-				'The agent answer',
+				'The team agent answer',
 				null,
-				'Hello agent, what do you hear?',
+				'Hello team agent, what do you hear?',
 				456,
 				[],
 			);
-		$this->rebuildListener($agentTalkService, $sessionMapper);
+		$this->rebuildListener($teamAgentTalkService, $sessionMapper);
 
 		$task = $this->makeAudioTask(
 			['input' => 123, 'confirmation' => 0, 'conversation_token' => ''],
 			[
 				'output' => 456,
-				'output_transcript' => 'The agent answer',
-				'input_transcript' => 'Hello agent, what do you hear?',
+				'output_transcript' => 'The team agent answer',
+				'input_transcript' => 'Hello team agent, what do you hear?',
 			],
 		);
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
-	public function testAgentReplyReceivesNoTranscriptOnConfirmationFollowUp(): void {
+	public function testTeamAgentReplyReceivesNoTranscriptOnConfirmationFollowUp(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$session = new Session();
 		$session->setAssignmentId(null);
 		$session->setRequesterUserId('alice');
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 
 		$this->givenUnstoredMessage();
 
-		/** @var AgentTalkService&MockObject $agentTalkService */
-		$agentTalkService = $this->createMock(AgentTalkService::class);
-		$agentTalkService->expects($this->once())
-			->method('postAgentTalkReply')
+		/** @var TeamAgentTalkService&MockObject $teamAgentTalkService */
+		$teamAgentTalkService = $this->createMock(TeamAgentTalkService::class);
+		$teamAgentTalkService->expects($this->once())
+			->method('postTeamAgentTalkReply')
 			->with(
 				$session,
-				'The agent answer',
+				'The team agent answer',
 				null,
 				null,
 				456,
 				[],
 			);
-		$this->rebuildListener($agentTalkService, $sessionMapper);
+		$this->rebuildListener($teamAgentTalkService, $sessionMapper);
 
 		$task = $this->makeAudioTask(
 			['input' => 123, 'confirmation' => 1, 'conversation_token' => 'token'],
 			[
 				'output' => 456,
-				'output_transcript' => 'The agent answer',
-				'input_transcript' => 'Hello agent, what do you hear?',
+				'output_transcript' => 'The team agent answer',
+				'input_transcript' => 'Hello team agent, what do you hear?',
 			],
 		);
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
-	public function testAgentReplyReceivesTheMultimodalOutputFiles(): void {
+	public function testTeamAgentReplyReceivesTheMultimodalOutputFiles(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$session = new Session();
 		$session->setAssignmentId(null);
 		$session->setRequesterUserId('alice');
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 
 		$this->givenUnstoredMessage();
 
-		/** @var AgentTalkService&MockObject $agentTalkService */
-		$agentTalkService = $this->createMock(AgentTalkService::class);
-		$agentTalkService->expects($this->once())
-			->method('postAgentTalkReply')
+		/** @var TeamAgentTalkService&MockObject $teamAgentTalkService */
+		$teamAgentTalkService = $this->createMock(TeamAgentTalkService::class);
+		$teamAgentTalkService->expects($this->once())
+			->method('postTeamAgentTalkReply')
 			->with(
 				$session,
 				'Here is your image.',
@@ -304,7 +304,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				null,
 				[789, 790],
 			);
-		$this->rebuildListener($agentTalkService, $sessionMapper);
+		$this->rebuildListener($teamAgentTalkService, $sessionMapper);
 
 		$task = new Task(
 			MultimodalContextAgentInteraction::ID,
@@ -354,7 +354,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	public function testAssignmentRunOutputCarriesTheRunHeader(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$session = $this->makeRunSession();
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 		$this->givenUnstoredMessage();
 
 		$promptMessage = new Message();
@@ -367,14 +367,14 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			->method('storeScheduledTaskThread')
 			->with($session, [9]);
 
-		/** @var AgentTalkService&MockObject $agentTalkService */
-		$agentTalkService = $this->createMock(AgentTalkService::class);
-		$agentTalkService->expects($this->once())
+		/** @var TeamAgentTalkService&MockObject $teamAgentTalkService */
+		$teamAgentTalkService = $this->createMock(TeamAgentTalkService::class);
+		$teamAgentTalkService->expects($this->once())
 			->method('getAssignmentRunHeader')
 			->with(1730000000, 'alice')
 			->willReturn('**Run of Mon 24 Nov 2026, 09:00**');
-		$agentTalkService->expects($this->once())
-			->method('postAgentTalkReply')
+		$teamAgentTalkService->expects($this->once())
+			->method('postTeamAgentTalkReply')
 			->with(
 				$session,
 				"**Run of Mon 24 Nov 2026, 09:00**\n\nThe result",
@@ -386,7 +386,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			->willReturnCallback(static function () use ($session): void {
 				$session->setThreadId(777);
 			});
-		$this->rebuildListener($agentTalkService, $sessionMapper, null, $assignmentsService);
+		$this->rebuildListener($teamAgentTalkService, $sessionMapper, null, $assignmentsService);
 
 		$task = $this->makeAgencyTask(
 			['input' => 'Make the weekly report', 'confirmation' => 0, 'conversation_token' => ''],
@@ -406,18 +406,18 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	public function testAssignmentRunConfirmationFollowUpHasNoRunHeader(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$session = $this->makeRunSession();
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 		$this->givenUnstoredMessage();
 
 		/** @var AssignmentsService&MockObject $assignmentsService */
 		$assignmentsService = $this->createMock(AssignmentsService::class);
 		$assignmentsService->expects($this->never())->method('storeScheduledTaskThread');
 
-		/** @var AgentTalkService&MockObject $agentTalkService */
-		$agentTalkService = $this->createMock(AgentTalkService::class);
-		$agentTalkService->expects($this->never())->method('getAssignmentRunHeader');
-		$agentTalkService->expects($this->once())
-			->method('postAgentTalkReply')
+		/** @var TeamAgentTalkService&MockObject $teamAgentTalkService */
+		$teamAgentTalkService = $this->createMock(TeamAgentTalkService::class);
+		$teamAgentTalkService->expects($this->never())->method('getAssignmentRunHeader');
+		$teamAgentTalkService->expects($this->once())
+			->method('postTeamAgentTalkReply')
 			->with(
 				$session,
 				'The follow-up answer',
@@ -426,7 +426,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				null,
 				[],
 			);
-		$this->rebuildListener($agentTalkService, $sessionMapper);
+		$this->rebuildListener($teamAgentTalkService, $sessionMapper);
 
 		$task = $this->makeAgencyTask(
 			['input' => 'Go ahead', 'confirmation' => 1, 'conversation_token' => 'token'],
@@ -440,20 +440,20 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	}
 
 	/**
-	 * Assignments ordered through an agent in Talk are not notified: their run
+	 * Assignments ordered through a team agent in Talk are not notified: their run
 	 * output is delivered in the task's Talk thread instead.
 	 */
 	public function testTalkDeliveredAssignmentRunIsNotNotified(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$session = $this->makeRunSession();
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 		$this->givenUnstoredMessage();
 
 		/** @var NotificationService&MockObject $notificationService */
 		$notificationService = $this->createMock(NotificationService::class);
 		$notificationService->expects($this->never())->method('sendAssignmentNotification');
 
-		$this->rebuildListener($this->createMock(AgentTalkService::class), $sessionMapper, $notificationService);
+		$this->rebuildListener($this->createMock(TeamAgentTalkService::class), $sessionMapper, $notificationService);
 
 		$task = $this->makeAgencyTask(
 			['input' => 'Make the weekly report', 'confirmation' => 0, 'conversation_token' => ''],
@@ -471,7 +471,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$session = new Session();
 		$session->setAssignmentId(9);
 		$session->setRequesterUserId(null);
-		$this->givenAgentSession($sessionMapper, $session);
+		$this->givenTeamAgentSession($sessionMapper, $session);
 		$this->givenUnstoredMessage();
 
 		/** @var NotificationService&MockObject $notificationService */
@@ -479,11 +479,11 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$notificationService->expects($this->once())
 			->method('sendAssignmentNotification');
 
-		/** @var AgentTalkService&MockObject $agentTalkService */
-		$agentTalkService = $this->createMock(AgentTalkService::class);
-		$agentTalkService->expects($this->never())->method('postAgentTalkReply');
+		/** @var TeamAgentTalkService&MockObject $teamAgentTalkService */
+		$teamAgentTalkService = $this->createMock(TeamAgentTalkService::class);
+		$teamAgentTalkService->expects($this->never())->method('postTeamAgentTalkReply');
 
-		$this->rebuildListener($agentTalkService, $sessionMapper, $notificationService);
+		$this->rebuildListener($teamAgentTalkService, $sessionMapper, $notificationService);
 
 		$task = $this->makeAgencyTask(
 			['input' => 'Make the weekly report', 'confirmation' => 0, 'conversation_token' => ''],

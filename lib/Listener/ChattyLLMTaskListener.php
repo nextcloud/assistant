@@ -14,11 +14,11 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
-use OCA\Assistant\Service\AgentTalkService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
 use OCA\Assistant\Service\TaskProcessingService;
+use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\EventDispatcher\Event;
@@ -37,7 +37,7 @@ class ChattyLLMTaskListener implements IEventListener {
 		private MessageMapper $messageMapper,
 		private SessionMapper $sessionMapper,
 		private TaskProcessingService $taskProcessingService,
-		private AgentTalkService $agentTalkService,
+		private TeamAgentTalkService $teamAgentTalkService,
 		private AssignmentsService $assignmentsService,
 		private LoggerInterface $logger,
 		private NotificationService $notificationService,
@@ -87,18 +87,18 @@ class ChattyLLMTaskListener implements IEventListener {
 				$sessionId = (int)$matches[1];
 				$session = $this->getTaskSession($task, $sessionId);
 				if ($session !== null && $session->getAssignmentId() !== null && $session->getRequesterUserId() === null) {
-					// assignments ordered through an agent in Talk are not
+					// assignments ordered through a team agent in Talk are not
 					// notified: the failure is posted in the task's Talk thread
 					$this->notificationService->sendAssignmentNotification(
 						$task->getUserId(), $task, $session
 					);
 				}
-				// in the agent-as-a-user feature, a failure notice is posted
-				// in the agent 1-1 conversation when the generation failed
+				// in the team agent-as-a-user feature, a failure notice is posted
+				// in the team agent 1-1 conversation when the generation failed
 				try {
-					$this->agentTalkService->markGenerationFailed($task->getUserId(), $sessionId);
+					$this->teamAgentTalkService->markGenerationFailed($task->getUserId(), $sessionId);
 				} catch (\Throwable $e) {
-					$this->logger->error('Failed to mark the agent message as failed in Talk', ['exception' => $e]);
+					$this->logger->error('Failed to mark the team agent message as failed in Talk', ['exception' => $e]);
 				}
 			}
 			return;
@@ -159,7 +159,7 @@ class ChattyLLMTaskListener implements IEventListener {
 
 			$taskOutput = $task->getOutput();
 
-			// the transcript of the human's audio input, posted in Talk for agent
+			// the transcript of the human's audio input, posted in Talk for team agent
 			// sessions; not on confirmation follow-ups, where the same audio was
 			// already transcribed when it was first sent. The generated speech
 			// audio of the answer is posted as a Talk voice message in any case.
@@ -270,7 +270,7 @@ class ChattyLLMTaskListener implements IEventListener {
 
 			$assignmentId = $session->getAssignmentId();
 			if ($assignmentId !== null && $session->getRequesterUserId() === null) {
-				// assignments ordered through an agent in Talk are not
+				// assignments ordered through a team agent in Talk are not
 				// notified: the run output is posted in the task's Talk thread
 				$this->notificationService->sendAssignmentNotification(
 					$task->getUserId(), $task, $session
@@ -283,8 +283,8 @@ class ChattyLLMTaskListener implements IEventListener {
 				return;
 			}
 
-			// the requester of tasks created by this agent turn was recorded on
-			// the assignment at creation time (the agent run passes the id of the
+			// the requester of tasks created by this team agent turn was recorded on
+			// the assignment at creation time (the team agent run passes the id of the
 			// task it runs in to the assignment creation endpoint); the task's
 			// Talk thread itself is opened by its first run
 			$isAssignmentRun = $assignmentId !== null;
@@ -294,13 +294,13 @@ class ChattyLLMTaskListener implements IEventListener {
 				&& !$this->isConfirmationFollowUp($task)
 				&& ($runTimestamp = $this->getAssignmentRunTimestamp($sessionId)) !== null) {
 				// each run message of the task thread carries the time of the run
-				$replyContent = $this->agentTalkService->getAssignmentRunHeader($runTimestamp, (string)$session->getRequesterUserId())
+				$replyContent = $this->teamAgentTalkService->getAssignmentRunHeader($runTimestamp, (string)$session->getRequesterUserId())
 					. "\n\n" . $replyContent;
 			}
 
-			// in the agent-as-a-user feature, the generated message is posted
+			// in the team agent-as-a-user feature, the generated message is posted
 			// in the 1-1 Talk conversation with the human user
-			$this->agentTalkService->postAgentTalkReply(
+			$this->teamAgentTalkService->postTeamAgentTalkReply(
 				$session,
 				$replyContent,
 				$pendingActions,

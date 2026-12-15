@@ -33,18 +33,18 @@ use OCP\DB\Types;
  * @method \void setRoomToken(?string $roomToken)
  * @method \int|null getThreadId()
  * @method \void setThreadId(?int $threadId)
- * @method \string|null getAgentSeenRoomToken()
- * @method \void setAgentSeenRoomToken(?string $agentSeenRoomToken)
- * @method \int|null getAgentSeenCommentId()
- * @method \void setAgentSeenCommentId(?int $agentSeenCommentId)
+ * @method \string|null getTeamAgentSeenRoomToken()
+ * @method \void setTeamAgentSeenRoomToken(?string $agentSeenRoomToken)
+ * @method \int|null getTeamAgentSeenCommentId()
+ * @method \void setTeamAgentSeenCommentId(?int $agentSeenCommentId)
  * @method \string|null getAgencyConfirmationRoomToken()
  * @method \void setAgencyConfirmationRoomToken(?string $agencyConfirmationRoomToken)
  * @method \int|null getAgencyConfirmationCommentId()
  * @method \void setAgencyConfirmationCommentId(?int $agencyConfirmationCommentId)
- * @method \string|null getAgentExplanationRoomToken()
- * @method \void setAgentExplanationRoomToken(?string $agentExplanationRoomToken)
- * @method \int|null getAgentExplanationMessageId()
- * @method \void setAgentExplanationMessageId(?int $agentExplanationMessageId)
+ * @method \string|null getTeamAgentReplyRoomToken()
+ * @method \void setTeamAgentReplyRoomToken(?string $agentExplanationRoomToken)
+ * @method \int|null getTeamAgentReplyMessageId()
+ * @method \void setTeamAgentReplyMessageId(?int $agentExplanationMessageId)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
@@ -82,14 +82,14 @@ class Session extends Entity implements \JsonSerializable {
 	protected $assignmentId;
 
 	/**
-	 * When the session is owned by an agent (agent-as-a-user feature): the NC user id
-	 * of the human user the agent converses with
+	 * When the session is owned by a team agent (team agent-as-a-user feature): the NC user id
+	 * of the human user the team agent converses with
 	 * @var ?string
 	 */
 	protected $requesterUserId;
 
 	/**
-	 * When the session is used by an agent through Talk: the token of the
+	 * When the session is used by a team agent through Talk: the token of the
 	 * Talk room where the conversation started (the 1-1 conversation for
 	 * direct messages, the origin room for mentions)
 	 * @var ?string
@@ -97,21 +97,21 @@ class Session extends Entity implements \JsonSerializable {
 	protected $roomToken;
 
 	/**
-	 * When the session is used by an agent through Talk: the id of the Talk thread for this session
+	 * When the session is used by a team agent through Talk: the id of the Talk thread for this session
 	 * @var ?int
 	 */
 	protected $threadId;
 
 	/**
-	 * The Talk room + comment of the last human message read by the agent,
+	 * The Talk room + comment of the last human message read by the team agent,
 	 * used to post the failure notice and the origin room pointer message
 	 * once the requested message generation completed/failed
 	 * @var ?string
 	 */
-	protected $agentSeenRoomToken;
+	protected $teamAgentSeenRoomToken;
 
 	/** @var ?int */
-	protected $agentSeenCommentId;
+	protected $teamAgentSeenCommentId;
 
 	/**
 	 * The Talk room + comment of the pending confirmation message
@@ -131,10 +131,10 @@ class Session extends Entity implements \JsonSerializable {
 	 * fails or is stopped
 	 * @var ?string
 	 */
-	protected $agentExplanationRoomToken;
+	protected $teamAgentReplyRoomToken;
 
 	/** @var ?int */
-	protected $agentExplanationMessageId;
+	protected $teamAgentReplyMessageId;
 
 	public static $columns = [
 		'id',
@@ -150,12 +150,12 @@ class Session extends Entity implements \JsonSerializable {
 		'requester_user_id',
 		'room_token',
 		'thread_id',
-		'agent_seen_room_token',
-		'agent_seen_comment_id',
+		'team_agent_seen_room_token',
+		'team_agent_seen_comment_id',
 		'agency_confirmation_room_token',
 		'agency_confirmation_comment_id',
-		'agent_explanation_room_token',
-		'agent_explanation_message_id',
+		'team_agent_reply_room_token',
+		'team_agent_reply_message_id',
 	];
 	public static $fields = [
 		'id',
@@ -171,12 +171,12 @@ class Session extends Entity implements \JsonSerializable {
 		'requesterUserId',
 		'roomToken',
 		'threadId',
-		'agentSeenRoomToken',
-		'agentSeenCommentId',
+		'teamAgentSeenRoomToken',
+		'teamAgentSeenCommentId',
 		'agencyConfirmationRoomToken',
 		'agencyConfirmationCommentId',
-		'agentExplanationRoomToken',
-		'agentExplanationMessageId',
+		'teamAgentReplyRoomToken',
+		'teamAgentReplyMessageId',
 	];
 
 	public function __construct() {
@@ -192,12 +192,12 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('requesterUserId', Types::STRING);
 		$this->addType('roomToken', Types::STRING);
 		$this->addType('threadId', Types::BIGINT);
-		$this->addType('agentSeenRoomToken', Types::STRING);
-		$this->addType('agentSeenCommentId', Types::BIGINT);
+		$this->addType('teamAgentSeenRoomToken', Types::STRING);
+		$this->addType('teamAgentSeenCommentId', Types::BIGINT);
 		$this->addType('agencyConfirmationRoomToken', Types::STRING);
 		$this->addType('agencyConfirmationCommentId', Types::BIGINT);
-		$this->addType('agentExplanationRoomToken', Types::STRING);
-		$this->addType('agentExplanationMessageId', Types::BIGINT);
+		$this->addType('teamAgentReplyRoomToken', Types::STRING);
+		$this->addType('teamAgentReplyMessageId', Types::BIGINT);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -216,12 +216,12 @@ class Session extends Entity implements \JsonSerializable {
 			'requester_user_id' => $this->getRequesterUserId(),
 			'room_token' => $this->getRoomToken(),
 			'thread_id' => $this->getThreadId(),
-			'agent_seen_room_token' => $this->getAgentSeenRoomToken(),
-			'agent_seen_comment_id' => $this->getAgentSeenCommentId(),
+			'team_agent_seen_room_token' => $this->getTeamAgentSeenRoomToken(),
+			'team_agent_seen_comment_id' => $this->getTeamAgentSeenCommentId(),
 			'agency_confirmation_room_token' => $this->getAgencyConfirmationRoomToken(),
 			'agency_confirmation_comment_id' => $this->getAgencyConfirmationCommentId(),
-			'agent_explanation_room_token' => $this->getAgentExplanationRoomToken(),
-			'agent_explanation_message_id' => $this->getAgentExplanationMessageId(),
+			'team_agent_reply_room_token' => $this->getTeamAgentReplyRoomToken(),
+			'team_agent_reply_message_id' => $this->getTeamAgentReplyMessageId(),
 		];
 	}
 

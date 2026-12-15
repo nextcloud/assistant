@@ -16,9 +16,9 @@ use OCP\IUserManager;
 use OCP\Security\Events\GenerateSecurePasswordEvent;
 
 /**
- * Provisioning of the Nextcloud user account backing an agent
+ * Provisioning of the Nextcloud user account backing a team agent
  */
-class AgentUserService {
+class TeamAgentUserService {
 
 	private const PASSWORD_LENGTH = 40;
 	/** The display name column of the default database backend is limited to 64 characters */
@@ -32,25 +32,25 @@ class AgentUserService {
 	}
 
 	/**
-	 * Create the NC user used by an agent, if it does not exist yet.
+	 * Create the NC user used by a team agent, if it does not exist yet.
 	 * The user gets a random password that is never shown or stored,
 	 * so the account cannot be used to log in.
 	 *
 	 * @return IUser
-	 * @throws AgentUserException if the user id is not available or creation failed
+	 * @throws TeamAgentUserException if the user id is not available or creation failed
 	 */
-	public function createAgentUser(string $name, string $userId): IUser {
+	public function createTeamAgentUser(string $name, string $userId): IUser {
 		$userId = trim(mb_strtolower($userId));
 		if (!preg_match('/^[a-z0-9_\.\-@]+$/', $userId)) {
-			throw new AgentUserException($this->l10n->t('Invalid agent user id. Allowed characters: lowercase letters, digits, dot, dash, underscore and @'));
+			throw new TeamAgentUserException($this->l10n->t('Invalid team agent user id. Allowed characters: lowercase letters, digits, dot, dash, underscore and @'));
 		}
 		if ($this->userManager->userExists($userId)) {
-			throw new AgentUserException($this->l10n->t('The user id "%s" already exists. Please choose another one.', [$userId]));
+			throw new TeamAgentUserException($this->l10n->t('The user id "%s" already exists. Please choose another one.', [$userId]));
 		}
 		if (mb_strlen($name) > self::MAX_DISPLAY_NAME_LENGTH) {
 			// the account creation must fail before the user is created, so
 			// the admin can retry with a shorter name and the same id
-			throw new AgentUserException($this->l10n->t('The display name is too long'));
+			throw new TeamAgentUserException($this->l10n->t('The display name is too long'));
 		}
 
 		// a password policy app provides a compliant password through the event;
@@ -64,18 +64,18 @@ class AgentUserService {
 		} catch (\Exception $e) {
 			// do not leave a half-created account behind: the admin must be
 			// able to retry with a shorter name or another id
-			$this->deleteAgentUser($userId);
-			throw new AgentUserException($this->l10n->t('Failed to create the agent user "%s"', [$userId]) . ': ' . $e->getMessage(), previous: $e);
+			$this->deleteTeamAgentUser($userId);
+			throw new TeamAgentUserException($this->l10n->t('Failed to create the team agent user "%s"', [$userId]) . ': ' . $e->getMessage(), previous: $e);
 		}
 		return $user;
 	}
 
 	/**
-	 * Delete the NC user backing an agent, when it exists.
-	 * Used when an agent creation failed after its user account was created,
+	 * Delete the NC user backing a team agent, when it exists.
+	 * Used when a team agent creation failed after its user account was created,
 	 * to not leave an orphan account behind.
 	 */
-	public function deleteAgentUser(string $userId): void {
+	public function deleteTeamAgentUser(string $userId): void {
 		$user = $this->userManager->get(trim(mb_strtolower($userId)));
 		if ($user !== null) {
 			$user->delete();

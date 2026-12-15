@@ -4017,13 +4017,13 @@
                 }
             }
         },
-        "/ocs/v2.php/apps/assistant/api/{apiVersion}/agents": {
+        "/ocs/v2.php/apps/assistant/api/{apiVersion}/team-agents": {
             "get": {
-                "operationId": "agents_api-list-agents",
-                "summary": "List all agents (admin only)",
+                "operationId": "team_agents_api-list-team-agents",
+                "summary": "List all team agents (admin only)",
                 "description": "This endpoint requires admin access",
                 "tags": [
-                    "agents"
+                    "team-agents"
                 ],
                 "security": [
                     {
@@ -4059,7 +4059,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Agents returned",
+                        "description": "TeamAgent returned",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4081,10 +4081,10 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "agents"
+                                                        "team_agents"
                                                     ],
                                                     "properties": {
-                                                        "agents": {
+                                                        "team_agents": {
                                                             "type": "array",
                                                             "items": {
                                                                 "type": "object",
@@ -4242,11 +4242,11 @@
                 }
             },
             "post": {
-                "operationId": "agents_api-create-agent",
-                "summary": "Create an agent (admin only)",
+                "operationId": "team_agents_api-create-team-agent",
+                "summary": "Create a team agent (admin only)",
                 "description": "A dedicated Nextcloud user is created in the default database backend.\nThis endpoint requires admin access",
                 "tags": [
-                    "agents"
+                    "team-agents"
                 ],
                 "security": [
                     {
@@ -4266,22 +4266,22 @@
                                     "name": {
                                         "type": "string",
                                         "default": "",
-                                        "description": "The name of the agent"
+                                        "description": "The name of the team agent"
                                     },
                                     "userId": {
                                         "type": "string",
                                         "default": "",
-                                        "description": "The user id of the agent's dedicated Nextcloud user, which must not exist yet"
+                                        "description": "The user id of the team agent's dedicated Nextcloud user, which must not exist yet"
                                     },
                                     "personality": {
                                         "type": "string",
                                         "default": "",
-                                        "description": "The agent's system prompt"
+                                        "description": "The team agent's system prompt"
                                     },
                                     "accessUsers": {
                                         "type": "array",
                                         "default": [],
-                                        "description": "User ids that may access the agent",
+                                        "description": "User ids that may access the team agent",
                                         "items": {
                                             "type": "string"
                                         }
@@ -4289,7 +4289,7 @@
                                     "accessGroups": {
                                         "type": "array",
                                         "default": [],
-                                        "description": "Group ids that may access the agent",
+                                        "description": "Group ids that may access the team agent",
                                         "items": {
                                             "type": "string"
                                         }
@@ -4297,12 +4297,12 @@
                                     "restrictAccess": {
                                         "type": "boolean",
                                         "default": false,
-                                        "description": "When true, only the listed users and groups may access the agent"
+                                        "description": "When true, only the listed users and groups may access the team agent"
                                     },
                                     "status": {
                                         "type": "string",
                                         "default": "",
-                                        "description": "The user status message shown for the agent (empty = default status message)"
+                                        "description": "The user status message shown for the team agent (empty = default status message)"
                                     }
                                 }
                             }
@@ -4335,7 +4335,7 @@
                 ],
                 "responses": {
                     "201": {
-                        "description": "Agent created",
+                        "description": "TeamAgent created",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4357,10 +4357,10 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "agent"
+                                                        "team_agent"
                                                     ],
                                                     "properties": {
-                                                        "agent": {
+                                                        "team_agent": {
                                                             "type": "object",
                                                             "required": [
                                                                 "id",
@@ -4523,7 +4523,7 @@
                         }
                     },
                     "500": {
-                        "description": "Agent creation failed",
+                        "description": "TeamAgent creation failed",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4591,13 +4591,13 @@
                 }
             }
         },
-        "/ocs/v2.php/apps/assistant/api/{apiVersion}/agents/{id}": {
+        "/ocs/v2.php/apps/assistant/api/{apiVersion}/team-agents/{id}": {
             "put": {
-                "operationId": "agents_api-update-agent",
-                "summary": "Update an agent (admin only)",
+                "operationId": "team_agents_api-update-team-agent",
+                "summary": "Update a team agent (admin only)",
                 "description": "This endpoint requires admin access",
                 "tags": [
-                    "agents"
+                    "team-agents"
                 ],
                 "security": [
                     {
@@ -4624,7 +4624,7 @@
                                         "type": "array",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "When not null, replaces the user ids that may access the agent",
+                                        "description": "When not null, replaces the user ids that may access the team agent",
                                         "items": {
                                             "type": "string"
                                         }
@@ -4633,7 +4633,7 @@
                                         "type": "array",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "When not null, replaces the group ids that may access the agent",
+                                        "description": "When not null, replaces the group ids that may access the team agent",
                                         "items": {
                                             "type": "string"
                                         }
@@ -4642,13 +4642,13 @@
                                         "type": "boolean",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "When not null, replaces whether only the listed users and groups may access the agent; a restricted agent without any listed user or group cannot be used by anybody"
+                                        "description": "When not null, replaces whether only the listed users and groups may access the team agent; a restricted team agent without any listed user or group cannot be used by anybody"
                                     },
                                     "status": {
                                         "type": "string",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "When not null, replaces the user status message shown for the agent (empty = default status message)"
+                                        "description": "When not null, replaces the user status message shown for the team agent (empty = default status message)"
                                     }
                                 }
                             }
@@ -4671,7 +4671,7 @@
                     {
                         "name": "id",
                         "in": "path",
-                        "description": "The agent id",
+                        "description": "The team agent id",
                         "required": true,
                         "schema": {
                             "type": "integer",
@@ -4691,7 +4691,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Agent updated",
+                        "description": "TeamAgent updated",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4713,10 +4713,10 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "agent"
+                                                        "team_agent"
                                                     ],
                                                     "properties": {
-                                                        "agent": {
+                                                        "team_agent": {
                                                             "type": "object",
                                                             "required": [
                                                                 "id",
@@ -4879,7 +4879,7 @@
                         }
                     },
                     "404": {
-                        "description": "Agent not found",
+                        "description": "TeamAgent not found",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4917,7 +4917,7 @@
                         }
                     },
                     "500": {
-                        "description": "Agent update failed",
+                        "description": "TeamAgent update failed",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -4985,11 +4985,11 @@
                 }
             },
             "delete": {
-                "operationId": "agents_api-delete-agent",
-                "summary": "Delete an agent (admin only)",
+                "operationId": "team_agents_api-delete-team-agent",
+                "summary": "Delete a team agent (admin only)",
                 "description": "This endpoint requires admin access",
                 "tags": [
-                    "agents"
+                    "team-agents"
                 ],
                 "security": [
                     {
@@ -5015,7 +5015,7 @@
                     {
                         "name": "id",
                         "in": "path",
-                        "description": "The agent id",
+                        "description": "The team agent id",
                         "required": true,
                         "schema": {
                             "type": "integer",
@@ -5045,7 +5045,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Agent deleted",
+                        "description": "TeamAgent deleted",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -5146,7 +5146,7 @@
                         }
                     },
                     "404": {
-                        "description": "Agent not found",
+                        "description": "TeamAgent not found",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -5184,7 +5184,7 @@
                         }
                     },
                     "500": {
-                        "description": "Agent deletion failed",
+                        "description": "TeamAgent deletion failed",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -9971,7 +9971,7 @@
                                         "format": "int64",
                                         "nullable": true,
                                         "default": null,
-                                        "description": "The id of the TaskProcessing task during which the assignment is created by an agent. The requester is resolved from that task and run results are delivered in the requester's Talk thread. Omit when the assignment is created directly by a human"
+                                        "description": "The id of the TaskProcessing task during which the assignment is created by a team agent. The requester is resolved from that task and run results are delivered in the requester's Talk thread. Omit when the assignment is created directly by a human"
                                     }
                                 }
                             }
@@ -11487,8 +11487,8 @@
     },
     "tags": [
         {
-            "name": "agents_api",
-            "description": "CRUD access to the agents of the \"agent as a user\" feature (admin only)"
+            "name": "team_agents_api",
+            "description": "CRUD access to the team agents of the \"team agent as a user\" feature (admin only)"
         }
     ]
 }

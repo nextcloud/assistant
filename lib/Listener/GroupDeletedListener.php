@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Listener;
 
-use OCA\Assistant\Service\AgentsService;
+use OCA\Assistant\Service\TeamAgentsService;
 use OCP\DB\Exception;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
@@ -22,7 +22,7 @@ use Psr\Log\LoggerInterface;
 class GroupDeletedListener implements IEventListener {
 
 	public function __construct(
-		private AgentsService $agentsService,
+		private TeamAgentsService $teamAgentsService,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -33,9 +33,9 @@ class GroupDeletedListener implements IEventListener {
 		}
 
 		try {
-			$this->agentsService->deleteAgentAclEntries(AgentsService::ACL_TYPE_GROUP, $event->getGroup()->getGid());
+			$this->teamAgentsService->deleteTeamAgentAclEntries(TeamAgentsService::ACL_TYPE_GROUP, $event->getGroup()->getGid());
 		} catch (Exception $e) {
-			$this->logger->error('Error while deleting the agent ACL entries of group ' . $event->getGroup()->getGid(), ['exception' => $e]);
+			$this->logger->error('Error while deleting the team agent ACL entries of group ' . $event->getGroup()->getGid(), ['exception' => $e]);
 		}
 	}
 }

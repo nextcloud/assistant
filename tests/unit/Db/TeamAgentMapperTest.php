@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests;
 
-use OCA\Assistant\Db\AgentMapper;
+use OCA\Assistant\Db\TeamAgentMapper;
 use OCP\DB\IResult;
 use OCP\DB\QueryBuilder\IExpressionBuilder;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -17,7 +17,7 @@ use OCP\IDBConnection;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-class AgentMapperTest extends TestCase {
+class TeamAgentMapperTest extends TestCase {
 
 	/**
 	 * @dataProvider evaluateAclDataProvider
@@ -25,7 +25,7 @@ class AgentMapperTest extends TestCase {
 	 * @param list<string> $groupIds
 	 */
 	public function testEvaluateAcl(array $entries, bool $restricted, string $userId, array $groupIds, bool $expected) {
-		self::assertEquals($expected, AgentMapper::evaluateAcl($entries, $restricted, $userId, $groupIds));
+		self::assertEquals($expected, TeamAgentMapper::evaluateAcl($entries, $restricted, $userId, $groupIds));
 	}
 
 	public static function evaluateAclDataProvider(): array {
@@ -34,7 +34,7 @@ class AgentMapperTest extends TestCase {
 		return [
 			// an empty access list grants access to everybody
 			[[], false, 'alice', [], true],
-			// ...unless the agent is restricted: then nobody has access
+			// ...unless the team agent is restricted: then nobody has access
 			[[], true, 'alice', ['devs'], false],
 			// a non-empty access list grants access to the listed users
 			[[$userEntry], false, 'alice', [], true],
@@ -48,12 +48,12 @@ class AgentMapperTest extends TestCase {
 	}
 
 	/**
-	 * The access check must fail closed when the agent row is gone, e.g. the
-	 * agent was deleted while a Talk handler was still running with the
-	 * loaded agent: an empty access list of a missing agent must not be read
+	 * The access check must fail closed when the team agent row is gone, e.g. the
+	 * team agent was deleted while a Talk handler was still running with the
+	 * loaded team agent: an empty access list of a missing team agent must not be read
 	 * as "every user has access".
 	 */
-	public function testCanUserAccessDeniesAccessWhenTheAgentRowIsMissing(): void {
+	public function testCanUserAccessDeniesAccessWhenTheTeamAgentRowIsMissing(): void {
 		/** @var IResult&MockObject $aclResult */
 		$aclResult = $this->createMock(IResult::class);
 		$aclResult->method('fetchAssociative')->willReturn(false);
@@ -75,7 +75,7 @@ class AgentMapperTest extends TestCase {
 		$db = $this->createMock(IDBConnection::class);
 		$db->method('getQueryBuilder')->willReturn($queryBuilder);
 
-		$mapper = new AgentMapper($db);
+		$mapper = new TeamAgentMapper($db);
 		self::assertFalse($mapper->canUserAccess(1, 'alice', ['devs']));
 	}
 }

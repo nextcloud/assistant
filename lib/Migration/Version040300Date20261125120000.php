@@ -28,8 +28,8 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 		$schema = $schemaClosure();
 		$schemaChanged = false;
 
-		if (!$schema->hasTable('assistant_agents')) {
-			$table = $schema->createTable('assistant_agents');
+		if (!$schema->hasTable('assistant_team_agents')) {
+			$table = $schema->createTable('assistant_team_agents');
 			$table->addColumn('id', Types::BIGINT, [
 				'autoincrement' => true,
 				'notnull' => true,
@@ -43,27 +43,27 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 			$table->addColumn('personality', Types::TEXT, [
 				'notnull' => false,
 			]);
-			// whether the agent access list is a restriction:
-			// an empty list of a restricted agent means nobody has access,
-			// an empty list of a non-restricted agent means everybody has access
+			// whether the team agent access list is a restriction:
+			// an empty list of a restricted team agent means nobody has access,
+			// an empty list of a non-restricted team agent means everybody has access
 			$table->addColumn('restricted', Types::SMALLINT, [
 				'notnull' => true,
 				'default' => 0,
 			]);
 			$table->setPrimaryKey(['id']);
-			$table->addUniqueIndex(['user_id'], 'assistant_agents_user_id');
+			$table->addUniqueIndex(['user_id'], 'assistant_team_agents_user_id');
 			$schemaChanged = true;
 		}
 
-		if (!$schema->hasTable('assistant_agents_acl')) {
-			$table = $schema->createTable('assistant_agents_acl');
+		if (!$schema->hasTable('assistant_team_agents_acl')) {
+			$table = $schema->createTable('assistant_team_agents_acl');
 			$table->addColumn('id', Types::BIGINT, [
 				'autoincrement' => true,
 				'notnull' => true,
 				'length' => 20,
 				'unsigned' => true,
 			]);
-			$table->addColumn('agent_id', Types::BIGINT, [
+			$table->addColumn('team_agent_id', Types::BIGINT, [
 				'notnull' => true,
 				'length' => 20,
 				'unsigned' => true,
@@ -78,14 +78,14 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 				'length' => 64,
 			]);
 			$table->setPrimaryKey(['id']);
-			$table->addIndex(['agent_id'], 'assistant_agents_acl_agent');
+			$table->addIndex(['team_agent_id'], 'team_agents_acl_agent');
 			$schemaChanged = true;
 		}
 
 		if ($schema->hasTable('assistant_chat_sns')) {
 			$table = $schema->getTable('assistant_chat_sns');
-			// agent sessions are owned by the agent user account,
-			// requester_user_id is the id of the human user the agent converses with
+			// team agent sessions are owned by the team agent user account,
+			// requester_user_id is the id of the human user the team agent converses with
 			if (!$table->hasColumn('requester_user_id')) {
 				$table->addColumn('requester_user_id', Types::STRING, [
 					'notnull' => false,
@@ -108,17 +108,17 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 				]);
 				$schemaChanged = true;
 			}
-			// the Talk room + message of the last human message read by the agent,
+			// the Talk room + message of the last human message read by the team agent,
 			// so it can be replaced by the generated answer state (✅/🔴)
-			if (!$table->hasColumn('agent_seen_room_token')) {
-				$table->addColumn('agent_seen_room_token', Types::STRING, [
+			if (!$table->hasColumn('team_agent_seen_room_token')) {
+				$table->addColumn('team_agent_seen_room_token', Types::STRING, [
 					'notnull' => false,
 					'length' => 64,
 				]);
 				$schemaChanged = true;
 			}
-			if (!$table->hasColumn('agent_seen_comment_id')) {
-				$table->addColumn('agent_seen_comment_id', Types::BIGINT, [
+			if (!$table->hasColumn('team_agent_seen_comment_id')) {
+				$table->addColumn('team_agent_seen_comment_id', Types::BIGINT, [
 					'notnull' => false,
 					'length' => 20,
 					'unsigned' => true,
@@ -145,16 +145,18 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 			}
 			// the Talk room + message of the pending "generating an answer"
 			// explanation, so it can be deleted again when the answer is
-			// posted or the generation fails or is stopped
-			if (!$table->hasColumn('agent_explanation_room_token')) {
-				$table->addColumn('agent_explanation_room_token', Types::STRING, [
+			// posted or the generation fails or is stopped.
+			// Named "reply" instead of "team agent explanation" to stay
+			// within the 30-byte identifier limit of Oracle
+			if (!$table->hasColumn('team_agent_reply_room_token')) {
+				$table->addColumn('team_agent_reply_room_token', Types::STRING, [
 					'notnull' => false,
 					'length' => 64,
 				]);
 				$schemaChanged = true;
 			}
-			if (!$table->hasColumn('agent_explanation_message_id')) {
-				$table->addColumn('agent_explanation_message_id', Types::BIGINT, [
+			if (!$table->hasColumn('team_agent_reply_message_id')) {
+				$table->addColumn('team_agent_reply_message_id', Types::BIGINT, [
 					'notnull' => false,
 					'length' => 20,
 					'unsigned' => true,
@@ -162,7 +164,7 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 				$schemaChanged = true;
 			}
 			if (!$table->hasIndex('assistant_chat_requester_idx')) {
-				// speeds up the agent session lookups by agent user, requester
+				// speeds up the team agent session lookups by team agent user, requester
 				// and origin room. Not unique: Oracle considers the rows of a
 				// composite unique index as duplicates when their non-null
 				// columns match and the others are NULL, and the concurrent
@@ -170,24 +172,24 @@ class Version040300Date20261125120000 extends SimpleMigrationStep {
 				$table->addIndex(['user_id', 'requester_user_id', 'room_token'], 'assistant_chat_requester_idx');
 				$schemaChanged = true;
 			}
-			// the agent session of a Talk thread is looked up on every
+			// the team agent session of a Talk thread is looked up on every
 			// message posted in the thread
 			if (!$table->hasIndex('assistant_chat_thread_idx')) {
 				$table->addIndex(['user_id', 'thread_id'], 'assistant_chat_thread_idx');
 				$schemaChanged = true;
 			}
-			// the agent session of a pending generation explanation is looked
+			// the team agent session of a pending generation explanation is looked
 			// up when the explanation is edited or its stop button used
 			if (!$table->hasIndex('assistant_chat_explanation_idx')) {
-				$table->addIndex(['agent_explanation_room_token', 'agent_explanation_message_id'], 'assistant_chat_explanation_idx');
+				$table->addIndex(['team_agent_reply_room_token', 'team_agent_reply_message_id'], 'assistant_chat_explanation_idx');
 				$schemaChanged = true;
 			}
 		}
 
 		if ($schema->hasTable('assistant_assignments')) {
 			$table = $schema->getTable('assistant_assignments');
-			// the human who ordered the task through an agent in Talk, and the
-			// Talk thread of the agent's 1-1 conversation where the run results
+			// the human who ordered the task through a team agent in Talk, and the
+			// Talk thread of the team agent's 1-1 conversation where the run results
 			// are delivered; null for assignments created in the web UI
 			if (!$table->hasColumn('requester_user_id')) {
 				$table->addColumn('requester_user_id', Types::STRING, [

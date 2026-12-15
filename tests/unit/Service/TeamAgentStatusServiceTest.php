@@ -9,7 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
-use OCA\Assistant\Service\AgentStatusService;
+use OCA\Assistant\Service\TeamAgentStatusService;
 use OCA\UserStatus\Db\UserStatus;
 use OCA\UserStatus\Service\StatusService;
 use OCP\App\IAppManager;
@@ -22,14 +22,14 @@ use Psr\Container\ContainerInterface;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
-class AgentStatusServiceTest extends TestCase {
+class TeamAgentStatusServiceTest extends TestCase {
 
 	private IAppManager&MockObject $appManager;
 	private ContainerInterface&MockObject $container;
 	private IFactory&MockObject $l10nFactory;
 	private LoggerInterface&MockObject $logger;
 	private StatusService&MockObject $userStatusService;
-	private AgentStatusService $service;
+	private TeamAgentStatusService $service;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -54,8 +54,8 @@ class AgentStatusServiceTest extends TestCase {
 		$this->service = $this->getService();
 	}
 
-	private function getService(): AgentStatusService {
-		return new AgentStatusService(
+	private function getService(): TeamAgentStatusService {
+		return new TeamAgentStatusService(
 			$this->appManager,
 			$this->container,
 			$this->l10nFactory,
@@ -66,7 +66,7 @@ class AgentStatusServiceTest extends TestCase {
 	private function stubDefaultStatusTranslation(string $translated): void {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')
-			->with(AgentStatusService::DEFAULT_STATUS_MESSAGE)
+			->with(TeamAgentStatusService::DEFAULT_STATUS_MESSAGE)
 			->willReturn($translated);
 		$this->l10nFactory->method('findGenericLanguage')
 			->with('assistant')
@@ -108,7 +108,7 @@ class AgentStatusServiceTest extends TestCase {
 		$this->assertSame('translated default', $this->getService()->getStatus('bob'));
 	}
 
-	public function testSetAgentStatusSetsOnlinePresenceAndTheMessage(): void {
+	public function testSetTeamAgentStatusSetsOnlinePresenceAndTheMessage(): void {
 		$this->userStatusService->expects($this->once())
 			->method('setStatus')
 			->with('bob', IUserStatus::ONLINE, null, true);
@@ -116,10 +116,10 @@ class AgentStatusServiceTest extends TestCase {
 			->method('setCustomMessage')
 			->with('bob', null, 'Hello', null);
 
-		$this->service->setAgentStatus('bob', 'Hello');
+		$this->service->setTeamAgentStatus('bob', 'Hello');
 	}
 
-	public function testSetAgentStatusClearsTheMessage(): void {
+	public function testSetTeamAgentStatusClearsTheMessage(): void {
 		$this->userStatusService->expects($this->once())
 			->method('setStatus')
 			->with('bob', IUserStatus::ONLINE, null, true);
@@ -129,15 +129,15 @@ class AgentStatusServiceTest extends TestCase {
 		$this->userStatusService->expects($this->never())
 			->method('setCustomMessage');
 
-		$this->service->setAgentStatus('bob', '');
+		$this->service->setTeamAgentStatus('bob', '');
 	}
 
-	public function testSetAgentStatusIsANoOpWhenUserStatusIsDisabled(): void {
+	public function testSetTeamAgentStatusIsANoOpWhenUserStatusIsDisabled(): void {
 		$this->appManager = $this->createMock(IAppManager::class);
 		$this->appManager->method('isInstalled')->willReturn(false);
 		$this->container->expects($this->never())->method('get');
 
-		$this->getService()->setAgentStatus('bob', 'Hello');
+		$this->getService()->setTeamAgentStatus('bob', 'Hello');
 	}
 
 	public function testSettingTheStatusFailureIsLoggedAndIgnored(): void {
@@ -145,7 +145,7 @@ class AgentStatusServiceTest extends TestCase {
 			->willThrowException(new \Exception('boom'));
 		$this->logger->expects($this->once())->method('warning');
 
-		$this->service->setAgentStatus('bob', 'Hello');
+		$this->service->setTeamAgentStatus('bob', 'Hello');
 	}
 
 	public function testTheUserStatusServiceIsOnlyResolvedOnce(): void {
@@ -154,8 +154,8 @@ class AgentStatusServiceTest extends TestCase {
 			->with(StatusService::class)
 			->willReturn($this->userStatusService);
 
-		$this->service->setAgentStatus('bob', 'Hello');
-		$this->service->setAgentStatus('bob', 'Hello');
+		$this->service->setTeamAgentStatus('bob', 'Hello');
+		$this->service->setTeamAgentStatus('bob', 'Hello');
 	}
 
 	public function testContainerFailureFallsBackToTheDefaultMessage(): void {

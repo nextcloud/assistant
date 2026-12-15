@@ -10,10 +10,10 @@ declare(strict_types=1);
 namespace OCA\Assistant\Service;
 
 use DateTime;
-use OCA\Assistant\Db\Agent;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\TeamAgent;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Comments\IComment;
 use OCP\DB\Exception;
@@ -36,7 +36,7 @@ use Psr\Log\LoggerInterface;
  * Talk integration uses OCA\Talk classes which are internal API.
  * The integration is disabled (this service does nothing) when Talk is not available.
  */
-class AgentTalkService {
+class TeamAgentTalkService {
 
 	public const CONFIRMATION_REFERENCE_PREFIX = 'assistant-conf:';
 	public const REACTION_APPROVE = '👍';
@@ -50,19 +50,19 @@ class AgentTalkService {
 	/**
 	 * Talk does not post a generic "file_shared" system message for the
 	 * folder-level room share created by its attachment endpoint, because
-	 * that endpoint posts its own file_shared message like the agent does.
+	 * that endpoint posts its own file_shared message like the team agent does.
 	 */
 	private const TALK_ATTACHMENT_FOLDER_ROUTE = 'ocs.spreed.chat.postattachmenttoroom';
 
 	public function __construct(
 		private IUserManager $userManager,
-		private AgentsService $agentsService,
+		private TeamAgentsService $teamAgentsService,
 		private ChatService $chatService,
 		private SessionMapper $sessionMapper,
 		private IURLGenerator $urlGenerator,
 		private IL10N $l10n,
 		private AgencyActionService $agencyActionService,
-		private AgentTalkFileService $agentTalkFileService,
+		private TeamAgentTalkFileService $teamAgentTalkFileService,
 		private TaskProcessingService $taskProcessingService,
 		private LoggerInterface $logger,
 		private IConfig $config,
@@ -74,8 +74,8 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Handle a Talk message that mentions an agent user
-	 * or is a direct message in a 1-1 conversation with an agent user.
+	 * Handle a Talk message that mentions a team agent user
+	 * or is a direct message in a 1-1 conversation with a team agent user.
 	 *
 	 * @return void
 	 */
@@ -94,16 +94,16 @@ class AgentTalkService {
 			}
 
 			// only chat messages and file shares are handled;
-			// other system messages (calls, polls, ...) never trigger an agent.
-			// The check comes before the agent lookup: the listener also fires
+			// other system messages (calls, polls, ...) never trigger a team agent.
+			// The check comes before the team agent lookup: the listener also fires
 			// for system messages, which must not trigger a database query
-			// per message on instances without agents.
+			// per message on instances without team agents.
 			$verb = $comment->getVerb();
 			$fileShare = null;
 			if ($verb === \OCA\Talk\Chat\ChatManager::VERB_OBJECT_SHARED) {
 				// file shares (voice messages, attachments) are "file_shared"
 				// system messages; other object shares (polls, ...) are ignored
-				$fileShare = $this->agentTalkFileService->parseFileShareMessage($comment);
+				$fileShare = $this->teamAgentTalkFileService->parseFileShareMessage($comment);
 				if ($fileShare === null) {
 					return;
 				}
@@ -111,13 +111,13 @@ class AgentTalkService {
 				return;
 			}
 
-			// Ignore messages sent by agent users to avoid loops
-			if ($this->agentsService->getAgentByUserId($authorActorId) !== null) {
+			// Ignore messages sent by team agent users to avoid loops
+			if ($this->teamAgentsService->getTeamAgentByUserId($authorActorId) !== null) {
 				return;
 			}
 
-			$agent = $this->getAgentTarget($room, $comment, $authorActorId, $fileShare);
-			if ($agent === null) {
+			$teamAgent = $this->getTeamAgentTarget($room, $comment, $authorActorId, $fileShare);
+			if ($teamAgent === null) {
 				return;
 			}
 
@@ -126,60 +126,60 @@ class AgentTalkService {
 				return;
 			}
 
-			if (!$this->agentsService->canUserAccessAgent($agent, $humanUser)) {
-				$this->handleAgentAccessDenied($agent, $humanUser, $comment, $room);
+			if (!$this->teamAgentsService->canUserAccessTeamAgent($teamAgent, $humanUser)) {
+				$this->handleTeamAgentAccessDenied($teamAgent, $humanUser, $comment, $room);
 				return;
 			}
 
-			$this->processAgentInteraction(
+			$this->processTeamAgentInteraction(
 				$room,
-				$agent,
+				$teamAgent,
 				$humanUser,
 				$comment,
 				$fileShare,
 			);
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to handle a Talk message for an agent', ['exception' => $e]);
+			$this->logger->error('Failed to handle a Talk message for a team agent', ['exception' => $e]);
 		}
 	}
 
 	/**
-	 * Find the agent user targeted by a Talk message:
-	 * - in a 1-1 conversation: the other attendee, if it is a registered agent
-	 * - in a group room: a mentioned registered agent that is a participant of the room.
+	 * Find the team agent user targeted by a Talk message:
+	 * - in a 1-1 conversation: the other attendee, if it is a registered team agent
+	 * - in a group room: a mentioned registered team agent that is a participant of the room.
 	 *   Mentions of a file share are stored in its caption, not in the message.
-	 * The agent must always answer in the private 1-1 conversation
+	 * The team agent must always answer in the private 1-1 conversation
 	 * with the user who sent the message.
 	 */
-	private function getAgentTarget(
+	private function getTeamAgentTarget(
 		\OCA\Talk\Room $room,
 		IComment $comment,
 		string $authorActorId,
 		?array $fileShare,
-	): ?Agent {
+	): ?TeamAgent {
 		if ($room->getType() === \OCA\Talk\Room::TYPE_ONE_TO_ONE) {
 			$partnerUserId = $this->getOneToOnePartnerUserId($room, $authorActorId);
 			if ($partnerUserId !== null) {
-				return $this->agentsService->getAgentByUserId($partnerUserId);
+				return $this->teamAgentsService->getTeamAgentByUserId($partnerUserId);
 			}
 			return null;
 		}
 
-		// In a group room the mentioned agent must already be a participant of the room
+		// In a group room the mentioned team agent must already be a participant of the room
 		/** @var \OCA\Talk\Manager $talkManager */
 		$talkManager = Server::get(\OCA\Talk\Manager::class);
 		$mentions = $comment->getMentions();
 		if ($fileShare !== null) {
-			$mentions = $this->agentTalkFileService->getCaptionMentions($comment, $fileShare);
+			$mentions = $this->teamAgentTalkFileService->getCaptionMentions($comment, $fileShare);
 		}
 		foreach ($mentions as $mention) {
 			if ($mention['type'] !== 'user') {
 				continue;
 			}
 			$mentionId = $mention['id'];
-			if ($this->agentsService->getAgentByUserId($mentionId) !== null
+			if ($this->teamAgentsService->getTeamAgentByUserId($mentionId) !== null
 				&& $talkManager->isUserAttendeeInRoom($mentionId, $room->getToken())) {
-				return $this->agentsService->getAgentByUserId($mentionId);
+				return $this->teamAgentsService->getTeamAgentByUserId($mentionId);
 			}
 		}
 		return null;
@@ -197,28 +197,28 @@ class AgentTalkService {
 	}
 
 	/**
-	 * The user does not have access to the agent: no session is created and no
-	 * answer is generated. A short notice is sent as the agent in the private
+	 * The user does not have access to the team agent: no session is created and no
+	 * answer is generated. A short notice is sent as the team agent in the private
 	 * 1-1 conversation, as a reply to the triggering message when it was
 	 * written in that 1-1 conversation (or one of its threads).
 	 *
 	 * The message is marked as read like in the answer flow, so that room
-	 * members cannot infer who has access to the agent.
+	 * members cannot infer who has access to the team agent.
 	 */
-	private function handleAgentAccessDenied(Agent $agent, IUser $humanUser, IComment $comment, \OCA\Talk\Room $originRoom): void {
+	private function handleTeamAgentAccessDenied(TeamAgent $teamAgent, IUser $humanUser, IComment $comment, \OCA\Talk\Room $originRoom): void {
 		if (!class_exists('OCA\Talk\Chat\ChatManager')) {
 			return;
 		}
-		$agentUserId = $agent->getUserId();
+		$teamAgentUserId = $teamAgent->getUserId();
 		$messageId = (int)$comment->getId();
 
 		// like the answer flow: read while being handled
-		$this->markTalkMessageRead($originRoom, $agentUserId, $messageId);
+		$this->markTalkMessageRead($originRoom, $teamAgentUserId, $messageId);
 		try {
-			$oneToOneRoom = $this->getOrCreateOneToOneRoom($humanUser, $agentUserId);
-		} catch (AgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
+			$oneToOneRoom = $this->getOrCreateOneToOneRoom($humanUser, $teamAgentUserId);
+		} catch (TeamAgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
 			$this->logger->warning('Could not get the 1-1 Talk room to post the access notice', [
-				'agentUserId' => $agentUserId,
+				'teamAgentUserId' => $teamAgentUserId,
 				'humanUserId' => $humanUser->getUID(),
 				'exception' => $e,
 			]);
@@ -226,8 +226,8 @@ class AgentTalkService {
 		}
 
 		$content = '🚫 _' . $this->getUserL10n($humanUser->getUID())->t(
-			'You do not have access to the agent "%s". Please contact your administrator if you need access.',
-			[$this->getAgentDisplayName($agent)]
+			'You do not have access to the team agent "%s". Please contact your administrator if you need access.',
+			[$this->getTeamAgentDisplayName($teamAgent)]
 		) . '_';
 		try {
 			/** @var \OCA\Talk\Chat\ChatManager $chatManager */
@@ -238,22 +238,22 @@ class AgentTalkService {
 				$oneToOneRoom,
 				null,
 				'users',
-				$agentUserId,
+				$teamAgentUserId,
 				$content,
 				new DateTime(),
 				replyTo: $handledInOneToOne ? $comment : null,
 			);
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to post the agent access notice in Talk', ['exception' => $e]);
+			$this->logger->error('Failed to post the team agent access notice in Talk', ['exception' => $e]);
 			return;
 		}
 
 		if ($originRoom->getType() !== \OCA\Talk\Room::TYPE_ONE_TO_ONE) {
 			// the mention happened in a group room: post the same pointer
 			// message as the answer flow, so that room members cannot infer
-			// who has access to the agent
+			// who has access to the team agent
 			try {
-				$this->postRoomPointer($originRoom, $comment, $oneToOneRoom, $noticeComment, $agentUserId);
+				$this->postRoomPointer($originRoom, $comment, $oneToOneRoom, $noticeComment, $teamAgentUserId);
 			} catch (\Throwable $e) {
 				$this->logger->error('Failed to post the access notice pointer message in the origin Talk room', ['exception' => $e]);
 			}
@@ -267,35 +267,35 @@ class AgentTalkService {
 	 * @throws NotFoundException
 	 * @throws BadRequestException
 	 */
-	private function processAgentInteraction(
+	private function processTeamAgentInteraction(
 		\OCA\Talk\Room $room,
-		Agent $agent,
+		TeamAgent $teamAgent,
 		IUser $humanUser,
 		IComment $comment,
 		?array $fileShare,
 	): void {
 		$humanUserId = $humanUser->getUID();
 
-		// when the message is a reply inside the Talk thread of an agent session,
+		// when the message is a reply inside the Talk thread of a team agent session,
 		// the generation happens in that session and the answer goes back to the same thread
 		if ($room->getType() === \OCA\Talk\Room::TYPE_ONE_TO_ONE) {
 			$triggerThreadId = (int)($comment->getTopmostParentId() ?? 0);
 			if ($triggerThreadId !== 0) {
 				try {
-					$threadSession = $this->sessionMapper->getAgentSessionByThread($agent->getUserId(), $triggerThreadId);
+					$threadSession = $this->sessionMapper->getTeamAgentSessionByThread($teamAgent->getUserId(), $triggerThreadId);
 				} catch (DoesNotExistException) {
-					// the reply is not in the thread of an agent session: handle it below
+					// the reply is not in the thread of a team agent session: handle it below
 					$threadSession = null;
 				}
 				if ($threadSession !== null) {
 					if ($threadSession->getAssignmentId() !== null) {
 						// the reply is in the Talk thread of a scheduled task: that
-						// thread only carries the results of the runs, the agent
+						// thread only carries the results of the runs, the team agent
 						// does not converse there
-						$this->handleScheduledTaskThreadMessage($threadSession, $room, $comment, $agent);
+						$this->handleScheduledTaskThreadMessage($threadSession, $room, $comment, $teamAgent);
 						return;
 					}
-					$this->storeAndSchedule($threadSession, $comment, $room, $agent, $fileShare);
+					$this->storeAndSchedule($threadSession, $comment, $room, $teamAgent, $fileShare);
 					return;
 				}
 			}
@@ -307,31 +307,31 @@ class AgentTalkService {
 			? $humanUser->getDisplayName()
 			: $room->getName();
 
-		// find or create the assistant chat session dedicated to this agent/origin-room context
-		$session = $this->getOrCreateAgentSession($humanUserId, $agent, $contextRoomName, $room->getToken());
+		// find or create the assistant chat session dedicated to this team agent/origin-room context
+		$session = $this->getOrCreateTeamAgentSession($humanUserId, $teamAgent, $contextRoomName, $room->getToken());
 
-		$this->storeAndSchedule($session, $comment, $room, $agent, $fileShare);
+		$this->storeAndSchedule($session, $comment, $room, $teamAgent, $fileShare);
 	}
 
 	/**
 	 * The human wrote in the Talk thread of a scheduled task: that thread only
-	 * carries the results of the runs, the agent does not converse there.
-	 * A short notice is posted as a reply, as the agent, and the message is
+	 * carries the results of the runs, the team agent does not converse there.
+	 * A short notice is posted as a reply, as the team agent, and the message is
 	 * marked as read. Nothing is stored and no generation is scheduled; the
 	 * 👍/👎 confirmations of the runs are handled through reactions and keep
 	 * working.
 	 */
-	private function handleScheduledTaskThreadMessage(Session $session, \OCA\Talk\Room $room, IComment $comment, Agent $agent): void {
-		$this->markTalkMessageRead($room, $agent->getUserId(), (int)$comment->getId());
+	private function handleScheduledTaskThreadMessage(Session $session, \OCA\Talk\Room $room, IComment $comment, TeamAgent $teamAgent): void {
+		$this->markTalkMessageRead($room, $teamAgent->getUserId(), (int)$comment->getId());
 		$requesterUserId = (string)$session->getRequesterUserId();
 		if ($requesterUserId === '') {
 			return;
 		}
 		$content = '🧵 _' . $this->getUserL10n($requesterUserId)->t(
-			'This thread only carries the results of the scheduled task "%s" — the agent does not converse here. To talk to me, send a message in this conversation, outside of this thread.',
+			'This thread only carries the results of the scheduled task "%s" — the team agent does not converse here. To talk to me, send a message in this conversation, outside of this thread.',
 			[$session->getTitle() ?? $this->getUserL10n($requesterUserId)->t('Scheduled task')]
 		) . '_';
-		$this->postAgentMessage($room, $session, $content, threaded: false, replyTo: $comment);
+		$this->postTeamAgentMessage($room, $session, $content, threaded: false, replyTo: $comment);
 	}
 
 	/**
@@ -341,7 +341,7 @@ class AgentTalkService {
 	 * @throws NotFoundException
 	 * @throws BadRequestException
 	 */
-	private function storeAndSchedule(Session $session, IComment $comment, \OCA\Talk\Room $room, Agent $agent, ?array $fileShare): void {
+	private function storeAndSchedule(Session $session, IComment $comment, \OCA\Talk\Room $room, TeamAgent $teamAgent, ?array $fileShare): void {
 		// a new human message implicitly answers a pending confirmation
 		// like a rejection would: remove the now meaningless 👍/👎 reactions
 		// and the pending actions, then generate a new answer
@@ -363,16 +363,16 @@ class AgentTalkService {
 		// mark the message as read before scheduling, so that the reading
 		// status is also set when the generation cannot be scheduled right
 		// away (the session answers one message at a time)
-		$this->markTalkMessageRead($room, $agent->getUserId(), (int)$comment->getId());
+		$this->markTalkMessageRead($room, $teamAgent->getUserId(), (int)$comment->getId());
 		// remember the seen message to post the failure notice if the
 		// generation fails, and to find the mention to reply to with the
 		// pointer message
-		$session->setAgentSeenRoomToken($room->getToken());
-		$session->setAgentSeenCommentId((int)$comment->getId());
+		$session->setTeamAgentSeenRoomToken($room->getToken());
+		$session->setTeamAgentSeenCommentId((int)$comment->getId());
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
-			$this->logger->error('Failed to store the seen message of the agent session', ['exception' => $e]);
+			$this->logger->error('Failed to store the seen message of the team agent session', ['exception' => $e]);
 		}
 
 		// tell the user the answer is being generated, in the place where it
@@ -380,18 +380,18 @@ class AgentTalkService {
 		// so a new message supersedes the previous explanation with its own
 		$this->postGenerationExplanation($session);
 
-		// schedule generation of the agent answer; the generation for a
+		// schedule generation of the team agent answer; the generation for a
 		// superseded message is cancelled, so only the latest message is answered
 		try {
-			$this->scheduleAgentGeneration($session);
+			$this->scheduleTeamAgentGeneration($session);
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to schedule the generation of an agent answer', ['exception' => $e]);
+			$this->logger->error('Failed to schedule the generation of a team agent answer', ['exception' => $e]);
 			$this->handleGenerationFailure($session);
 		}
 	}
 
 	/**
-	 * Schedule the generation of an agent answer, cancelling the pending
+	 * Schedule the generation of a team agent answer, cancelling the pending
 	 * generation of a superseded message if there is one.
 	 *
 	 * A concurrent request can schedule a task between the cancellation and the
@@ -404,7 +404,7 @@ class AgentTalkService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	private function scheduleAgentGeneration(Session $session, int $agencyConfirm = 0): void {
+	private function scheduleTeamAgentGeneration(Session $session, int $agencyConfirm = 0): void {
 		$userId = $session->getUserId();
 		$sessionId = (int)$session->getId();
 		$originRoomInfo = $this->getOriginRoomInfo($session);
@@ -420,7 +420,7 @@ class AgentTalkService {
 
 	/**
 	 * Post the "generating an answer" explanation message of a pending
-	 * generation, as the agent.
+	 * generation, as the team agent.
 	 *
 	 * When the handled message was a mention in a group room, the explanation
 	 * is posted there, as a reply to the mention: the group room shows that
@@ -429,8 +429,8 @@ class AgentTalkService {
 	 * Otherwise, the explanation is posted in the private 1-1 conversation,
 	 * where the answer will be posted: threaded like the answers.
 	 *
-	 * The message is silent: the user just sent a message to the agent, they
-	 * do not need a notification about the agent starting to answer.
+	 * The message is silent: the user just sent a message to the team agent, they
+	 * do not need a notification about the team agent starting to answer.
 	 * When an explanation message is already displayed for the session (a
 	 * superseding message was sent during the generation), it is turned into
 	 * a "✋ You interrupted me." notice and a new explanation is posted: the
@@ -440,7 +440,7 @@ class AgentTalkService {
 	 *
 	 * The explanation message carries the ⏹️ stop button as a reaction:
 	 * clicking it adds the ⏹️ as the clicking user, which triggers the stop
-	 * in the listener. As the reaction stands on the agent's own message, it
+	 * in the listener. As the reaction stands on the team agent's own message, it
 	 * generates no notification, unlike a stop button on the human message.
 	 */
 	private function postGenerationExplanation(Session $session): void {
@@ -449,24 +449,24 @@ class AgentTalkService {
 		if ($humanUser === null) {
 			return;
 		}
-		$agentUserId = (string)$session->getUserId();
-		if ($this->userManager->get($agentUserId) === null) {
+		$teamAgentUserId = (string)$session->getUserId();
+		if ($this->userManager->get($teamAgentUserId) === null) {
 			return;
 		}
 
 		// italic, like the voice message transcript, so that the explanation
-		// is visually distinct from the agent answers
+		// is visually distinct from the team agent answers
 		$content = $this->getGenerationExplanationContent($humanUser->getUID());
 
 		$mentionComment = $this->getGroupMentionComment($session);
 		if ($mentionComment !== null) {
 			try {
-				$groupRoom = $this->getRoomByToken((string)$session->getAgentSeenRoomToken());
+				$groupRoom = $this->getRoomByToken((string)$session->getTeamAgentSeenRoomToken());
 			} catch (\OCA\Talk\Exceptions\RoomNotFoundException $e) {
 				$groupRoom = null;
 			}
 			if ($groupRoom !== null) {
-				$explanationComment = $this->postAgentMessage(
+				$explanationComment = $this->postTeamAgentMessage(
 					$groupRoom,
 					$session,
 					$content,
@@ -475,16 +475,16 @@ class AgentTalkService {
 					replyTo: $mentionComment,
 				);
 				if ($explanationComment !== null) {
-					$session->setAgentExplanationRoomToken($groupRoom->getToken());
-					$session->setAgentExplanationMessageId((int)$explanationComment->getId());
+					$session->setTeamAgentReplyRoomToken($groupRoom->getToken());
+					$session->setTeamAgentReplyMessageId((int)$explanationComment->getId());
 					try {
 						$this->sessionMapper->update($session);
 					} catch (Exception $e) {
-						$this->logger->error('Failed to store the generation explanation of the agent session', ['exception' => $e]);
+						$this->logger->error('Failed to store the generation explanation of the team agent session', ['exception' => $e]);
 					}
 					// the stop button is added after the tracking was persisted, so that
 					// the listener can resolve the session when the user clicks it
-					$this->addAgentReaction($groupRoom, $agentUserId, (int)$explanationComment->getId(), self::REACTION_STOP);
+					$this->addTeamAgentReaction($groupRoom, $teamAgentUserId, (int)$explanationComment->getId(), self::REACTION_STOP);
 					return;
 				}
 				// the explanation could not be posted in the group room: fall
@@ -493,17 +493,17 @@ class AgentTalkService {
 		}
 
 		try {
-			$oneToOneRoom = $this->getOrCreateOneToOneRoom($humanUser, $agentUserId);
-		} catch (AgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
+			$oneToOneRoom = $this->getOrCreateOneToOneRoom($humanUser, $teamAgentUserId);
+		} catch (TeamAgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
 			$this->logger->warning('Could not get the 1-1 Talk room to post the generation explanation', [
-				'agentUserId' => $agentUserId,
+				'teamAgentUserId' => $teamAgentUserId,
 				'humanUserId' => $humanUser->getUID(),
 				'exception' => $e,
 			]);
 			return;
 		}
 
-		$explanationComment = $this->postAgentMessage(
+		$explanationComment = $this->postTeamAgentMessage(
 			$oneToOneRoom,
 			$session,
 			$content,
@@ -513,16 +513,16 @@ class AgentTalkService {
 		if ($explanationComment === null) {
 			return;
 		}
-		$session->setAgentExplanationRoomToken($oneToOneRoom->getToken());
-		$session->setAgentExplanationMessageId((int)$explanationComment->getId());
+		$session->setTeamAgentReplyRoomToken($oneToOneRoom->getToken());
+		$session->setTeamAgentReplyMessageId((int)$explanationComment->getId());
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
-			$this->logger->error('Failed to store the generation explanation of the agent session', ['exception' => $e]);
+			$this->logger->error('Failed to store the generation explanation of the team agent session', ['exception' => $e]);
 		}
 		// the stop button is added after the tracking was persisted, so that
 		// the listener can resolve the session when the user clicks it
-		$this->addAgentReaction($oneToOneRoom, $agentUserId, (int)$explanationComment->getId(), self::REACTION_STOP);
+		$this->addTeamAgentReaction($oneToOneRoom, $teamAgentUserId, (int)$explanationComment->getId(), self::REACTION_STOP);
 	}
 
 	/**
@@ -533,8 +533,8 @@ class AgentTalkService {
 	 * threads), or when the mention cannot be resolved.
 	 */
 	private function getGroupMentionComment(Session $session): ?IComment {
-		$seenRoomToken = $session->getAgentSeenRoomToken();
-		$seenCommentId = $session->getAgentSeenCommentId();
+		$seenRoomToken = $session->getTeamAgentSeenRoomToken();
+		$seenCommentId = $session->getTeamAgentSeenCommentId();
 		if ($seenRoomToken === null || $seenCommentId === null) {
 			return null;
 		}
@@ -555,7 +555,7 @@ class AgentTalkService {
 			$commentsManager = Server::get(\OCA\Talk\Chat\CommentsManager::class);
 			$mentionComment = $commentsManager->getCommentsById([(string)$seenCommentId])[(string)$seenCommentId] ?? null;
 		} catch (\Throwable $e) {
-			$this->logger->warning('Cannot resolve the handled Talk message of an agent session', ['commentId' => $seenCommentId]);
+			$this->logger->warning('Cannot resolve the handled Talk message of a team agent session', ['commentId' => $seenCommentId]);
 			return null;
 		}
 		if ($mentionComment === null
@@ -571,7 +571,7 @@ class AgentTalkService {
 	/**
 	 * The content of the "generating an answer" explanation message, italic
 	 * like the voice message transcript, so that it is visually distinct
-	 * from the agent answers.
+	 * from the team agent answers.
 	 */
 	private function getGenerationExplanationContent(string $humanUserId): string {
 		return '_' . $this->getUserL10n($humanUserId)->t(
@@ -614,7 +614,7 @@ class AgentTalkService {
 		}
 		$humanUserId = (string)$session->getRequesterUserId();
 		try {
-			$room = $this->getRoomByToken((string)$session->getAgentExplanationRoomToken());
+			$room = $this->getRoomByToken((string)$session->getTeamAgentReplyRoomToken());
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
 			// the room was deleted, the message is gone with it
 			return;
@@ -637,15 +637,15 @@ class AgentTalkService {
 	 * The tracking is not touched, the caller decides to edit or delete.
 	 */
 	private function getGenerationExplanationComment(Session $session): ?IComment {
-		$commentId = $session->getAgentExplanationMessageId();
-		$roomToken = $session->getAgentExplanationRoomToken();
+		$commentId = $session->getTeamAgentReplyMessageId();
+		$roomToken = $session->getTeamAgentReplyRoomToken();
 		if ($commentId === null || $roomToken === null) {
 			return null;
 		}
-		$agentUserId = (string)$session->getUserId();
+		$teamAgentUserId = (string)$session->getUserId();
 		try {
 			$room = $this->getRoomByToken($roomToken);
-			if ($this->userManager->get($agentUserId) === null) {
+			if ($this->userManager->get($teamAgentUserId) === null) {
 				return null;
 			}
 			/** @var \OCA\Talk\Chat\ChatManager $chatManager */
@@ -653,8 +653,8 @@ class AgentTalkService {
 			$comment = $chatManager->getComment($room, (string)$commentId);
 			if ($comment->getVerb() !== \OCA\Talk\Chat\ChatManager::VERB_MESSAGE
 				|| $comment->getActorType() !== 'users'
-				|| $comment->getActorId() !== $agentUserId) {
-				// not the agent's own message, or already tombstoned
+				|| $comment->getActorId() !== $teamAgentUserId) {
+				// not the team agent's own message, or already tombstoned
 				return null;
 			}
 			return $comment;
@@ -662,7 +662,7 @@ class AgentTalkService {
 			// the room was deleted, the message is gone with it
 			return null;
 		} catch (\Throwable $e) {
-			$this->logger->warning('Failed to get the generation explanation message of an agent session in Talk', ['exception' => $e]);
+			$this->logger->warning('Failed to get the generation explanation message of a team agent session in Talk', ['exception' => $e]);
 			return null;
 		}
 	}
@@ -673,7 +673,7 @@ class AgentTalkService {
 	 * is gone.
 	 */
 	private function getGenerationExplanationRoom(Session $session): ?\OCA\Talk\Room {
-		$roomToken = $session->getAgentExplanationRoomToken();
+		$roomToken = $session->getTeamAgentReplyRoomToken();
 		if ($roomToken === null) {
 			return null;
 		}
@@ -689,7 +689,7 @@ class AgentTalkService {
 	 * Edit the pending generation explanation message into the given content,
 	 * so that the answer replaces the explanation in place, at the position
 	 * the user expects it, without leaving a deleted-message tombstone.
-	 * The editing actor is the agent, the author of the message.
+	 * The editing actor is the team agent, the author of the message.
 	 *
 	 * The silent flag of the explanation is kept, so that Talk's own
 	 * editMessage() mention notification path stays off: Talk does not
@@ -732,14 +732,14 @@ class AgentTalkService {
 			$chatManager = Server::get(\OCA\Talk\Chat\ChatManager::class);
 			$chatManager->editMessage($room, $explanationComment, $participant, new DateTime(), $content);
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to edit the generation explanation message of an agent session in Talk', ['exception' => $e]);
+			$this->logger->error('Failed to edit the generation explanation message of a team agent session in Talk', ['exception' => $e]);
 			return null;
 		}
 		$this->clearGenerationExplanation($session);
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
-			$this->logger->error('Failed to clear the generation explanation of the agent session', ['exception' => $e]);
+			$this->logger->error('Failed to clear the generation explanation of the team agent session', ['exception' => $e]);
 		}
 		// editMessage() edited the explanation comment in place and only
 		// returns the message_edited system message: the edited comment is
@@ -749,12 +749,12 @@ class AgentTalkService {
 
 	/**
 	 * Talk generates no chat notification for edited messages: notify the
-	 * recipients of an edited agent message (answer, confirmation request,
+	 * recipients of an edited team agent message (answer, confirmation request,
 	 * failure notice, pointer) like ChatManager::sendMessage would do:
 	 * the author of the replied-to message, the mentioned users, then the
 	 * other participants according to their notification levels.
 	 */
-	private function notifyEditedAgentMessage(\OCA\Talk\Room $room, IComment $comment): void {
+	private function notifyEditedTeamAgentMessage(\OCA\Talk\Room $room, IComment $comment): void {
 		try {
 			$threadId = (int)($comment->getMetaData()[\OCA\Talk\Model\Message::METADATA_THREAD_ID] ?? 0);
 			/** @var \OCA\Talk\Chat\Notifier $notifier */
@@ -782,7 +782,7 @@ class AgentTalkService {
 				$participantService->markUsersAsMentioned($room, 'users', array_column($alreadyNotifiedUsers, 'id'), (int)$comment->getId(), $usersDirectlyMentioned);
 			}
 		} catch (\Throwable $e) {
-			$this->logger->warning('Failed to notify the recipients of an edited agent message', ['exception' => $e]);
+			$this->logger->warning('Failed to notify the recipients of an edited team agent message', ['exception' => $e]);
 		}
 	}
 
@@ -791,12 +791,12 @@ class AgentTalkService {
 	 * The session caller is responsible for persisting the cleared fields.
 	 */
 	private function clearGenerationExplanation(Session $session): void {
-		if ($session->getAgentExplanationMessageId() === null
-			&& $session->getAgentExplanationRoomToken() === null) {
+		if ($session->getTeamAgentReplyMessageId() === null
+			&& $session->getTeamAgentReplyRoomToken() === null) {
 			return;
 		}
-		$session->setAgentExplanationRoomToken(null);
-		$session->setAgentExplanationMessageId(null);
+		$session->setTeamAgentReplyRoomToken(null);
+		$session->setTeamAgentReplyMessageId(null);
 	}
 
 	/**
@@ -816,8 +816,8 @@ class AgentTalkService {
 	 * do not have to care about it.
 	 */
 	private function deleteGenerationExplanation(Session $session): void {
-		$commentId = $session->getAgentExplanationMessageId();
-		$roomToken = $session->getAgentExplanationRoomToken();
+		$commentId = $session->getTeamAgentReplyMessageId();
+		$roomToken = $session->getTeamAgentReplyRoomToken();
 		if ($commentId === null || $roomToken === null) {
 			return;
 		}
@@ -825,13 +825,13 @@ class AgentTalkService {
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
-			$this->logger->error('Failed to clear the generation explanation of the agent session', ['exception' => $e]);
+			$this->logger->error('Failed to clear the generation explanation of the team agent session', ['exception' => $e]);
 		}
 
-		$agentUserId = (string)$session->getUserId();
+		$teamAgentUserId = (string)$session->getUserId();
 		try {
 			$room = $this->getRoomByToken($roomToken);
-			if ($this->userManager->get($agentUserId) === null) {
+			if ($this->userManager->get($teamAgentUserId) === null) {
 				return;
 			}
 			/** @var \OCA\Talk\Chat\ChatManager $chatManager */
@@ -846,18 +846,18 @@ class AgentTalkService {
 			}
 			/** @var \OCA\Talk\Service\ParticipantService $participantService */
 			$participantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
-			$participant = $participantService->getParticipant($room, $agentUserId);
+			$participant = $participantService->getParticipant($room, $teamAgentUserId);
 			$chatManager->deleteMessage($room, $comment, $participant, new DateTime());
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
 			// the room was deleted, the message is gone with it
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to delete the generation explanation message of an agent session in Talk', ['exception' => $e]);
+			$this->logger->error('Failed to delete the generation explanation message of a team agent session in Talk', ['exception' => $e]);
 		}
 	}
 
 	/**
 	 * The l10n of a specific user, not the one of the current request context:
-	 * the agent messages are read by the requester, whatever user or background
+	 * the team agent messages are read by the requester, whatever user or background
 	 * job handled the Talk listener call. Also used by AssignmentsService for
 	 * the user-facing parts of the scheduled task runs.
 	 */
@@ -874,7 +874,7 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Whether the answers of an agent session are posted as Talk thread replies:
+	 * Whether the answers of a team agent session are posted as Talk thread replies:
 	 * sessions that already have a Talk thread answer in it (e.g. the run
 	 * sessions of scheduled tasks), the ones that started in a group room are
 	 * threaded too, and the ones of a 1-1 conversation are plain 1-1 messages,
@@ -915,7 +915,7 @@ class AgentTalkService {
 
 		// the file is read through the storage of the sender, it is an
 		// attachment of the room only when the room has a share covering it
-		$node = $this->agentTalkFileService->getRoomAttachmentNode($room->getToken(), $comment->getActorId(), $fileShare);
+		$node = $this->teamAgentTalkFileService->getRoomAttachmentNode($room->getToken(), $comment->getActorId(), $fileShare);
 		$caption = $fileShare['caption'];
 		if ($node === null) {
 			// the file is not accessible as a room attachment (deleted, revoked):
@@ -927,27 +927,27 @@ class AgentTalkService {
 		}
 
 		$attachment = [
-			'type' => $this->agentTalkFileService->getAttachmentType($fileShare, $node),
+			'type' => $this->teamAgentTalkFileService->getAttachmentType($fileShare, $node),
 			'file_id' => $node->getId(),
 		];
 		return [$caption, [$attachment]];
 	}
 
 	/**
-	 * The session is dedicated to one agent + human user + origin Talk room context:
-	 * the Talk room in which the human mentioned the agent or wrote to him directly.
-	 * All the agent answers are posted as one Talk thread of the 1-1 room
-	 * between the human and the agent.
+	 * The session is dedicated to one team agent + human user + origin Talk room context:
+	 * the Talk room in which the human mentioned the team agent or wrote to him directly.
+	 * All the team agent answers are posted as one Talk thread of the 1-1 room
+	 * between the human and the team agent.
 	 *
-	 * Agent sessions are owned by the agent user account,
+	 * TeamAgent sessions are owned by the team agent user account,
 	 * the human user is recorded as the requester.
 	 *
 	 * @throws Exception
 	 */
-	private function getOrCreateAgentSession(string $humanUserId, Agent $agent, string $contextRoomName, string $originRoomToken): Session {
+	private function getOrCreateTeamAgentSession(string $humanUserId, TeamAgent $teamAgent, string $contextRoomName, string $originRoomToken): Session {
 		try {
-			return $this->sessionMapper->getAgentSession(
-				$agent->getUserId(), $humanUserId, $originRoomToken
+			return $this->sessionMapper->getTeamAgentSession(
+				$teamAgent->getUserId(), $humanUserId, $originRoomToken
 			);
 		} catch (DoesNotExistException) {
 			// continue with session creation
@@ -955,13 +955,13 @@ class AgentTalkService {
 			throw new InternalException($e->getMessage(), previous: $e);
 		}
 
-		$agentName = $this->getAgentDisplayName($agent);
-		$sessionTitle = $agentName . self::THREAD_TITLE_SEPARATOR . $contextRoomName;
+		$teamAgentName = $this->getTeamAgentDisplayName($teamAgent);
+		$sessionTitle = $teamAgentName . self::THREAD_TITLE_SEPARATOR . $contextRoomName;
 
 		// the session must not be created twice by concurrent messages: the
-		// agent's row and the agent's sessions for this requester are locked
+		// team agent's row and the team agent's sessions for this requester are locked
 		// and re-checked within a transaction before a new one is inserted,
-		// the row is stored complete, including the origin room. The agent
+		// the row is stored complete, including the origin room. The team agent
 		// row lock serializes the creation even when no session exists yet,
 		// which a FOR UPDATE on the session rows alone would not (it locks
 		// nothing then). The locking is a no-op on SQLite, the re-check and
@@ -972,11 +972,11 @@ class AgentTalkService {
 			throw new InternalException($e->getMessage(), previous: $e);
 		}
 		try {
-			$this->agentsService->lockAgentRow($agent->getUserId());
-			$this->sessionMapper->lockAgentSessionsForRequester($agent->getUserId(), $humanUserId);
+			$this->teamAgentsService->lockTeamAgentRow($teamAgent->getUserId());
+			$this->sessionMapper->lockTeamAgentSessionsForRequester($teamAgent->getUserId(), $humanUserId);
 			try {
-				$session = $this->sessionMapper->getAgentSession(
-					$agent->getUserId(), $humanUserId, $originRoomToken
+				$session = $this->sessionMapper->getTeamAgentSession(
+					$teamAgent->getUserId(), $humanUserId, $originRoomToken
 				);
 				$this->db->commit();
 				return $session;
@@ -987,9 +987,9 @@ class AgentTalkService {
 			}
 			// the personality replaces the admin instructions as the system
 			// prompt, but a blank one must not blank out the instructions
-			$personality = $agent->getPersonality();
+			$personality = $teamAgent->getPersonality();
 			$session = $this->chatService->createChatSession(
-				$agent->getUserId(),
+				$teamAgent->getUserId(),
 				timestamp: null,
 				title: $sessionTitle,
 				systemPrompt: trim($personality ?? '') !== '' ? $personality : null,
@@ -1001,17 +1001,17 @@ class AgentTalkService {
 		} catch (\Throwable $e) {
 			$this->db->rollBack();
 			// a concurrent request can have created the session for this
-			// agent/room context anyway: use it instead of failing the interaction
+			// team agent/room context anyway: use it instead of failing the interaction
 			try {
-				return $this->sessionMapper->getAgentSession($agent->getUserId(), $humanUserId, $originRoomToken);
+				return $this->sessionMapper->getTeamAgentSession($teamAgent->getUserId(), $humanUserId, $originRoomToken);
 			} catch (DoesNotExistException|\OCP\DB\Exception $e2) {
-				throw new InternalException('Failed to create the agent chat session and no concurrent one could be found', previous: $e);
+				throw new InternalException('Failed to create the team agent chat session and no concurrent one could be found', previous: $e);
 			}
 		}
 	}
 
-	public function getAgentDisplayName(Agent $agent): string {
-		$userId = $agent->getUserId();
+	public function getTeamAgentDisplayName(TeamAgent $teamAgent): string {
+		$userId = $teamAgent->getUserId();
 		$user = $this->userManager->get($userId);
 		$displayName = null;
 		if ($user !== null) {
@@ -1021,35 +1021,35 @@ class AgentTalkService {
 	}
 
 	/**
-	 * The 1-1 Talk room between a human user and an agent user
+	 * The 1-1 Talk room between a human user and a team agent user
 	 *
-	 * @throws AgentUserException
+	 * @throws TeamAgentUserException
 	 */
-	private function getOrCreateOneToOneRoom(IUser $humanUser, string $agentUserId): \OCA\Talk\Room {
+	private function getOrCreateOneToOneRoom(IUser $humanUser, string $teamAgentUserId): \OCA\Talk\Room {
 		/** @var \OCA\Talk\Manager $talkManager */
 		$talkManager = Server::get(\OCA\Talk\Manager::class);
 		try {
-			return $talkManager->getOne2OneRoom($humanUser->getUID(), $agentUserId);
+			return $talkManager->getOne2OneRoom($humanUser->getUID(), $teamAgentUserId);
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
 			// fall through to the creation below
 		}
 
-		$agentUser = $this->userManager->get($agentUserId);
-		if ($agentUser === null) {
-			throw new AgentUserException('The agent user ' . $agentUserId . ' does not exist');
+		$teamAgentUser = $this->userManager->get($teamAgentUserId);
+		if ($teamAgentUser === null) {
+			throw new TeamAgentUserException('The team agent user ' . $teamAgentUserId . ' does not exist');
 		}
 
 		/** @var \OCA\Talk\Service\RoomService $talkRoomService */
 		$talkRoomService = Server::get(\OCA\Talk\Service\RoomService::class);
 		try {
-			return $talkRoomService->createOneToOneConversation($humanUser, $agentUser);
+			return $talkRoomService->createOneToOneConversation($humanUser, $teamAgentUser);
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException|\InvalidArgumentException $e) {
-			throw new AgentUserException('Failed to create the 1-1 conversation with the agent user ' . $agentUserId, previous: $e);
+			throw new TeamAgentUserException('Failed to create the 1-1 conversation with the team agent user ' . $teamAgentUserId, previous: $e);
 		}
 	}
 
 	/**
-	 * Called by ChattyLLMTaskListener instead of posting the agent answer
+	 * Called by ChattyLLMTaskListener instead of posting the team agent answer
 	 * in Talk: it will post the answer in the 1-1 Talk conversation thread.
 	 *
 	 * When the generation was triggered by a mention in a group room, the
@@ -1061,14 +1061,14 @@ class AgentTalkService {
 	 * @param string $content The assistant message content
 	 * @param string|null $pendingActions The pending sensitive actions (confirmation request) if any
 	 * @param string|null $inputTranscript The transcript of the human's audio input, if any:
-	 *                                     it is posted before the answer, as the agent
+	 *                                     it is posted before the answer, as the team agent
 	 * @param int|null $audioFileId The id of the generated speech audio task output, if any:
 	 *                              it is posted after the answer as a Talk voice message
 	 * @param list<int> $outputFileIds The ids of the generated files of a multimodal answer:
 	 *                                 they are posted after the answer as Talk file shares
 	 * @return void
 	 */
-	public function postAgentTalkReply(
+	public function postTeamAgentTalkReply(
 		Session $session,
 		string $content,
 		?string $pendingActions,
@@ -1079,29 +1079,29 @@ class AgentTalkService {
 		if ($session->getRequesterUserId() === null) {
 			return;
 		}
-		// only for agent sessions
+		// only for team agent sessions
 		if (!class_exists('OCA\Talk\Chat\ChatManager')) {
 			return;
 		}
-		$agentUser = $this->userManager->get($session->getUserId());
-		if ($agentUser === null) {
-			$this->logger->warning('The agent user was deleted while an agent answer was being handled');
+		$teamAgentUser = $this->userManager->get($session->getUserId());
+		if ($teamAgentUser === null) {
+			$this->logger->warning('The team agent user was deleted while a team agent answer was being handled');
 			// the answer will never be posted: the explanation must not linger
 			$this->deleteGenerationExplanation($session);
 			return;
 		}
 		$humanUser = $this->userManager->get($session->getRequesterUserId());
 		if ($humanUser === null) {
-			$this->logger->warning('The requester user was deleted while an agent answer was being handled');
+			$this->logger->warning('The requester user was deleted while a team agent answer was being handled');
 			// the answer will never be posted: the explanation must not linger
 			$this->deleteGenerationExplanation($session);
 			return;
 		}
 		try {
-			$room = $this->getOrCreateOneToOneRoom($humanUser, $agentUser->getUID());
-		} catch (AgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
-			$this->logger->warning('Could not get the 1-1 Talk room to post an agent reply', [
-				'agentuserId' => $agentUser->getUID(),
+			$room = $this->getOrCreateOneToOneRoom($humanUser, $teamAgentUser->getUID());
+		} catch (TeamAgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
+			$this->logger->warning('Could not get the 1-1 Talk room to post a team agent reply', [
+				'agentuserId' => $teamAgentUser->getUID(),
 				'humanUserId' => $humanUser->getUID(),
 				'exception' => $e,
 			]);
@@ -1132,7 +1132,7 @@ class AgentTalkService {
 			$explanationComment = null;
 		}
 
-		// when the human sent a voice message, the agent posts its transcript
+		// when the human sent a voice message, the team agent posts its transcript
 		// first, so the human sees what was heard, then the answer;
 		// the transcript is the raw speech-to-text output, not translated
 		$transcriptContent = null;
@@ -1153,7 +1153,7 @@ class AgentTalkService {
 				if ($groupExplanationRoom === null) {
 					$this->deleteGenerationExplanation($session);
 				}
-				$this->postAgentMessage(
+				$this->postTeamAgentMessage(
 					$room,
 					$session,
 					$transcriptContent,
@@ -1161,7 +1161,7 @@ class AgentTalkService {
 					threaded: $threaded,
 				);
 			}
-			$postedComment = $this->postAgentMessage(
+			$postedComment = $this->postTeamAgentMessage(
 				$room,
 				$session,
 				$content,
@@ -1177,7 +1177,7 @@ class AgentTalkService {
 				$postedComment = $this->editGenerationExplanation($session, $room, $explanationComment, $content);
 			}
 			if ($postedComment !== null) {
-				$this->notifyEditedAgentMessage($room, $postedComment);
+				$this->notifyEditedTeamAgentMessage($room, $postedComment);
 			} else {
 				// no explanation or the edit failed: it is deleted and the
 				// answer is posted as a new message; an empty answer content
@@ -1185,7 +1185,7 @@ class AgentTalkService {
 				if (trim($content) !== '' && $groupExplanationRoom === null) {
 					$this->deleteGenerationExplanation($session);
 				}
-				$postedComment = $this->postAgentMessage(
+				$postedComment = $this->postTeamAgentMessage(
 					$room,
 					$session,
 					$content,
@@ -1200,16 +1200,16 @@ class AgentTalkService {
 		// a delivered reply of the turn even when there is no text answer
 		$fileComment = null;
 		foreach ($outputFileIds as $outputFileId) {
-			$fileComment ??= $this->postAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
+			$fileComment ??= $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
 		}
 		if ($audioFileId !== null) {
-			$voiceComment = $this->postAgentTalkFileMessage($room, $session, $threaded, $audioFileId, true);
+			$voiceComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, $audioFileId, true);
 			$fileComment ??= $voiceComment;
 			if ($voiceComment === null) {
 				// the audio task did produce the spoken answer, but it could
 				// not be shared in Talk: the human must not be left without
 				// any clue about the missing voice message
-				$this->postAgentMessage(
+				$this->postTeamAgentMessage(
 					$room,
 					$session,
 					$this->getUserL10n((string)$session->getRequesterUserId())->t('(the voice version of this answer could not be posted)'),
@@ -1241,9 +1241,9 @@ class AgentTalkService {
 				$explanationComment->setReferenceId(self::CONFIRMATION_REFERENCE_PREFIX . $session->getId() . ':' . time());
 				$confirmationComment = $this->editGenerationExplanation($session, $room, $explanationComment, $confirmationContent);
 				if ($confirmationComment !== null) {
-					$this->addAgentReaction($room, $session->getUserId(), (int)$confirmationComment->getId(), self::REACTION_APPROVE);
-					$this->addAgentReaction($room, $session->getUserId(), (int)$confirmationComment->getId(), self::REACTION_REJECT);
-					$this->notifyEditedAgentMessage($room, $confirmationComment);
+					$this->addTeamAgentReaction($room, $session->getUserId(), (int)$confirmationComment->getId(), self::REACTION_APPROVE);
+					$this->addTeamAgentReaction($room, $session->getUserId(), (int)$confirmationComment->getId(), self::REACTION_REJECT);
+					$this->notifyEditedTeamAgentMessage($room, $confirmationComment);
 				}
 			}
 			if ($confirmationComment === null) {
@@ -1252,7 +1252,7 @@ class AgentTalkService {
 				if ($groupExplanationRoom === null) {
 					$this->deleteGenerationExplanation($session);
 				}
-				$confirmationComment = $this->postAgentMessage(
+				$confirmationComment = $this->postTeamAgentMessage(
 					$room,
 					$session,
 					$confirmationContent,
@@ -1270,7 +1270,7 @@ class AgentTalkService {
 				try {
 					$this->sessionMapper->update($session);
 				} catch (Exception $e) {
-					$this->logger->error('Failed to store the pending confirmation of the agent session', ['exception' => $e]);
+					$this->logger->error('Failed to store the pending confirmation of the team agent session', ['exception' => $e]);
 				}
 			}
 		}
@@ -1296,7 +1296,7 @@ class AgentTalkService {
 
 	/**
 	 * Post the silent marker of a scheduled task run in the task's Talk thread,
-	 * as the agent: "⏳ Run of <date>". The run output replaces it in place
+	 * as the team agent: "⏳ Run of <date>". The run output replaces it in place
 	 * (postAgentTalkReply finds it through the generation explanation tracking).
 	 * No ⏹️ stop button: a run cannot be meaningfully interrupted between its
 	 * start and its end.
@@ -1319,16 +1319,16 @@ class AgentTalkService {
 		if (!class_exists('OCA\Talk\Chat\ChatManager')) {
 			return;
 		}
-		$agentUser = $this->userManager->get($session->getUserId());
+		$teamAgentUser = $this->userManager->get($session->getUserId());
 		$humanUser = $this->userManager->get($humanUserId);
-		if ($agentUser === null || $humanUser === null) {
+		if ($teamAgentUser === null || $humanUser === null) {
 			return;
 		}
 		try {
-			$room = $this->getOrCreateOneToOneRoom($humanUser, $agentUser->getUID());
-		} catch (AgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
+			$room = $this->getOrCreateOneToOneRoom($humanUser, $teamAgentUser->getUID());
+		} catch (TeamAgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
 			$this->logger->warning('Could not get the 1-1 Talk room to post the run marker of a scheduled task', [
-				'agentUserId' => $agentUser->getUID(),
+				'teamAgentUserId' => $teamAgentUser->getUID(),
 				'humanUserId' => $humanUser->getUID(),
 				'exception' => $e,
 			]);
@@ -1353,7 +1353,7 @@ class AgentTalkService {
 		}
 
 		$content = self::RUN_MARKER_PREFIX . $this->getUserL10n($humanUserId)->t('Run of %s', [$this->formatRunTimestamp($runTimestamp, $humanUserId)]) . '_';
-		$markerComment = $this->postAgentMessage(
+		$markerComment = $this->postTeamAgentMessage(
 			$room,
 			$session,
 			$content,
@@ -1363,14 +1363,14 @@ class AgentTalkService {
 		);
 		if ($markerComment === null) {
 			$this->logger->warning('Could not post the run marker of a scheduled task in Talk', [
-				'agentUserId' => $agentUser->getUID(),
+				'teamAgentUserId' => $teamAgentUser->getUID(),
 				'humanUserId' => $humanUser->getUID(),
 			]);
 			return;
 		}
 		// the run output is edited into the marker in place
-		$session->setAgentExplanationRoomToken($room->getToken());
-		$session->setAgentExplanationMessageId((int)$markerComment->getId());
+		$session->setTeamAgentReplyRoomToken($room->getToken());
+		$session->setTeamAgentReplyMessageId((int)$markerComment->getId());
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
@@ -1400,7 +1400,7 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Get or create the agent's conversation subfolder for the room, like
+	 * Get or create the team agent's conversation subfolder for the room, like
 	 * Talk's attachment flow does.
 	 *
 	 * The folder-level room share Talk creates for access control makes Talk
@@ -1410,7 +1410,7 @@ class AgentTalkService {
 	 * route is set to Talk's attachment endpoint, for which Talk posts no such
 	 * message, and restored afterwards.
 	 */
-	private function getOrCreateAgentConversationFolder(\OCA\Talk\Room $room, Session $session): \OCP\Files\Folder {
+	private function getOrCreateTeamAgentConversationFolder(\OCA\Talk\Room $room, Session $session): \OCP\Files\Folder {
 		return $this->runWithAttachmentFolderRoute(function () use ($room, $session): \OCP\Files\Folder {
 			/** @var \OCA\Talk\Service\ConversationFolderService $conversationFolderService */
 			$conversationFolderService = Server::get(\OCA\Talk\Service\ConversationFolderService::class);
@@ -1444,7 +1444,7 @@ class AgentTalkService {
 			$routeOverridden = true;
 		} else {
 			$this->logger->warning(
-				'The request does not support overriding URL parameters: Talk will post a generic file_shared message for the agent conversation folder'
+				'The request does not support overriding URL parameters: Talk will post a generic file_shared message for the team agent conversation folder'
 			);
 		}
 		try {
@@ -1458,58 +1458,58 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Post a generated file of an agent answer (task output) in Talk:
-	 * the file is copied from the task output storage into the agent's
+	 * Post a generated file of a team agent answer (task output) in Talk:
+	 * the file is copied from the task output storage into the team agent's
 	 * conversation folder for the room, like Talk's own attachment flow,
-	 * and posted as a "file_shared" message as the agent, in the thread of
+	 * and posted as a "file_shared" message as the team agent, in the thread of
 	 * the answer.
 	 *
-	 * The task processing worker may mount the agent home storage before it
+	 * The task processing worker may mount the team agent home storage before it
 	 * is registered in the database, in which case the freshly created
 	 * conversation folder cannot be re-resolved when its room share is
 	 * created ("Node does not exist"). The process mounts are therefore torn
-	 * down and set up again for the agent user before a single retry.
+	 * down and set up again for the team agent user before a single retry.
 	 *
 	 * Best effort: failures are logged, the text answer is already posted.
 	 *
 	 * @return IComment|null The posted file share message, null when it could not be posted
 	 */
-	private function postAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
+	private function postTeamAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
 		if (!class_exists('OCA\Talk\Service\ConversationFolderService')) {
 			return null;
 		}
 		try {
-			return $this->doPostAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
+			return $this->doPostTeamAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
 		} catch (\Throwable $e) {
-			$this->logger->warning('Could not post the generated file of an agent answer on the first attempt', [
-				'agentUserId' => $session->getUserId(),
+			$this->logger->warning('Could not post the generated file of a team agent answer on the first attempt', [
+				'teamAgentUserId' => $session->getUserId(),
 				'fileId' => $fileId,
 				'exception' => $e,
 			]);
 		}
 
-		$agentUser = $this->userManager->get($session->getUserId());
-		if ($agentUser !== null) {
+		$teamAgentUser = $this->userManager->get($session->getUserId());
+		if ($teamAgentUser !== null) {
 			try {
 				$this->setupManager->tearDown();
-				$this->setupManager->setupForUser($agentUser);
-				$this->logger->warning('The filesystem of the agent user was re-set up to retry posting a generated file of an agent answer', [
-					'agentUserId' => $agentUser->getUID(),
+				$this->setupManager->setupForUser($teamAgentUser);
+				$this->logger->warning('The filesystem of the team agent user was re-set up to retry posting a generated file of a team agent answer', [
+					'teamAgentUserId' => $teamAgentUser->getUID(),
 					'fileId' => $fileId,
 				]);
 			} catch (\Throwable $e) {
-				$this->logger->warning('Could not re-set up the filesystem of the agent user', [
-					'agentUserId' => $agentUser->getUID(),
+				$this->logger->warning('Could not re-set up the filesystem of the team agent user', [
+					'teamAgentUserId' => $teamAgentUser->getUID(),
 					'exception' => $e,
 				]);
 			}
 		}
 
 		try {
-			return $this->doPostAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
+			return $this->doPostTeamAgentTalkFileMessage($room, $session, $threaded, $fileId, $asVoiceMessage);
 		} catch (\Throwable $e) {
-			$this->logger->error('Could not store the generated file of an agent answer in the Talk conversation folder', [
-				'agentUserId' => $session->getUserId(),
+			$this->logger->error('Could not store the generated file of a team agent answer in the Talk conversation folder', [
+				'teamAgentUserId' => $session->getUserId(),
 				'fileId' => $fileId,
 				'exception' => $e,
 			]);
@@ -1518,15 +1518,15 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Attempt to copy a generated file of an agent answer (task output) into
-	 * the agent's conversation folder for the room and post it as a Talk
+	 * Attempt to copy a generated file of a team agent answer (task output) into
+	 * the team agent's conversation folder for the room and post it as a Talk
 	 * file share.
 	 *
 	 * @return IComment|null The posted file share message, null when it could not be posted
 	 * @throws \OCP\Files\NotFoundException
 	 * @throws \OCP\Files\NotPermittedException
 	 */
-	protected function doPostAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
+	protected function doPostTeamAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
 		$node = $this->taskProcessingService->getOutputFile($fileId);
 
 		// the stored mimetype of task output files is unreliable
@@ -1540,7 +1540,7 @@ class AgentTalkService {
 		/** @var string $mimeType */
 		$mimeType = is_string($sniffedMimeType) && $sniffedMimeType !== '' ? $sniffedMimeType : 'application/octet-stream';
 
-		$subfolder = $this->getOrCreateAgentConversationFolder($room, $session);
+		$subfolder = $this->getOrCreateTeamAgentConversationFolder($room, $session);
 
 		$extension = match ($mimeType) {
 			'image/png' => 'png',
@@ -1597,9 +1597,9 @@ class AgentTalkService {
 
 	/**
 	 * When the answer was requested by an @mention from a group Talk room,
-	 * post a short pointer message there, as the agent, in reply to the mention:
+	 * post a short pointer message there, as the team agent, in reply to the mention:
 	 * it mentions the human user and links to the message posted
-	 * in the private 1-1 conversation with the agent.
+	 * in the private 1-1 conversation with the team agent.
 	 *
 	 * When the generation explanation stands in the group room (it was posted
 	 * as a reply to the mention), it is edited into the pointer message
@@ -1609,8 +1609,8 @@ class AgentTalkService {
 	 * a pointer: their answers are posted in that same conversation.
 	 */
 	private function postGroupRoomPointer(Session $session, \OCA\Talk\Room $oneToOneRoom, IComment $answerComment, ?\OCA\Talk\Room $explanationRoom = null): void {
-		$seenRoomToken = $session->getAgentSeenRoomToken();
-		$seenCommentId = $session->getAgentSeenCommentId();
+		$seenRoomToken = $session->getTeamAgentSeenRoomToken();
+		$seenCommentId = $session->getTeamAgentSeenCommentId();
 		if ($seenRoomToken === null || $seenCommentId === null) {
 			return;
 		}
@@ -1656,7 +1656,7 @@ class AgentTalkService {
 				&& $explanationComment->getMessage() === $this->getGenerationExplanationContent($requesterUserId)) {
 				$pointerComment = $this->editGenerationExplanation($session, $explanationRoom, $explanationComment, $this->getRoomPointerContent($oneToOneRoom, $answerComment, $requesterUserId));
 				if ($pointerComment !== null) {
-					$this->notifyEditedAgentMessage($explanationRoom, $pointerComment);
+					$this->notifyEditedTeamAgentMessage($explanationRoom, $pointerComment);
 					return;
 				}
 				// the edit failed: the fallback pointer posted below succeeds,
@@ -1675,7 +1675,7 @@ class AgentTalkService {
 	/**
 	 * The content of a pointer message: it mentions the human user and links,
 	 * inside the sentence, to the message posted in the private 1-1
-	 * conversation with the agent.
+	 * conversation with the team agent.
 	 */
 	private function getRoomPointerContent(\OCA\Talk\Room $oneToOneRoom, IComment $answerComment, string $requesterUserId): string {
 		$threadId = (int)($answerComment->getMetaData()[\OCA\Talk\Model\Message::METADATA_THREAD_ID] ?? 0);
@@ -1693,20 +1693,20 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Post a pointer message in the origin Talk room, as the agent, in reply to
+	 * Post a pointer message in the origin Talk room, as the team agent, in reply to
 	 * the human's message: it mentions the human user and links, inside the
 	 * sentence, to the message posted in the private 1-1 conversation with
-	 * the agent.
+	 * the team agent.
 	 *
-	 * The message is identical whether the agent answered or refused access,
-	 * so that room members cannot infer who has access to the agent.
+	 * The message is identical whether the team agent answered or refused access,
+	 * so that room members cannot infer who has access to the team agent.
 	 */
 	private function postRoomPointer(
 		\OCA\Talk\Room $originRoom,
 		IComment $mentionComment,
 		\OCA\Talk\Room $oneToOneRoom,
 		IComment $answerComment,
-		string $agentUserId,
+		string $teamAgentUserId,
 	): void {
 		if ($mentionComment->getObjectType() !== 'chat'
 			|| $mentionComment->getObjectId() !== (string)$originRoom->getId()
@@ -1722,7 +1722,7 @@ class AgentTalkService {
 			$originRoom,
 			null,
 			'users',
-			$agentUserId,
+			$teamAgentUserId,
 			$content,
 			new DateTime(),
 			replyTo: $mentionComment,
@@ -1731,7 +1731,7 @@ class AgentTalkService {
 
 	/**
 	 * Called by AgentReactionListener when a human user reacts ⏹️ in Talk
-	 * to stop the current generation of an agent session.
+	 * to stop the current generation of a team agent session.
 	 *
 	 * The reaction is added by the requester on the ⏹️ reaction of the
 	 * pending "generating an answer" explanation message.
@@ -1742,7 +1742,7 @@ class AgentTalkService {
 	 * that just completed can still remove its ⏹️ stop button.
 	 *
 	 * A stopped message stays in the session as a pending human message:
-	 * the generation of the next message includes it in the agent context.
+	 * the generation of the next message includes it in the team agent context.
 	 *
 	 * @param string $humanUserId
 	 * @param \OCA\Talk\Room $room
@@ -1751,17 +1751,17 @@ class AgentTalkService {
 	 */
 	public function handleStopReaction(string $humanUserId, \OCA\Talk\Room $room, IComment $comment): void {
 		try {
-			$session = $this->sessionMapper->getAgentSessionByExplanationMessage($room->getToken(), (int)$comment->getId());
+			$session = $this->sessionMapper->getTeamAgentSessionByExplanationMessage($room->getToken(), (int)$comment->getId());
 		} catch (DoesNotExistException|Exception $e) {
 			// no session is currently handling this message
 			return;
 		}
 		if ($session->getRequesterUserId() !== $humanUserId) {
-			// only the human user the agent session is dedicated to may stop it
+			// only the human user the team agent session is dedicated to may stop it
 			return;
 		}
-		if (!$this->agentsService->canRequesterAccessAgent($session, $humanUserId)) {
-			// the requester may have lost the access to the agent since the message was sent
+		if (!$this->teamAgentsService->canRequesterAccessTeamAgent($session, $humanUserId)) {
+			// the requester may have lost the access to the team agent since the message was sent
 			return;
 		}
 
@@ -1771,7 +1771,7 @@ class AgentTalkService {
 			return;
 		}
 
-		// the generation will not answer: the agent forgets the message, so
+		// the generation will not answer: the team agent forgets the message, so
 		// no late answer can be applied to it; the stop button is spent, the
 		// stop reactions are cleaned up and the explanation message becomes
 		// a short "stopped" notice
@@ -1782,7 +1782,7 @@ class AgentTalkService {
 		$stoppedComment = null;
 		if ($explanationComment !== null) {
 			// italic, like the explanation message, so that the notice is
-			// visually distinct from the agent answers
+			// visually distinct from the team agent answers
 			$content = '🛑 _' . $this->getUserL10n($humanUserId)->t('You stopped me.') . '_';
 			$stoppedComment = $this->editGenerationExplanation($session, $room, $explanationComment, $content);
 		}
@@ -1798,7 +1798,7 @@ class AgentTalkService {
 	 * Called by a listener when a human user reacts in Talk to a confirmation message
 	 * (sensitive actions of the agency feature).
 	 *
-	 * The agent removes its own 👍/👎 (only the user's reaction remains),
+	 * The team agent removes its own 👍/👎 (only the user's reaction remains),
 	 * marks the message as read, and does the same as when confirming
 	 * or rejecting from the assistant UI.
 	 *
@@ -1822,16 +1822,16 @@ class AgentTalkService {
 			return;
 		}
 		if ($session->getRequesterUserId() === null) {
-			// the session is not an agent session
+			// the session is not a team agent session
 			return;
 		}
 		if ($session->getRequesterUserId() !== $humanUserId) {
-			// the reaction was not added by the human user the agent session is dedicated to
+			// the reaction was not added by the human user the team agent session is dedicated to
 			return;
 		}
-		if (!$this->agentsService->canRequesterAccessAgent($session, $humanUserId)) {
-			// the requester may have lost the access to the agent since the confirmation
-			// was requested: they must not be able to run an action with the agent's rights
+		if (!$this->teamAgentsService->canRequesterAccessTeamAgent($session, $humanUserId)) {
+			// the requester may have lost the access to the team agent since the confirmation
+			// was requested: they must not be able to run an action with the team agent's rights
 			return;
 		}
 		if ($session->getAgencyConfirmationCommentId() !== $messageId
@@ -1845,7 +1845,7 @@ class AgentTalkService {
 		$session->setAgencyConfirmationRoomToken(null);
 		$session->setAgencyConfirmationCommentId(null);
 
-		// remove the agent's own thumbs so only the one of the user remains,
+		// remove the team agent's own thumbs so only the one of the user remains,
 		// then mark the confirmation as being processed
 		$this->deleteReaction($room, $session->getUserId(), $messageId, self::REACTION_APPROVE);
 		$this->deleteReaction($room, $session->getUserId(), $messageId, self::REACTION_REJECT);
@@ -1853,25 +1853,25 @@ class AgentTalkService {
 		// remember the seen message to post the failure notice if the
 		// generation fails, and to find the mention to reply to with the
 		// pointer message
-		$session->setAgentSeenRoomToken($room->getToken());
-		$session->setAgentSeenCommentId($messageId);
+		$session->setTeamAgentSeenRoomToken($room->getToken());
+		$session->setTeamAgentSeenCommentId($messageId);
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
-			$this->logger->error('Failed to store the seen confirmation of the agent session', ['exception' => $e]);
+			$this->logger->error('Failed to store the seen confirmation of the team agent session', ['exception' => $e]);
 		}
 		// tell the user the follow-up answer is being generated, in the place
 		// where it will be posted, unless an explanation is already displayed
 		$this->postGenerationExplanation($session);
 		try {
-			$this->scheduleAgentGeneration($session, $reaction === self::REACTION_APPROVE ? 1 : 0);
+			$this->scheduleTeamAgentGeneration($session, $reaction === self::REACTION_APPROVE ? 1 : 0);
 		} catch (InternalException|NotFoundException|BadRequestException|UnauthorizedException $e) {
 			$this->logger->error('Failed to schedule the confirmation follow-up after a Talk reaction', ['exception' => $e]);
 			$this->handleGenerationFailure($session);
 		}
 	}
 
-	private function postAgentMessage(
+	private function postTeamAgentMessage(
 		\OCA\Talk\Room $room,
 		Session $session,
 		string $content,
@@ -1885,8 +1885,8 @@ class AgentTalkService {
 		if (trim($content) === '') {
 			return null;
 		}
-		$agentUser = $this->userManager->get($session->getUserId());
-		if ($agentUser === null) {
+		$teamAgentUser = $this->userManager->get($session->getUserId());
+		if ($teamAgentUser === null) {
 			return null;
 		}
 		/** @var \OCA\Talk\Chat\ChatManager $chatManager */
@@ -1907,7 +1907,7 @@ class AgentTalkService {
 				// create the thread of the "real chat session"
 				$threadId = \OCA\Talk\Model\Thread::THREAD_CREATE;
 				$threadTitle = $threadTitleOverride
-					?? ($session->getTitle() ?? $this->getAgentDisplayName($this->getAgentByUserIdOrFail($session)));
+					?? ($session->getTitle() ?? $this->getTeamAgentDisplayName($this->getTeamAgentByUserIdOrFail($session)));
 			}
 		}
 
@@ -1926,7 +1926,7 @@ class AgentTalkService {
 				threadTitle: $threadTitle,
 			);
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to post an agent message in Talk', ['exception' => $e]);
+			$this->logger->error('Failed to post a team agent message in Talk', ['exception' => $e]);
 			return null;
 		}
 
@@ -1943,7 +1943,7 @@ class AgentTalkService {
 				// the caller, only the thread could not be created, so the
 				// thread id is not remembered and the next message will try
 				// to create the thread again
-				$this->logger->error('Failed to create the Talk thread of the agent session', ['exception' => $e]);
+				$this->logger->error('Failed to create the Talk thread of the team agent session', ['exception' => $e]);
 			}
 			if ($thread !== null) {
 				try {
@@ -1978,14 +1978,14 @@ class AgentTalkService {
 				try {
 					$this->sessionMapper->update($session);
 				} catch (Exception $e) {
-					$this->logger->error('Failed to store the Talk thread of the agent session', ['exception' => $e]);
+					$this->logger->error('Failed to store the Talk thread of the team agent session', ['exception' => $e]);
 				}
 			}
 		}
 
 		if ($addApproveRejectReactions) {
-			$this->addAgentReaction($room, $session->getUserId(), (int)$comment->getId(), self::REACTION_APPROVE);
-			$this->addAgentReaction($room, $session->getUserId(), (int)$comment->getId(), self::REACTION_REJECT);
+			$this->addTeamAgentReaction($room, $session->getUserId(), (int)$comment->getId(), self::REACTION_APPROVE);
+			$this->addTeamAgentReaction($room, $session->getUserId(), (int)$comment->getId(), self::REACTION_REJECT);
 		}
 		return $comment;
 	}
@@ -1996,16 +1996,16 @@ class AgentTalkService {
 	 * through the explanation message lifecycle.
 	 */
 	private function forgetSeenMessage(Session $session): void {
-		if ($session->getAgentSeenRoomToken() === null
-			&& $session->getAgentSeenCommentId() === null) {
+		if ($session->getTeamAgentSeenRoomToken() === null
+			&& $session->getTeamAgentSeenCommentId() === null) {
 			return;
 		}
-		$session->setAgentSeenRoomToken(null);
-		$session->setAgentSeenCommentId(null);
+		$session->setTeamAgentSeenRoomToken(null);
+		$session->setTeamAgentSeenCommentId(null);
 		try {
 			$this->sessionMapper->update($session);
 		} catch (Exception $e) {
-			$this->logger->error('Failed to forget the seen message of the agent session', ['exception' => $e]);
+			$this->logger->error('Failed to forget the seen message of the team agent session', ['exception' => $e]);
 		}
 	}
 
@@ -2021,7 +2021,7 @@ class AgentTalkService {
 
 	/**
 	 * Post the failure notice of a generation that will not be answered,
-	 * as the agent: it replaces the pending explanation message in place,
+	 * as the team agent: it replaces the pending explanation message in place,
 	 * wherever it stands (the group room of the mention, or the private 1-1
 	 * conversation where the answer would have been posted, threaded like
 	 * the answers).
@@ -2037,15 +2037,15 @@ class AgentTalkService {
 		if ($humanUser === null) {
 			return;
 		}
-		$agentUserId = (string)$session->getUserId();
-		if ($this->userManager->get($agentUserId) === null) {
+		$teamAgentUserId = (string)$session->getUserId();
+		if ($this->userManager->get($teamAgentUserId) === null) {
 			return;
 		}
 		try {
-			$oneToOneRoom = $this->getOrCreateOneToOneRoom($humanUser, $agentUserId);
-		} catch (AgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
+			$oneToOneRoom = $this->getOrCreateOneToOneRoom($humanUser, $teamAgentUserId);
+		} catch (TeamAgentUserException|\OCA\Talk\Exceptions\RoomNotFoundException $e) {
 			$this->logger->warning('Could not get the 1-1 Talk room to post the generation failure notice', [
-				'agentUserId' => $agentUserId,
+				'teamAgentUserId' => $teamAgentUserId,
 				'humanUserId' => $humanUser->getUID(),
 				'exception' => $e,
 			]);
@@ -2053,7 +2053,7 @@ class AgentTalkService {
 		}
 
 		// italic, like the explanation message, so that the notice is
-		// visually distinct from the agent answers
+		// visually distinct from the team agent answers
 		$content = '🔴 _' . $this->getUserL10n($humanUser->getUID())->t('Something went wrong when answering your message.') . '_';
 		$explanationComment = $this->getGenerationExplanationComment($session);
 		$noticeComment = null;
@@ -2062,7 +2062,7 @@ class AgentTalkService {
 			$noticeComment = $this->editGenerationExplanation($session, $explanationRoom, $explanationComment, $content);
 		}
 		if ($noticeComment !== null) {
-			$this->notifyEditedAgentMessage($explanationRoom, $noticeComment);
+			$this->notifyEditedTeamAgentMessage($explanationRoom, $noticeComment);
 			return;
 		}
 		// no pending explanation or the edit failed
@@ -2070,12 +2070,12 @@ class AgentTalkService {
 		$mentionComment = $this->getGroupMentionComment($session);
 		if ($mentionComment !== null) {
 			try {
-				$groupRoom = $this->getRoomByToken((string)$session->getAgentSeenRoomToken());
+				$groupRoom = $this->getRoomByToken((string)$session->getTeamAgentSeenRoomToken());
 			} catch (\OCA\Talk\Exceptions\RoomNotFoundException $e) {
 				$groupRoom = null;
 			}
 			if ($groupRoom !== null) {
-				$this->postAgentMessage(
+				$this->postTeamAgentMessage(
 					$groupRoom,
 					$session,
 					$content,
@@ -2085,7 +2085,7 @@ class AgentTalkService {
 				return;
 			}
 		}
-		$this->postAgentMessage(
+		$this->postTeamAgentMessage(
 			$oneToOneRoom,
 			$session,
 			$content,
@@ -2114,9 +2114,9 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Called by ChattyLLMTaskListener when the generation task of an agent session failed
+	 * Called by ChattyLLMTaskListener when the generation task of a team agent session failed
 	 *
-	 * @param string $sessionOwnerUserId The agent user id owning the session
+	 * @param string $sessionOwnerUserId The team agent user id owning the session
 	 * @param int $sessionId
 	 * @return void
 	 */
@@ -2124,7 +2124,7 @@ class AgentTalkService {
 		try {
 			$session = $this->sessionMapper->getUserSession($sessionOwnerUserId, $sessionId);
 		} catch (DoesNotExistException|Exception $e) {
-			$this->logger->warning('Cannot find the session of a failed agent message generation', ['sessionId' => $sessionId]);
+			$this->logger->warning('Cannot find the session of a failed team agent message generation', ['sessionId' => $sessionId]);
 			return;
 		}
 		if ($session->getRequesterUserId() === null) {
@@ -2138,7 +2138,7 @@ class AgentTalkService {
 	/**
 	 * A pending agency confirmation was implicitly answered
 	 * (a new human message was sent, or a new confirmation supersedes it):
-	 * remove the agent's own 👍/👎 reactions on the pending confirmation
+	 * remove the team agent's own 👍/👎 reactions on the pending confirmation
 	 * message and clear the confirmation tracking.
 	 *
 	 * The session caller is responsible for persisting the cleared fields.
@@ -2162,40 +2162,40 @@ class AgentTalkService {
 	}
 
 	/**
-	 * Set the read marker of the agent user in the Talk room to the given
-	 * message, so the agent has really "read" the human message it handles.
+	 * Set the read marker of the team agent user in the Talk room to the given
+	 * message, so the team agent has really "read" the human message it handles.
 	 *
-	 * Also dismisses the mention notification of the agent, like Talk's own
+	 * Also dismisses the mention notification of the team agent, like Talk's own
 	 * read-marker endpoint does when the marker is set to the last message.
 	 *
 	 * The marker replaces the former 👀 reaction as the "seen" signal: it is
-	 * not visible as a reaction in the room, but it clears the agent user's
-	 * unread state, and with the public read status of agent users it shows
+	 * not visible as a reaction in the room, but it clears the team agent user's
+	 * unread state, and with the public read status of team agent users it shows
 	 * as a read receipt to the human user.
 	 */
-	private function markTalkMessageRead(\OCA\Talk\Room $room, string $agentUserId, int $messageId): void {
-		if ($this->userManager->get($agentUserId) === null) {
+	private function markTalkMessageRead(\OCA\Talk\Room $room, string $teamAgentUserId, int $messageId): void {
+		if ($this->userManager->get($teamAgentUserId) === null) {
 			return;
 		}
 		try {
 			/** @var \OCA\Talk\Service\ParticipantService $participantService */
 			$participantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
-			$participant = $participantService->getParticipant($room, $agentUserId);
+			$participant = $participantService->getParticipant($room, $teamAgentUserId);
 			$participantService->updateLastReadMessage($participant, $messageId);
 			/** @var \OCA\Talk\Chat\Notifier $notifier */
 			$notifier = Server::get(\OCA\Talk\Chat\Notifier::class);
-			$notifier->markMentionNotificationsRead($room, $agentUserId);
+			$notifier->markMentionNotificationsRead($room, $teamAgentUserId);
 		} catch (\OCA\Talk\Exceptions\ParticipantNotFoundException $e) {
-			// the agent is not a participant of the room anymore
-			$this->logger->warning('Cannot mark a Talk message as read for an agent, the agent is not a participant', ['agentUserId' => $agentUserId, 'messageId' => $messageId]);
+			// the team agent is not a participant of the room anymore
+			$this->logger->warning('Cannot mark a Talk message as read for a team agent, the team agent is not a participant', ['teamAgentUserId' => $teamAgentUserId, 'messageId' => $messageId]);
 		} catch (\Throwable $e) {
-			$this->logger->warning('Failed to mark a Talk message as read for an agent', ['exception' => $e, 'agentUserId' => $agentUserId, 'messageId' => $messageId]);
+			$this->logger->warning('Failed to mark a Talk message as read for a team agent', ['exception' => $e, 'teamAgentUserId' => $teamAgentUserId, 'messageId' => $messageId]);
 		}
 	}
 
 	/**
 	 * Delete a reaction of the given user in a Talk room.
-	 * Used for the agent's own automatic reactions and, when a stop was
+	 * Used for the team agent's own automatic reactions and, when a stop was
 	 * processed, for the ⏹️ of the human user who requested the stop.
 	 */
 	private function deleteReaction(\OCA\Talk\Room $room, string $userId, int $messageId, string $reaction): void {
@@ -2218,9 +2218,9 @@ class AgentTalkService {
 		}
 	}
 
-	private function addAgentReaction(\OCA\Talk\Room $room, string $agentUserId, int $messageId, string $reaction): void {
-		$agentUser = $this->userManager->get($agentUserId);
-		if ($agentUser === null) {
+	private function addTeamAgentReaction(\OCA\Talk\Room $room, string $teamAgentUserId, int $messageId, string $reaction): void {
+		$teamAgentUser = $this->userManager->get($teamAgentUserId);
+		if ($teamAgentUser === null) {
 			return;
 		}
 		try {
@@ -2229,13 +2229,13 @@ class AgentTalkService {
 			$reactionManager->addReactionMessage(
 				$room,
 				'users',
-				$agentUserId,
-				$agentUser->getDisplayName() ?: $agentUserId,
+				$teamAgentUserId,
+				$teamAgentUser->getDisplayName() ?: $teamAgentUserId,
 				$messageId,
 				$reaction,
 			);
 		} catch (\Throwable $e) {
-			$this->logger->error('Failed to add an automatic reaction on an agent message in Talk', ['exception' => $e]);
+			$this->logger->error('Failed to add an automatic reaction on a team agent message in Talk', ['exception' => $e]);
 		}
 	}
 
@@ -2246,7 +2246,7 @@ class AgentTalkService {
 	}
 
 	/**
-	 * The name of the Talk room where the conversation of an agent session
+	 * The name of the Talk room where the conversation of a team agent session
 	 * started, when the origin room is a group room. The identity context of
 	 * the generation tasks mentions it, no other task attribute does.
 	 *
@@ -2269,12 +2269,12 @@ class AgentTalkService {
 		return $originRoom->getName();
 	}
 
-	private function getAgentByUserIdOrFail(Session $session): Agent {
-		$agent = $this->agentsService->getAgentByUserId($session->getUserId());
-		if ($agent === null) {
-			throw new AgentUserException('Agent user ' . $session->getUserId() . ' not found');
+	private function getTeamAgentByUserIdOrFail(Session $session): TeamAgent {
+		$teamAgent = $this->teamAgentsService->getTeamAgentByUserId($session->getUserId());
+		if ($teamAgent === null) {
+			throw new TeamAgentUserException('TeamAgent user ' . $session->getUserId() . ' not found');
 		}
-		return $agent;
+		return $teamAgent;
 	}
 
 }

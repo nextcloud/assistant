@@ -3,43 +3,43 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div class="talk-agents">
+	<div class="talk-team-agents">
 		<NcNoteCard type="info">
-			{{ t('assistant', 'Agents are dedicated Nextcloud user accounts with their own personality. Human users can invite them in Talk conversations, mention them and share items with them. Mentioning an agent in a group conversation will cause it to reply in a private 1-1 Talk conversation between the agent and the user. When an agent is deleted, the related user can be deleted too.') }}
+			{{ t('assistant', 'Team agents are dedicated Nextcloud user accounts with their own personality. Human users can invite them in Talk conversations, mention them and share items with them. Mentioning a team agent in a group conversation will cause it to reply in a private 1-1 Talk conversation between the team agent and the user. When a team agent is deleted, the related user can be deleted too.') }}
 		</NcNoteCard>
 
-		<ul class="talk-agents__list">
-			<li v-for="agent in agents"
-				:key="agent.id"
-				class="talk-agents__row">
-				<NcAvatar :user="agent.user_id"
+		<ul class="talk-team-agents__list">
+			<li v-for="teamAgent in teamAgents"
+				:key="teamAgent.id"
+				class="talk-team-agents__row">
+				<NcAvatar :user="teamAgent.user_id"
 					:hide-status="true"
 					:disable-menu="true" />
-				<div class="talk-agents__info">
-					<span class="talk-agents__name">{{ agent.display_name }}</span>
-					<span class="talk-agents__uid">{{ agent.user_id }}</span>
-					<span v-if="agent.status" class="talk-agents__status">{{ agent.status }}</span>
-					<span v-if="agent.personality" class="talk-agents__personality">{{ agent.personality }}</span>
+				<div class="talk-team-agents__info">
+					<span class="talk-team-agents__name">{{ teamAgent.display_name }}</span>
+					<span class="talk-team-agents__uid">{{ teamAgent.user_id }}</span>
+					<span v-if="teamAgent.status" class="talk-team-agents__status">{{ teamAgent.status }}</span>
+					<span v-if="teamAgent.personality" class="talk-team-agents__personality">{{ teamAgent.personality }}</span>
 				</div>
-				<div class="talk-agents__actions">
+				<div class="talk-team-agents__actions">
 					<NcButton variant="tertiary"
-						:aria-label="t('assistant', 'Edit agent')"
-						@click="openEditModal(agent)">
+						:aria-label="t('assistant', 'Edit team agent')"
+						@click="openEditModal(teamAgent)">
 						<template #icon>
 							<PencilIcon :size="16" />
 						</template>
 					</NcButton>
 					<NcButton variant="tertiary"
-						:aria-label="t('assistant', 'Delete agent')"
-						@click="onDeleteClicked(agent)">
+						:aria-label="t('assistant', 'Delete team agent')"
+						@click="onDeleteClicked(teamAgent)">
 						<template #icon>
 							<DeleteOutlineIcon :size="16" />
 						</template>
 					</NcButton>
 				</div>
 			</li>
-			<li v-if="agents.length === 0" class="talk-agents__empty">
-				{{ t('assistant', 'No agent configured yet') }}
+			<li v-if="teamAgents.length === 0" class="talk-team-agents__empty">
+				{{ t('assistant', 'No team agent configured yet') }}
 			</li>
 		</ul>
 
@@ -48,52 +48,52 @@
 			<template #icon>
 				<AccountPlusOutlineIcon :size="16" />
 			</template>
-			{{ t('assistant', 'Create an agent') }}
+			{{ t('assistant', 'Create a team agent') }}
 		</NcButton>
 
 		<!-- create modal -->
 		<NcDialog v-if="showCreateModal"
-			:name="t('assistant', 'Create an agent')"
+			:name="t('assistant', 'Create a team agent')"
 			size="normal"
 			@closing="showCreateModal = false">
-			<div class="talk-agents__form">
-				<NcTextField v-model="newAgent.name"
-					:label="t('assistant', 'Agent name')"
-					:helper-text="t('assistant', 'The display name of the agent\'s Nextcloud account, as it will appear in Talk')" />
-				<NcTextField v-model="newAgent.userId"
+			<div class="talk-team-agents__form">
+				<NcTextField v-model="newTeamAgent.name"
+					:label="t('assistant', 'Team agent name')"
+					:helper-text="t('assistant', 'The display name of the team agent\'s Nextcloud account, as it will appear in Talk')" />
+				<NcTextField v-model="newTeamAgent.userId"
 					:label="t('assistant', 'Account id')"
-					:error="!agentUserIdValid"
-					:helper-text="t('assistant', 'The id of the agent\'s Nextcloud account, created in the default database backend. Lowercase letters, digits, dot, dash, underscore and @ only.')" />
-				<NcTextField v-model="newAgent.status"
+					:error="!teamAgentUserIdValid"
+					:helper-text="t('assistant', 'The id of the team agent\'s Nextcloud account, created in the default database backend. Lowercase letters, digits, dot, dash, underscore and @ only.')" />
+				<NcTextField v-model="newTeamAgent.status"
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
-					:helper-text="t('assistant', 'Shown as the agent\'s status message in Talk. Leave it empty to use the default status message. The agent account always shows as online.')" />
-				<NcRichContenteditable v-model="newAgent.personality"
+					:helper-text="t('assistant', 'Shown as the team agent\'s status message in Talk. Leave it empty to use the default status message. The team agent account always shows as online.')" />
+				<NcRichContenteditable v-model="newTeamAgent.personality"
 					class="text-field"
 					:auto-complete="() => {}"
 					:link-auto-complete="false"
-					:aria-label="t('assistant', 'Agent personality (system prompt)')"
-					:placeholder="t('assistant', 'Describe the agent\'s personality, tone, what it can do, in which language it should reply…')" />
-				<NcCheckboxRadioSwitch v-model="newAgent.restrictAccess" type="switch">
-					{{ t('assistant', 'Restrict the use of this agent to selected user accounts and groups') }}
+					:aria-label="t('assistant', 'Team agent personality (system prompt)')"
+					:placeholder="t('assistant', 'Describe the team agent\'s personality, tone, what it can do, in which language it should reply…')" />
+				<NcCheckboxRadioSwitch v-model="newTeamAgent.restrictAccess" type="switch">
+					{{ t('assistant', 'Restrict the use of this team agent to selected user accounts and groups') }}
 				</NcCheckboxRadioSwitch>
-				<template v-if="newAgent.restrictAccess">
+				<template v-if="newTeamAgent.restrictAccess">
 					<NcSelectUsers
-						v-model="newAgent.access"
-						class="talk-agents__select"
+						v-model="newTeamAgent.access"
+						class="talk-team-agents__select"
 						:multiple="true"
 						:input-label="t('assistant', 'Allowed user accounts and groups')"
 						:options="accessOptions"
 						:loading="searchingAccess"
 						@search="onSearchAccess" />
-					<p class="talk-agents__access-hint">
-						{{ newAgent.access.length === 0
-							? t('assistant', 'Nobody can use this agent until you select at least one user account or group.')
-							: t('assistant', 'Only the selected user accounts and groups can use this agent.') }}
+					<p class="talk-team-agents__access-hint">
+						{{ newTeamAgent.access.length === 0
+							? t('assistant', 'Nobody can use this team agent until you select at least one user account or group.')
+							: t('assistant', 'Only the selected user accounts and groups can use this team agent.') }}
 					</p>
 				</template>
-				<p v-else class="talk-agents__access-hint">
-					{{ t('assistant', 'Every user can use this agent.') }}
+				<p v-else class="talk-team-agents__access-hint">
+					{{ t('assistant', 'Every user can use this team agent.') }}
 				</p>
 			</div>
 			<template #actions>
@@ -103,8 +103,8 @@
 					{{ t('assistant', 'Cancel') }}
 				</NcButton>
 				<NcButton variant="primary"
-					:disabled="creating || !newAgent.name || !newAgent.userId || !agentUserIdValid"
-					@click="createAgent">
+					:disabled="creating || !newTeamAgent.name || !newTeamAgent.userId || !teamAgentUserIdValid"
+					@click="createTeamAgent">
 					{{ creating ? t('assistant', 'Creating…') : t('assistant', 'Create') }}
 				</NcButton>
 			</template>
@@ -112,43 +112,43 @@
 
 		<!-- edit modal -->
 		<NcDialog v-if="showEditModal"
-			:name="t('assistant', 'Edit agent')"
+			:name="t('assistant', 'Edit team agent')"
 			size="normal"
 			@closing="showEditModal = false">
-			<div class="talk-agents__form">
-				<NcTextField v-model="editingAgentData.display_name"
-					:label="t('assistant', 'Agent')"
+			<div class="talk-team-agents__form">
+				<NcTextField v-model="editingTeamAgentData.display_name"
+					:label="t('assistant', 'Team agent')"
 					:readonly="true" />
-				<NcRichContenteditable v-model="editingAgentData.personality"
+				<NcRichContenteditable v-model="editingTeamAgentData.personality"
 					class="text-field"
 					:auto-complete="() => {}"
 					:link-auto-complete="false"
-					:aria-label="t('assistant', 'Agent personality (system prompt)')"
-					:placeholder="t('assistant', 'Describe the agent\'s personality, tone, what it can do, in which language it should reply…')" />
-				<NcTextField v-model="editingAgentData.status"
+					:aria-label="t('assistant', 'Team agent personality (system prompt)')"
+					:placeholder="t('assistant', 'Describe the team agent\'s personality, tone, what it can do, in which language it should reply…')" />
+				<NcTextField v-model="editingTeamAgentData.status"
 					:label="t('assistant', 'Status')"
 					:maxlength="MAX_STATUS_LENGTH"
-					:helper-text="t('assistant', 'Shown as the agent\'s status message. Leave it empty to use the default status message. The agent account always shows as online.')" />
-				<NcCheckboxRadioSwitch v-model="editingAgentData.restrictAccess" type="switch">
-					{{ t('assistant', 'Restrict the use of this agent to selected user accounts and groups') }}
+					:helper-text="t('assistant', 'Shown as the team agent\'s status message. Leave it empty to use the default status message. The team agent account always shows as online.')" />
+				<NcCheckboxRadioSwitch v-model="editingTeamAgentData.restrictAccess" type="switch">
+					{{ t('assistant', 'Restrict the use of this team agent to selected user accounts and groups') }}
 				</NcCheckboxRadioSwitch>
-				<template v-if="editingAgentData.restrictAccess">
+				<template v-if="editingTeamAgentData.restrictAccess">
 					<NcSelectUsers
-						v-model="editingAgentData.access"
-						class="talk-agents__select"
+						v-model="editingTeamAgentData.access"
+						class="talk-team-agents__select"
 						:multiple="true"
 						:input-label="t('assistant', 'Allowed user accounts and groups')"
 						:options="accessOptions"
 						:loading="searchingAccess"
 						@search="onSearchAccess" />
-					<p class="talk-agents__access-hint">
-						{{ editingAgentData.access.length === 0
-							? t('assistant', 'Nobody can use this agent until you select at least one user account or group.')
-							: t('assistant', 'Only the selected user accounts and groups can use this agent.') }}
+					<p class="talk-team-agents__access-hint">
+						{{ editingTeamAgentData.access.length === 0
+							? t('assistant', 'Nobody can use this team agent until you select at least one user account or group.')
+							: t('assistant', 'Only the selected user accounts and groups can use this team agent.') }}
 					</p>
 				</template>
-				<p v-else class="talk-agents__access-hint">
-					{{ t('assistant', 'Every user can use this agent.') }}
+				<p v-else class="talk-team-agents__access-hint">
+					{{ t('assistant', 'Every user can use this team agent.') }}
 				</p>
 			</div>
 			<template #actions>
@@ -158,33 +158,33 @@
 				</NcButton>
 				<NcButton variant="primary"
 					:disabled="saving"
-					@click="saveAgent">
+					@click="saveTeamAgent">
 					{{ saving ? t('assistant', 'Saving…') : t('assistant', 'Save') }}
 				</NcButton>
 			</template>
 		</NcDialog>
 
 		<!-- delete confirmation -->
-		<NcDialog v-if="deletingAgent"
-			:name="t('assistant', 'Delete agent')"
+		<NcDialog v-if="deletingTeamAgent"
+			:name="t('assistant', 'Delete team agent')"
 			size="normal"
-			@closing="deletingAgent = null">
+			@closing="deletingTeamAgent = null">
 			<p>
-				{{ t('assistant', 'Delete the agent "{agentName}"?', { agentName: deletingAgent.display_name }) }}
+				{{ t('assistant', 'Delete the team agent "{teamAgentName}"?', { teamAgentName: deletingTeamAgent.display_name }) }}
 			</p>
 			<p>
 				<NcCheckboxRadioSwitch v-model="alsoDeleteUser" type="switch">
-					{{ t('assistant', 'Also delete the related Nextcloud account "{userId}"', { userId: deletingAgent.user_id }) }}
+					{{ t('assistant', 'Also delete the related Nextcloud account "{userId}"', { userId: deletingTeamAgent.user_id }) }}
 				</NcCheckboxRadioSwitch>
 			</p>
 			<template #actions>
 				<NcButton variant="secondary"
-					@click="deletingAgent = null">
+					@click="deletingTeamAgent = null">
 					{{ t('assistant', 'Cancel') }}
 				</NcButton>
 				<NcButton variant="error"
 					:disabled="saving"
-					@click="deleteAgent">
+					@click="deleteTeamAgent">
 					{{ t('assistant', 'Delete') }}
 				</NcButton>
 			</template>
@@ -210,20 +210,20 @@ import axios from '@nextcloud/axios'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { generateOcsUrl } from '@nextcloud/router'
 
-// mirrors AgentStatusService::MAX_STATUS_MESSAGE_LENGTH
+// mirrors TeamAgentStatusService::MAX_STATUS_MESSAGE_LENGTH
 const MAX_STATUS_LENGTH = 80
-// mirrors AgentUserService::createAgentUser()
-const AGENT_USER_ID_PATTERN = /^[a-z0-9_.\-@]+$/
+// mirrors TeamAgentUserService::createTeamAgentUser()
+const TEAM_AGENT_USER_ID_PATTERN = /^[a-z0-9_.\-@]+$/
 
-const agentsUrl = () => generateOcsUrl('/apps/assistant/api/v1/agents')
-const agentUrl = (id) => generateOcsUrl(`/apps/assistant/api/v1/agents/${id}`)
+const teamAgentsUrl = () => generateOcsUrl('/apps/assistant/api/v1/team-agents')
+const teamAgentUrl = (id) => generateOcsUrl(`/apps/assistant/api/v1/team-agents/${id}`)
 
 const GROUP_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
 	+ '<path fill="currentColor" d="M12,5A3.5,3.5 0 0,0 8.5,8.5A3.5,3.5 0 0,0 12,12A3.5,3.5 0 0,0 15.5,8.5A3.5,3.5 0 0,0 12,5M12,7A1.5,1.5 0 0,1 13.5,8.5A1.5,1.5 0 0,1 12,10A1.5,1.5 0 0,1 10.5,8.5A1.5,1.5 0 0,1 12,7M5.5,8A2.5,2.5 0 0,0 3,10.5C3,11.44 3.53,12.25 4.29,12.68C4.65,12.88 5.06,13 5.5,13C5.94,13 6.35,12.88 6.71,12.68C7.08,12.47 7.39,12.17 7.62,11.81C6.89,10.86 6.5,9.7 6.5,8.5C6.5,8.41 6.5,8.31 6.5,8.22C6.2,8.08 5.86,8 5.5,8M18.5,8C18.14,8 17.8,8.08 17.5,8.22C17.5,8.31 17.5,8.41 17.5,8.5C17.5,9.7 17.11,10.86 16.38,11.81C16.5,12 16.63,12.15 16.78,12.3C16.94,12.45 17.1,12.58 17.29,12.68C17.65,12.88 18.06,13 18.5,13C18.94,13 19.35,12.88 19.71,12.68C20.47,12.25 21,11.44 21,10.5A2.5,2.5 0 0,0 18.5,8M12,14C9.66,14 5,15.17 5,17.5V19H19V17.5C19,15.17 14.34,14 12,14M4.71,14.55C2.78,14.78 0,15.76 0,17.5V19H3V17.07C3,16.06 3.69,15.22 4.71,14.55M19.29,14.55C20.31,15.22 21,16.06 21,17.07V19H24V17.5C24,15.76 21.22,14.78 19.29,14.55M12,16C13.53,16 15.24,16.5 16.23,17H7.77C8.76,16.5 10.47,16 12,16Z" />'
 	+ '</svg>'
 
 /**
- * A user or group allowed to access the agent.
+ * A user or group allowed to access the team agent.
  * Groups are marked as no-user so the avatar is replaced by a group icon.
  */
 const makeUserAccessEntry = (userId, displayName = null) => ({
@@ -246,7 +246,7 @@ const makeGroupAccessEntry = (groupId, displayName = null) => ({
 })
 
 export default {
-	name: 'TalkAgentUsers',
+	name: 'TalkTeamAgents',
 
 	components: {
 		AccountPlusOutlineIcon,
@@ -263,13 +263,13 @@ export default {
 	},
 
 	props: {
-		agents: {
+		teamAgents: {
 			type: Array,
 			default: () => [],
 		},
 	},
 
-	emits: ['agent-created', 'agent-updated', 'agent-deleted'],
+	emits: ['team-agent-created', 'team-agent-updated', 'team-agent-deleted'],
 
 	data() {
 		return {
@@ -277,10 +277,10 @@ export default {
 			showEditModal: false,
 			creating: false,
 			saving: false,
-			deletingAgent: null,
+			deletingTeamAgent: null,
 			alsoDeleteUser: false,
-			newAgent: { name: '', userId: '', personality: '', status: '', restrictAccess: false, access: [] },
-			editingAgentData: { id: null, display_name: '', personality: '', status: '', restrictAccess: false, access: [] },
+			newTeamAgent: { name: '', userId: '', personality: '', status: '', restrictAccess: false, access: [] },
+			editingTeamAgentData: { id: null, display_name: '', personality: '', status: '', restrictAccess: false, access: [] },
 			accessOptions: [],
 			searchingAccess: false,
 			accessSearchTimeout: null,
@@ -290,8 +290,8 @@ export default {
 
 	computed: {
 		MAX_STATUS_LENGTH: () => MAX_STATUS_LENGTH,
-		agentUserIdValid() {
-			return this.newAgent.userId.trim() === '' || AGENT_USER_ID_PATTERN.test(this.newAgent.userId.trim())
+		teamAgentUserIdValid() {
+			return this.newTeamAgent.userId.trim() === '' || TEAM_AGENT_USER_ID_PATTERN.test(this.newTeamAgent.userId.trim())
 		},
 	},
 
@@ -301,7 +301,7 @@ export default {
 
 	methods: {
 		/**
-		 * Debounced search of the users and groups allowed to access the agent,
+		 * Debounced search of the users and groups allowed to access the team agent,
 		 * through the provisioning API (admin only).
 		 * Each search run is numbered: when a newer search was started while
 		 * this one was in flight, its results are dropped, so that an older
@@ -353,18 +353,18 @@ export default {
 			this.resetCreateModal()
 			this.showCreateModal = true
 		},
-		openEditModal(agent) {
-			this.editingAgentData = {
-				id: agent.id,
-				display_name: agent.display_name,
-				personality: agent.personality ?? '',
+		openEditModal(teamAgent) {
+			this.editingTeamAgentData = {
+				id: teamAgent.id,
+				display_name: teamAgent.display_name,
+				personality: teamAgent.personality ?? '',
 				// only the custom message is editable, the effective status
 				// falls back to the default one when this is empty
-				status: agent.custom_status ?? '',
-				restrictAccess: agent.restricted ?? false,
+				status: teamAgent.custom_status ?? '',
+				restrictAccess: teamAgent.restricted ?? false,
 				access: [
-					...(agent.access_users ?? []).map((userId) => makeUserAccessEntry(userId)),
-					...(agent.access_groups ?? []).map((groupId) => makeGroupAccessEntry(groupId)),
+					...(teamAgent.access_users ?? []).map((userId) => makeUserAccessEntry(userId)),
+					...(teamAgent.access_groups ?? []).map((groupId) => makeGroupAccessEntry(groupId)),
 				],
 			}
 			this.showEditModal = true
@@ -377,7 +377,7 @@ export default {
 		 * that entries added or removed while the names were loading are kept.
 		 */
 		async fetchAccessDisplayNames() {
-			const entries = this.editingAgentData.access
+			const entries = this.editingTeamAgentData.access
 			const resolved = await Promise.all(entries.map(async (entry) => {
 				try {
 					if (entry.type === 'group') {
@@ -396,7 +396,7 @@ export default {
 				}
 			}))
 			const resolvedByKey = new Map(resolved.map((entry) => [`${entry.type}:${entry.id}`, entry]))
-			this.editingAgentData.access = this.editingAgentData.access
+			this.editingTeamAgentData.access = this.editingTeamAgentData.access
 				.map((entry) => resolvedByKey.get(`${entry.type}:${entry.id}`) ?? entry)
 		},
 		accessUserIds(selectedEntries) {
@@ -409,27 +409,27 @@ export default {
 				.filter((entry) => entry.type === 'group')
 				.map((entry) => entry.id)
 		},
-		async createAgent() {
+		async createTeamAgent() {
 			this.creating = true
 			try {
-				const response = await axios.post(agentsUrl(), {
-					name: this.newAgent.name,
-					userId: this.newAgent.userId,
-					personality: this.newAgent.personality,
-					status: this.newAgent.status,
-					restrictAccess: this.newAgent.restrictAccess,
+				const response = await axios.post(teamAgentsUrl(), {
+					name: this.newTeamAgent.name,
+					userId: this.newTeamAgent.userId,
+					personality: this.newTeamAgent.personality,
+					status: this.newTeamAgent.status,
+					restrictAccess: this.newTeamAgent.restrictAccess,
 					// without the restriction, an empty access list means that
-					// every user can use the agent: the stale selection of a
+					// every user can use the team agent: the stale selection of a
 					// switched-off restriction must not be stored
-					accessUsers: this.newAgent.restrictAccess ? this.accessUserIds(this.newAgent.access) : [],
-					accessGroups: this.newAgent.restrictAccess ? this.accessGroupIds(this.newAgent.access) : [],
+					accessUsers: this.newTeamAgent.restrictAccess ? this.accessUserIds(this.newTeamAgent.access) : [],
+					accessGroups: this.newTeamAgent.restrictAccess ? this.accessGroupIds(this.newTeamAgent.access) : [],
 				})
-				this.$emit('agent-created', response.data.ocs.data.agent)
-				showSuccess(t('assistant', 'Agent created'))
+				this.$emit('team-agent-created', response.data.ocs.data.team_agent)
+				showSuccess(t('assistant', 'Team agent created'))
 				this.resetCreateModal()
 			} catch (error) {
-				console.error('Failed to create agent', error)
-				showError(t('assistant', 'Failed to create the agent')
+				console.error('Failed to create team agent', error)
+				showError(t('assistant', 'Failed to create the team agent')
 					+ ': ' + (error.response?.data?.ocs?.data?.error ?? error.response?.data?.error ?? ''))
 			} finally {
 				this.creating = false
@@ -437,47 +437,47 @@ export default {
 		},
 		resetCreateModal() {
 			this.showCreateModal = false
-			this.newAgent = { name: '', userId: '', personality: '', status: '', restrictAccess: false, access: [] }
+			this.newTeamAgent = { name: '', userId: '', personality: '', status: '', restrictAccess: false, access: [] }
 		},
-		async saveAgent() {
+		async saveTeamAgent() {
 			this.saving = true
 			try {
-				const response = await axios.put(agentUrl(this.editingAgentData.id), {
-					personality: this.editingAgentData.personality,
-					status: this.editingAgentData.status,
-					restrictAccess: this.editingAgentData.restrictAccess,
+				const response = await axios.put(teamAgentUrl(this.editingTeamAgentData.id), {
+					personality: this.editingTeamAgentData.personality,
+					status: this.editingTeamAgentData.status,
+					restrictAccess: this.editingTeamAgentData.restrictAccess,
 					// without the restriction, an empty access list means that
-					// every user can use the agent: the stale selection of a
+					// every user can use the team agent: the stale selection of a
 					// switched-off restriction must not be stored
-					accessUsers: this.editingAgentData.restrictAccess ? this.accessUserIds(this.editingAgentData.access) : [],
-					accessGroups: this.editingAgentData.restrictAccess ? this.accessGroupIds(this.editingAgentData.access) : [],
+					accessUsers: this.editingTeamAgentData.restrictAccess ? this.accessUserIds(this.editingTeamAgentData.access) : [],
+					accessGroups: this.editingTeamAgentData.restrictAccess ? this.accessGroupIds(this.editingTeamAgentData.access) : [],
 				})
-				this.$emit('agent-updated', response.data.ocs.data.agent)
-				showSuccess(t('assistant', 'Agent saved'))
+				this.$emit('team-agent-updated', response.data.ocs.data.team_agent)
+				showSuccess(t('assistant', 'Team agent saved'))
 				this.showEditModal = false
 			} catch (error) {
-				console.error('Failed to save agent', error)
-				showError(t('assistant', 'Failed to update the agent')
+				console.error('Failed to save team agent', error)
+				showError(t('assistant', 'Failed to update the team agent')
 					+ ': ' + (error.response?.data?.ocs?.data?.error ?? error.response?.data?.error ?? ''))
 			} finally {
 				this.saving = false
 			}
 		},
-		onDeleteClicked(agent) {
+		onDeleteClicked(teamAgent) {
 			this.alsoDeleteUser = false
-			this.deletingAgent = agent
+			this.deletingTeamAgent = teamAgent
 		},
-		async deleteAgent() {
+		async deleteTeamAgent() {
 			this.saving = true
-			const agent = this.deletingAgent
+			const teamAgent = this.deletingTeamAgent
 			try {
-				await axios.delete(agentUrl(agent.id) + `?deleteUser=${this.alsoDeleteUser ? 1 : 0}`)
-				this.$emit('agent-deleted', agent)
-				showSuccess(t('assistant', 'Agent deleted'))
-				this.deletingAgent = null
+				await axios.delete(teamAgentUrl(teamAgent.id) + `?deleteUser=${this.alsoDeleteUser ? 1 : 0}`)
+				this.$emit('team-agent-deleted', teamAgent)
+				showSuccess(t('assistant', 'Team agent deleted'))
+				this.deletingTeamAgent = null
 			} catch (error) {
-				console.error('Failed to delete agent', error)
-				showError(t('assistant', 'Failed to delete the agent')
+				console.error('Failed to delete team agent', error)
+				showError(t('assistant', 'Failed to delete the team agent')
 					+ ': ' + (error.response?.data?.ocs?.data?.error ?? error.response?.data?.error ?? ''))
 			} finally {
 				this.saving = false
@@ -488,7 +488,7 @@ export default {
 </script>
 
 <style scoped lang="scss">
-.talk-agents {
+.talk-team-agents {
 	display: flex;
 	flex-direction: column;
 	gap: 8px;

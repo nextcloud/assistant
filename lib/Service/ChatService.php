@@ -8,12 +8,12 @@
 namespace OCA\Assistant\Service;
 
 use OCA\Assistant\AppInfo\Application;
-use OCA\Assistant\Db\AgentMapper;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\TeamAgentMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Db\TTransactional;
@@ -42,7 +42,7 @@ class ChatService {
 	public const MAX_TITLE_LENGTH = 140;
 	/** Maximum length of a scheduled task prompt quoted in the instructions of a conversation about one of its runs */
 	private const MAX_RUN_PROMPT_LENGTH = 2000;
-	/** Maximum length of a copied message quoted in the instructions of a conversation the agent cannot continue */
+	/** Maximum length of a copied message quoted in the instructions of a conversation the team agent cannot continue */
 	private const MAX_COPIED_MESSAGE_LENGTH = 4000;
 	/** Minimum length of a message search query, shorter queries match most messages */
 	public const MIN_SEARCH_QUERY_LENGTH = 3;
@@ -64,7 +64,7 @@ class ChatService {
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
 		private readonly IDateTimeZone $dateTimeZone,
-		private readonly AgentMapper $agentMapper,
+		private readonly TeamAgentMapper $teamAgentMapper,
 	) {
 	}
 
@@ -81,7 +81,7 @@ class ChatService {
 		if ($user === null) {
 			throw new UnauthorizedException($this->l10n->t('User not found'));
 		}
-		// agent sessions are owned by the agent user account,
+		// team agent sessions are owned by the team agent user account,
 		// the user-related placeholders address the human requester
 		$placeholderUserId = $requesterUserId ?? $userId;
 		$placeholderUser = $placeholderUserId === $userId ? $user : $this->userManager->get($placeholderUserId);
@@ -93,7 +93,7 @@ class ChatService {
 		}
 
 		$userInstructions = $systemPrompt ?? $this->getInstructions($userId, $placeholderUser, 'chat', $context);
-		// agent personalities can also address the human requester with {user}
+		// team agent personalities can also address the human requester with {user}
 		$userInstructions = str_replace('{user}', $placeholderUser?->getDisplayName() ?: $placeholderUserId, $userInstructions);
 
 		$session = new Session();
@@ -330,19 +330,19 @@ class ChatService {
 	}
 
 	/**
-	 * Delete the agent sessions of a deleted human requester with their messages.
-	 * These sessions are owned by the agent user, the requester is only recorded
+	 * Delete the team agent sessions of a deleted human requester with their messages.
+	 * These sessions are owned by the team agent user, the requester is only recorded
 	 * in the requester_user_id column.
 	 *
-	 * Pending generations are cancelled first: they belong to the agent user and
+	 * Pending generations are cancelled first: they belong to the team agent user and
 	 * would otherwise post their answers into the Talk rooms of the deleted user.
 	 *
 	 * @param string $requesterUserId
 	 * @throws InternalException
 	 */
-	public function deleteAllAgentChatDataOfRequester(string $requesterUserId): void {
+	public function deleteAllTeamAgentChatDataOfRequester(string $requesterUserId): void {
 		try {
-			$sessions = $this->sessionMapper->getAgentSessionsByRequester($requesterUserId);
+			$sessions = $this->sessionMapper->getTeamAgentSessionsByRequester($requesterUserId);
 			foreach ($sessions as $session) {
 				$this->cancelPendingGenerationTasks($session->getUserId(), (int)$session->getId());
 				$this->messageMapper->deleteMessagesBySession($session->getId());
@@ -419,7 +419,7 @@ class ChatService {
 			$timestamp = intdiv($timestamp, 1000);
 		}
 
-		// refuse empty text content if context agent is not available (we do classic chat) AND there is no attachment
+		// refuse empty text content if context team agent is not available (we do classic chat) AND there is no attachment
 		// in other words: accept empty content if we are using agency OR there are attachments
 		$content = trim($content);
 		if (empty($content)
@@ -543,7 +543,7 @@ class ChatService {
 	 * Create a chat session that starts with a copy of an assistant message of another session,
 	 * e.g. to talk about the output of a scheduled task run.
 	 * The Context Agent continues the conversation of the task that generated the message.
-	 * If there is none to continue, the message is quoted in the instructions so that the agent knows it.
+	 * If there is none to continue, the message is quoted in the instructions so that the team agent knows it.
 	 *
 	 * @throws BadRequestException
 	 * @throws InternalException
@@ -626,7 +626,7 @@ class ChatService {
 	}
 
 	/**
-	 * Quote the message a conversation starts with, for an agent that does not get it from a previous conversation
+	 * Quote the message a conversation starts with, for a team agent that does not get it from a previous conversation
 	 */
 	private static function getCopiedMessageContext(Message $message): string {
 		return "The conversation starts with this message of yours:\n\n"
@@ -744,12 +744,12 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		// agent sessions belong to the agent user account: the memories to inject
-		// come from the human requester, not from the agent
+		// team agent sessions belong to the team agent user account: the memories to inject
+		// come from the human requester, not from the team agent
 		$memoriesUserId = $session->getRequesterUserId() ?? $userId;
-		// agent sessions are scheduled with the agent's current personality,
+		// team agent sessions are scheduled with the team agent's current personality,
 		// regular sessions use the instructions stored in the session
-		$sessionUserInstructions = $this->getAgentSessionUserInstructions($session);
+		$sessionUserInstructions = $this->getTeamAgentSessionUserInstructions($session);
 
 		// in the Talk integration a new human message supersedes the one currently
 		// being answered: the pending generation is cancelled (the task processing
@@ -788,9 +788,9 @@ class ChatService {
 			if ($lastConversationToken === null) {
 				$lastConversationToken = self::EMPTY_CONVERSATION_TOKEN;
 				if ($session->getRequesterUserId() !== null) {
-					// agent sessions start their first turn with a generated
+					// team agent sessions start their first turn with a generated
 					// token instead of the empty one, see the helper below
-					$lastConversationToken = $this->storeFreshAgentSessionConversationToken($session);
+					$lastConversationToken = $this->storeFreshTeamAgentSessionConversationToken($session);
 				}
 			}
 
@@ -930,10 +930,10 @@ class ChatService {
 		}
 		// We reset the context for each interaction, because this is an assignment,
 		// the assistant does not remember things between assignment runs
-		// agent sessions belong to the agent user account: the memories to inject
-		// come from the human requester, not from the agent
+		// team agent sessions belong to the team agent user account: the memories to inject
+		// come from the human requester, not from the team agent
 		$memoriesUserId = $session->getRequesterUserId() ?? $userId;
-		// the run is still performed by the agent, it must know who it is and
+		// the run is still performed by the team agent, it must know who it is and
 		// who ordered the task, even though it runs unattended
 		$identityLine = $this->getIdentityLine($session, null);
 		return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), 0, self::EMPTY_CONVERSATION_TOKEN, $sessionId, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
@@ -950,7 +950,7 @@ class ChatService {
 		// The chat user instructions are meant for interactive chats (e.g. asking for clarification),
 		// an assignment runs unattended with its own prompt and gets the scheduled task instructions instead.
 		// They are built at every run so that changes to the settings apply to existing assignments.
-		// agent sessions are owned by the agent user account:
+		// team agent sessions are owned by the team agent user account:
 		// the {user} placeholder and the UI language address the human requester
 		$user = $this->userManager->get($userId);
 		$requesterUser = $memoriesUserId !== null && $memoriesUserId !== $userId ? $this->userManager->get($memoriesUserId) : null;
@@ -961,7 +961,7 @@ class ChatService {
 	/**
 	 * Cancel an assignment run that waits for the user to confirm its actions
 	 *
-	 * Asking the agent to go on without the actions would leave an unattended run to try them again,
+	 * Asking the team agent to go on without the actions would leave an unattended run to try them again,
 	 * and an assignment run is not continued by the next one anyway, so the run just ends.
 	 *
 	 * @return Message The message telling the user that the run was cancelled
@@ -1202,35 +1202,35 @@ class ChatService {
 	}
 
 	/**
-	 * The user instructions to use when scheduling a generation of an agent session:
-	 * the agent's current personality, so that a personality change also applies
+	 * The user instructions to use when scheduling a generation of a team agent session:
+	 * the team agent's current personality, so that a personality change also applies
 	 * to the sessions that were created with the previous one.
 	 * A cleared personality gets the default chat instructions, the stored
 	 * system message would still contain the previous personality.
-	 * The stored system message is only used as a fallback, e.g. when the agent
-	 * user or the agent row is gone.
+	 * The stored system message is only used as a fallback, e.g. when the team agent
+	 * user or the team agent row is gone.
 	 *
 	 * @param Session $session
-	 * @return string|null Null when the session is not an agent session or the agent row is gone
+	 * @return string|null Null when the session is not a team agent session or the team agent row is gone
 	 */
-	private function getAgentSessionUserInstructions(Session $session): ?string {
+	private function getTeamAgentSessionUserInstructions(Session $session): ?string {
 		$requesterUserId = $session->getRequesterUserId();
 		if ($requesterUserId === null) {
 			return null;
 		}
 		try {
-			$agent = $this->agentMapper->getByUserId($session->getUserId());
+			$teamAgent = $this->teamAgentMapper->getByUserId($session->getUserId());
 		} catch (DoesNotExistException|Exception $e) {
 			return null;
 		}
-		$personality = $agent->getPersonality();
+		$personality = $teamAgent->getPersonality();
 		if ($personality === null || trim($personality) === '') {
 			// the personality was cleared: the stored system message still
 			// contains the previous one, so use the default chat instructions
 			// like the sessions created after the same edit do
 			return $this->getInstructions($requesterUserId, $this->userManager->get($requesterUserId), 'chat');
 		}
-		// agent personalities can also address the human requester with {user}
+		// team agent personalities can also address the human requester with {user}
 		$personality = str_replace('{user}', $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId, $personality);
 		// the personality may have been changed during the conversation: state
 		// its precedence so the model does not keep the style of the messages
@@ -1242,29 +1242,29 @@ class ChatService {
 	}
 
 	/**
-	 * Agent sessions are owned by the agent user account: without an explicit
-	 * statement, the model neither knows which agent it is, nor which human
+	 * TeamAgent sessions are owned by the team agent user account: without an explicit
+	 * statement, the model neither knows which team agent it is, nor which human
 	 * user it is talking with. This describes both identities.
 	 *
-	 * The agency tools run under the agent user account, so their data is the
-	 * agent's: the line also tells the model that "my" refers to the requester
+	 * The agency tools run under the team agent user account, so their data is the
+	 * team agent's: the line also tells the model that "my" refers to the requester
 	 * and that it must not pass off the tool results as the requester's data.
 	 *
 	 * @param Session $session
 	 * @param string|null $originRoomInfo The name of the Talk room where the
 	 *                                    conversation started, when it is not
 	 *                                    a 1-1 conversation
-	 * @return string|null Null for sessions that are not agent sessions
+	 * @return string|null Null for sessions that are not team agent sessions
 	 */
 	private function getIdentityLine(Session $session, ?string $originRoomInfo): ?string {
 		$requesterUserId = $session->getRequesterUserId();
 		if ($requesterUserId === null) {
 			return null;
 		}
-		$agentUserId = $session->getUserId();
-		$agentDisplayName = $this->userManager->get($agentUserId)?->getDisplayName() ?: $agentUserId;
+		$teamAgentUserId = $session->getUserId();
+		$teamAgentDisplayName = $this->userManager->get($teamAgentUserId)?->getDisplayName() ?: $teamAgentUserId;
 		$requesterDisplayName = $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId;
-		$identityLine = sprintf('You, the assistant, are "%s" (account "@%s").', $agentDisplayName, $agentUserId)
+		$identityLine = sprintf('You, the assistant, are "%s" (account "@%s").', $teamAgentDisplayName, $teamAgentUserId)
 			. ' ' . sprintf('You are assisting %s (account "@%s") through Talk.', $requesterDisplayName, $requesterUserId)
 			. ' When asked who you are talking with, e.g. "who am I" or "who are you talking to", refer to the human identity. When asked "who are you", refer to your own assistant identity.'
 			. ' When the user says "my", "mine" or "me", they mean themselves, not you.'
@@ -1278,12 +1278,12 @@ class ChatService {
 
 	/**
 	 * Pass the session's user instructions to an agency task if its provider supports them.
-	 * The agent appends them to its own system prompt, they do not replace it.
-	 * If they cannot be read, the task is scheduled without them, but an agent
+	 * The team agent appends them to its own system prompt, they do not replace it.
+	 * If they cannot be read, the task is scheduled without them, but a team agent
 	 * session still gets its identity line: the model must not lose track of
 	 * which human user it is talking with and whose account runs its tools.
-	 * The identity line is passed by agent sessions, so the model knows
-	 * which assistant agent it is and which human user it is talking with.
+	 * The identity line is passed by team agent sessions, so the model knows
+	 * which assistant team agent it is and which human user it is talking with.
 	 * When $withUserInstructions is false (unattended assignment runs), only
 	 * the identity line is passed, the session's own instructions are not.
 	 */
@@ -1296,7 +1296,7 @@ class ChatService {
 			try {
 				$userInstructions = $this->getSessionSystemPrompt($sessionId);
 			} catch (InternalException $e) {
-				$this->logger->warning('Could not get the user instructions of the session, the agent will run without them', ['exception' => $e, 'sessionId' => $sessionId]);
+				$this->logger->warning('Could not get the user instructions of the session, the team agent will run without them', ['exception' => $e, 'sessionId' => $sessionId]);
 				// an unreadable prompt must not drop the identity line
 				$userInstructions = '';
 			}
@@ -1362,12 +1362,12 @@ class ChatService {
 	 * The human messages pending without an answer in between at the end of
 	 * the session's history (e.g. they were sent while a generation was
 	 * running, which was then superseded): they all belong to the same turn.
-	 * Only agent sessions are conversational: in the regular Assistant chat, a
+	 * Only team agent sessions are conversational: in the regular Assistant chat, a
 	 * human message left unanswered by a failed generation must not be
 	 * joined with the next one.
 	 *
 	 * @param Session $session
-	 * @return list<Message> Empty when the session is not an agent session or the history cannot be read
+	 * @return list<Message> Empty when the session is not a team agent session or the history cannot be read
 	 */
 	private function getAgencyTurnMessages(Session $session): array {
 		if ($session->getRequesterUserId() === null) {
@@ -1393,7 +1393,7 @@ class ChatService {
 	 * When several human messages are pending without an answer in between
 	 * (e.g. they were sent while a generation was running, which was then
 	 * superseded), they all belong to the same turn: their contents are joined
-	 * so that the agent receives the whole input, not only the latest message.
+	 * so that the team agent receives the whole input, not only the latest message.
 	 *
 	 * @param list<Message> $turnMessages The pending messages of the turn
 	 * @param string $lastContent The content of the last human message
@@ -1408,20 +1408,20 @@ class ChatService {
 	}
 
 	/**
-	 * Generate and store the conversation token of a fresh agent session.
+	 * Generate and store the conversation token of a fresh team agent session.
 	 *
 	 * The first agency turn would otherwise carry the empty conversation
 	 * token. Voice interactions run as an agency sub-task without a custom
 	 * id, and the session of a task that creates a scheduled task is
 	 * resolved through the conversation token of the sub-task input: the
 	 * empty token cannot be looked up, and the fresh sessions of other
-	 * requesters of the same agent have no stored token either. A generated
+	 * requesters of the same team agent have no stored token either. A generated
 	 * token is stored before the task is scheduled, so that the first turn
 	 * is unambiguously attributable to its session.
 	 *
 	 * @throws InternalException
 	 */
-	private function storeFreshAgentSessionConversationToken(Session $session): string {
+	private function storeFreshTeamAgentSessionConversationToken(Session $session): string {
 		$token = bin2hex(random_bytes(16));
 		$session->setAgencyConversationToken($token);
 		try {
@@ -1435,7 +1435,7 @@ class ChatService {
 	/**
 	 * The file ids of the attachments carried by the messages merged into the
 	 * agency turn: a message left pending while a generation ran and was then
-	 * superseded keeps its attachments, otherwise the agent would only see
+	 * superseded keeps its attachments, otherwise the team agent would only see
 	 * the attachments of the latest message of the turn.
 	 *
 	 * @param list<Message> $turnMessages The pending messages of the turn
@@ -1594,7 +1594,7 @@ class ChatService {
 	/**
 	 * Schedule an agency chat task
 	 *
-	 * @param string|null $userInstructions Instructions to pass to the agent, null to use the ones stored in the session
+	 * @param string|null $userInstructions Instructions to pass to the team agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1650,7 +1650,7 @@ class ChatService {
 	 * Schedule a multimodal agency chat task
 	 *
 	 * @param list<int> $inputAttachments
-	 * @param string|null $userInstructions Instructions to pass to the agent, null to use the ones stored in the session
+	 * @param string|null $userInstructions Instructions to pass to the team agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1753,7 +1753,7 @@ class ChatService {
 	/**
 	 * Schedule an agency audio chat task
 	 *
-	 * @param string|null $userInstructions Instructions to pass to the agent, null to use the ones stored in the session
+	 * @param string|null $userInstructions Instructions to pass to the team agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */

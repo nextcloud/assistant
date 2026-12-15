@@ -153,7 +153,7 @@ class ChatServiceTest extends TestCase {
 		$messages = $this->getAllMessages($session->getId());
 		$this->assertCount(2, $messages);
 		$this->assertSame(Message::ROLE_SYSTEM, $messages[0]->getRole());
-		$this->assertStringNotContainsString($sourceMessage->getContent(), $messages[0]->getContent(), 'the agent gets the message from its conversation');
+		$this->assertStringNotContainsString($sourceMessage->getContent(), $messages[0]->getContent(), 'the team agent gets the message from its conversation');
 		$message = $messages[1];
 		$this->assertSame(Message::ROLE_ASSISTANT, $message->getRole());
 		$this->assertSame($sourceMessage->getContent(), $message->getContent());
@@ -200,7 +200,7 @@ class ChatServiceTest extends TestCase {
 		$this->assertStringNotContainsString('scheduled task', $this->getAllMessages($session->getId())[0]->getContent());
 	}
 
-	public function testCreateSessionFromMessageWithoutAgentConversation(): void {
+	public function testCreateSessionFromMessageWithoutTeamAgentConversation(): void {
 		$sourceSession = $this->createSession(self::TEST_USER);
 		$withoutTask = $this->createAssistantMessage($sourceSession->getId(), null);
 		$withDeletedTask = $this->createAssistantMessage($sourceSession->getId(), 999999999);
@@ -219,7 +219,7 @@ class ChatServiceTest extends TestCase {
 		}
 	}
 
-	public function testCreateSessionFromMessageWithoutAgentConversationShortensTheQuotedMessage(): void {
+	public function testCreateSessionFromMessageWithoutTeamAgentConversationShortensTheQuotedMessage(): void {
 		$sourceSession = $this->createSession(self::TEST_USER);
 		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null, str_repeat('a', 4500));
 
@@ -572,21 +572,21 @@ class ChatServiceTest extends TestCase {
 	}
 
 	/**
-	 * The agent sessions of a deleted human requester are owned by the agent
+	 * The team agent sessions of a deleted human requester are owned by the team agent
 	 * user: they are deleted through the requester_user_id column, while the
 	 * requester's own sessions are left alone by this method.
 	 */
-	public function testDeleteAllAgentChatDataOfRequester(): void {
-		$agentSession = $this->createSession(self::OTHER_USER);
-		$agentSession->setRequesterUserId(self::TEST_USER);
-		$this->sessionMapper->update($agentSession);
+	public function testDeleteAllTeamAgentChatDataOfRequester(): void {
+		$teamAgentSession = $this->createSession(self::OTHER_USER);
+		$teamAgentSession->setRequesterUserId(self::TEST_USER);
+		$this->sessionMapper->update($teamAgentSession);
 		$requesterSession = $this->createSession(self::TEST_USER);
-		$this->createMessage($agentSession->getId());
+		$this->createMessage($teamAgentSession->getId());
 		$this->createMessage($requesterSession->getId());
 
-		$this->service->deleteAllAgentChatDataOfRequester(self::TEST_USER);
+		$this->service->deleteAllTeamAgentChatDataOfRequester(self::TEST_USER);
 
-		$this->assertCount(0, $this->messageMapper->getMessages($agentSession->getId(), 0, 100));
+		$this->assertCount(0, $this->messageMapper->getMessages($teamAgentSession->getId(), 0, 100));
 		$this->assertCount(0, $this->sessionMapper->getUserSessions(self::OTHER_USER, false));
 		$remainingRequesterIds = array_map(static fn (Session $session) => $session->getId(), $this->sessionMapper->getUserSessions(self::TEST_USER, false));
 		$this->assertSame([$requesterSession->getId()], $remainingRequesterIds);

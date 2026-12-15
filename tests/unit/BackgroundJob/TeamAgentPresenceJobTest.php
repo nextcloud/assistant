@@ -9,9 +9,9 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\BackgroundJob;
 
-use OCA\Assistant\BackgroundJob\AgentPresenceJob;
-use OCA\Assistant\Db\Agent;
-use OCA\Assistant\Service\AgentsService;
+use OCA\Assistant\BackgroundJob\TeamAgentPresenceJob;
+use OCA\Assistant\Db\TeamAgent;
+use OCA\Assistant\Service\TeamAgentsService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IUser;
@@ -22,46 +22,46 @@ use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
-class AgentPresenceJobTest extends TestCase {
+class TeamAgentPresenceJobTest extends TestCase {
 
-	private AgentsService&MockObject $agentsService;
+	private TeamAgentsService&MockObject $teamAgentsService;
 	private IUserManager&MockObject $userManager;
 	private IEventDispatcher&MockObject $eventDispatcher;
 	private LoggerInterface&MockObject $logger;
-	private AgentPresenceJob $job;
+	private TeamAgentPresenceJob $job;
 
 	protected function setUp(): void {
 		parent::setUp();
-		$this->agentsService = $this->createMock(AgentsService::class);
+		$this->teamAgentsService = $this->createMock(TeamAgentsService::class);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 
-		$this->job = new AgentPresenceJob(
+		$this->job = new TeamAgentPresenceJob(
 			$this->createMock(ITimeFactory::class),
-			$this->agentsService,
+			$this->teamAgentsService,
 			$this->userManager,
 			$this->eventDispatcher,
 			$this->logger,
 		);
 	}
 
-	private function createAgent(string $userId): Agent {
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId($userId);
-		return $agent;
+	private function createTeamAgent(string $userId): TeamAgent {
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId($userId);
+		return $teamAgent;
 	}
 
 	private function runJob(): void {
 		$this->invokePrivate($this->job, 'run', [null]);
 	}
 
-	public function testDispatchesALiveStatusEventForEveryAgentUser(): void {
-		$this->agentsService->method('getAllAgents')
+	public function testDispatchesALiveStatusEventForEveryTeamAgentUser(): void {
+		$this->teamAgentsService->method('getAllTeamAgents')
 			->willReturn([
-				$this->createAgent('bob'),
-				$this->createAgent('agent2'),
+				$this->createTeamAgent('bob'),
+				$this->createTeamAgent('agent2'),
 			]);
 		$bob = $this->createMock(IUser::class);
 		$bob->method('getUID')->willReturn('bob');
@@ -85,17 +85,17 @@ class AgentPresenceJobTest extends TestCase {
 		$this->assertSame('agent2', $events[1]->getUser()->getUID());
 	}
 
-	public function testSkipsAgentUsersThatDoNotExistAnymore(): void {
-		$this->agentsService->method('getAllAgents')
-			->willReturn([$this->createAgent('ghost')]);
+	public function testSkipsTeamAgentUsersThatDoNotExistAnymore(): void {
+		$this->teamAgentsService->method('getAllTeamAgents')
+			->willReturn([$this->createTeamAgent('ghost')]);
 		$this->userManager->method('get')->with('ghost')->willReturn(null);
 		$this->eventDispatcher->expects($this->never())->method('dispatchTyped');
 
 		$this->runJob();
 	}
 
-	public function testKeepsGoingWhenTheAgentListCannotBeLoaded(): void {
-		$this->agentsService->method('getAllAgents')
+	public function testKeepsGoingWhenTheTeamAgentListCannotBeLoaded(): void {
+		$this->teamAgentsService->method('getAllTeamAgents')
 			->willThrowException(new \Exception('db down'));
 		$this->eventDispatcher->expects($this->never())->method('dispatchTyped');
 		$this->logger->expects($this->once())->method('warning');
@@ -104,10 +104,10 @@ class AgentPresenceJobTest extends TestCase {
 	}
 
 	public function testKeepsGoingWhenADispatchFails(): void {
-		$this->agentsService->method('getAllAgents')
+		$this->teamAgentsService->method('getAllTeamAgents')
 			->willReturn([
-				$this->createAgent('bob'),
-				$this->createAgent('agent2'),
+				$this->createTeamAgent('bob'),
+				$this->createTeamAgent('agent2'),
 			]);
 		$bob = $this->createMock(IUser::class);
 		$agent2 = $this->createMock(IUser::class);

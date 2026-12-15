@@ -9,5 +9,5 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Service;
 
-class AgentUserException extends \Exception {
+class TeamAgentUserException extends \Exception {
 }

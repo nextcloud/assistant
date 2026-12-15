@@ -9,22 +9,22 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
-use OCA\Assistant\Service\AgentTalkFileService;
+use OCA\Assistant\Service\TeamAgentTalkFileService;
 use OCP\Comments\IComment;
 use OCP\Files\File;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
-class AgentTalkFileServiceTest extends TestCase {
+class TeamAgentTalkFileServiceTest extends TestCase {
 
-	private AgentTalkFileService $service;
+	private TeamAgentTalkFileService $service;
 	private IComment&MockObject $comment;
 
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->service = new AgentTalkFileService(
+		$this->service = new TeamAgentTalkFileService(
 			$this->createMock(\OCP\Files\IRootFolder::class),
 			$this->createMock(LoggerInterface::class),
 		);
@@ -38,7 +38,7 @@ class AgentTalkFileServiceTest extends TestCase {
 	}
 
 	public function testParsePlainMessageReturnsNull(): void {
-		$comment = $this->makeFileShareComment('Hello agent, what is the weather?');
+		$comment = $this->makeFileShareComment('Hello team agent, what is the weather?');
 		$this->assertNull($this->service->parseFileShareMessage($comment));
 	}
 
@@ -108,7 +108,7 @@ class AgentTalkFileServiceTest extends TestCase {
 			'messageType' => 'voice-message',
 			'mimeType' => 'audio/wav',
 		];
-		$this->assertSame(AgentTalkFileService::ATTACHMENT_TYPE_AUDIO, $this->service->getAttachmentType($fileShare, null));
+		$this->assertSame(TeamAgentTalkFileService::ATTACHMENT_TYPE_AUDIO, $this->service->getAttachmentType($fileShare, null));
 	}
 
 	public function testAttachmentTypeOfAudioMimetype(): void {
@@ -116,7 +116,7 @@ class AgentTalkFileServiceTest extends TestCase {
 			'messageType' => null,
 			'mimeType' => 'audio/mpeg',
 		];
-		$this->assertSame(AgentTalkFileService::ATTACHMENT_TYPE_AUDIO, $this->service->getAttachmentType($fileShare, null));
+		$this->assertSame(TeamAgentTalkFileService::ATTACHMENT_TYPE_AUDIO, $this->service->getAttachmentType($fileShare, null));
 	}
 
 	public function testAttachmentTypeOfImage(): void {
@@ -124,7 +124,7 @@ class AgentTalkFileServiceTest extends TestCase {
 			'messageType' => null,
 			'mimeType' => 'image/png',
 		];
-		$this->assertSame(AgentTalkFileService::ATTACHMENT_TYPE_FILE, $this->service->getAttachmentType($fileShare, null));
+		$this->assertSame(TeamAgentTalkFileService::ATTACHMENT_TYPE_FILE, $this->service->getAttachmentType($fileShare, null));
 	}
 
 	public function testAttachmentTypeFromNodeMimetypeWhenMetaDataMissing(): void {
@@ -135,7 +135,7 @@ class AgentTalkFileServiceTest extends TestCase {
 		/** @var File&MockObject $node */
 		$node = $this->createMock(File::class);
 		$node->method('getMimeType')->willReturn('audio/ogg');
-		$this->assertSame(AgentTalkFileService::ATTACHMENT_TYPE_AUDIO, $this->service->getAttachmentType($fileShare, $node));
+		$this->assertSame(TeamAgentTalkFileService::ATTACHMENT_TYPE_AUDIO, $this->service->getAttachmentType($fileShare, $node));
 	}
 
 	public function testCaptionMentionsAreParsedFromCaption(): void {

@@ -21,10 +21,10 @@ use Psr\Log\LoggerInterface;
 use Throwable;
 
 /**
- * Read/write access to the user status of the dedicated Nextcloud user backing an agent.
+ * Read/write access to the user status of the dedicated Nextcloud user backing a team agent.
  * The status itself is stored by the user_status app, this is only a wrapper around it.
  */
-class AgentStatusService {
+class TeamAgentStatusService {
 
 	public const DEFAULT_STATUS_MESSAGE = 'I only answer to @mentions';
 	/** Same limit as OCA\UserStatus\Service\StatusService::MAXIMUM_MESSAGE_LENGTH */
@@ -42,7 +42,7 @@ class AgentStatusService {
 	}
 
 	/**
-	 * The default agent status message, translated in the instance default language
+	 * The default team agent status message, translated in the instance default language
 	 */
 	public function getDefaultStatusMessage(): string {
 		$language = $this->l10nFactory->findGenericLanguage(Application::APP_ID);
@@ -50,51 +50,51 @@ class AgentStatusService {
 	}
 
 	/**
-	 * The status message shown for the agent user:
+	 * The status message shown for the team agent user:
 	 * its custom message if any, the default one otherwise
 	 */
-	public function getStatus(string $agentUserId): string {
-		$message = $this->getCustomMessage($agentUserId);
+	public function getStatus(string $teamAgentUserId): string {
+		$message = $this->getCustomMessage($teamAgentUserId);
 		return ($message !== null && $message !== '') ? $message : $this->getDefaultStatusMessage();
 	}
 
 	/**
-	 * The custom status message of the agent user,
+	 * The custom status message of the team agent user,
 	 * null when user_status is unavailable or no message is set
 	 */
-	public function getCustomMessage(string $agentUserId): ?string {
+	public function getCustomMessage(string $teamAgentUserId): ?string {
 		$userStatusService = $this->getUserStatusService();
 		if ($userStatusService === null) {
 			return null;
 		}
 		try {
-			return $userStatusService->findByUserId($agentUserId)->getCustomMessage();
+			return $userStatusService->findByUserId($teamAgentUserId)->getCustomMessage();
 		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
 			return null;
 		} catch (Throwable $e) {
-			$this->logger->warning('Failed to read the status of the agent user "' . $agentUserId . '"', ['exception' => $e]);
+			$this->logger->warning('Failed to read the status of the team agent user "' . $teamAgentUserId . '"', ['exception' => $e]);
 			return null;
 		}
 	}
 
 	/**
-	 * Set the user status of the agent user: online presence and the given custom message.
+	 * Set the user status of the team agent user: online presence and the given custom message.
 	 * An empty message clears the status message.
 	 */
-	public function setAgentStatus(string $agentUserId, string $message): void {
+	public function setTeamAgentStatus(string $teamAgentUserId, string $message): void {
 		$userStatusService = $this->getUserStatusService();
 		if ($userStatusService === null) {
 			return;
 		}
 		try {
-			$userStatusService->setStatus($agentUserId, IUserStatus::ONLINE, null, true);
+			$userStatusService->setStatus($teamAgentUserId, IUserStatus::ONLINE, null, true);
 			if ($message === '') {
-				$userStatusService->clearMessage($agentUserId);
+				$userStatusService->clearMessage($teamAgentUserId);
 			} else {
-				$userStatusService->setCustomMessage($agentUserId, null, $message, null);
+				$userStatusService->setCustomMessage($teamAgentUserId, null, $message, null);
 			}
 		} catch (Throwable $e) {
-			$this->logger->warning('Failed to set the status of the agent user "' . $agentUserId . '"', ['exception' => $e]);
+			$this->logger->warning('Failed to set the status of the team agent user "' . $teamAgentUserId . '"', ['exception' => $e]);
 		}
 	}
 

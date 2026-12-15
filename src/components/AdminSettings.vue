@@ -291,14 +291,14 @@
 					<span>{{ t('assistant', 'No global skills folder configured') }}</span>
 				</div>
 			</div>
-			<div class="agents">
+			<div class="team-agents">
 				<h4>
-					{{ t('assistant', 'Agent accounts') }}
+					{{ t('assistant', 'Team agents') }}
 				</h4>
-				<TalkAgentUsers :agents="state.agents"
-					@agent-created="onAgentCreated"
-					@agent-updated="onAgentUpdated"
-					@agent-deleted="onAgentDeleted" />
+				<TalkTeamAgents :team-agents="state.team_agents"
+					@team-agent-created="onTeamAgentCreated"
+					@team-agent-updated="onTeamAgentUpdated"
+					@team-agent-deleted="onTeamAgentDeleted" />
 			</div>
 			<div v-if="state.context_agent_available" class="mcp-user-servers">
 				<h4>
@@ -348,7 +348,7 @@ import { generateUrl } from '@nextcloud/router'
 
 import { delay } from '../utils.js'
 
-import TalkAgentUsers from './TalkAgentUsers.vue'
+import TalkTeamAgents from './TalkTeamAgents.vue'
 
 export default {
 	name: 'AdminSettings',
@@ -366,7 +366,7 @@ export default {
 		NcFormBox,
 		NcFormBoxSwitch,
 		OpenInNewIcon,
-		TalkAgentUsers,
+		TalkTeamAgents,
 	},
 
 	data() {
@@ -382,17 +382,17 @@ export default {
 	},
 
 	methods: {
-		onAgentCreated(agent) {
-			this.state.agents.push(agent)
+		onTeamAgentCreated(teamAgent) {
+			this.state.team_agents.push(teamAgent)
 		},
-		onAgentUpdated(agent) {
-			const index = this.state.agents.findIndex((a) => a.id === agent.id)
+		onTeamAgentUpdated(teamAgent) {
+			const index = this.state.team_agents.findIndex((a) => a.id === teamAgent.id)
 			if (index !== -1) {
-				this.state.agents.splice(index, 1, agent)
+				this.state.team_agents.splice(index, 1, teamAgent)
 			}
 		},
-		onAgentDeleted(agent) {
-			this.state.agents = this.state.agents.filter((a) => a.id !== agent.id)
+		onTeamAgentDeleted(teamAgent) {
+			this.state.team_agents = this.state.team_agents.filter((a) => a.id !== teamAgent.id)
 		},
 		isUnsignedIntStr(value) {
 			return /^\d+$/.test(value)
@@ -576,7 +576,7 @@ export default {
 		}
 	}
 
-	.agents {
+	.team-agents {
 		margin-top: 16px;
 	}
 }

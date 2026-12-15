@@ -20,7 +20,7 @@ use OCP\DB\Types;
  * @method int getRestricted()
  * @method void setRestricted(int $restricted)
  */
-class Agent extends Entity implements \JsonSerializable {
+class TeamAgent extends Entity implements \JsonSerializable {
 	protected $userId;
 	/** @var ?string */
 	protected $personality;

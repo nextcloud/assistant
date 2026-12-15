@@ -9,8 +9,8 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
-use OCA\Assistant\Service\AgentUserException;
-use OCA\Assistant\Service\AgentUserService;
+use OCA\Assistant\Service\TeamAgentUserException;
+use OCA\Assistant\Service\TeamAgentUserService;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IL10N;
 use OCP\IUser;
@@ -19,11 +19,11 @@ use OCP\Security\Events\GenerateSecurePasswordEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
-class AgentUserServiceTest extends TestCase {
+class TeamAgentUserServiceTest extends TestCase {
 
 	private IUserManager&MockObject $userManager;
 	private IEventDispatcher&MockObject $eventDispatcher;
-	private AgentUserService $service;
+	private TeamAgentUserService $service;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -33,7 +33,7 @@ class AgentUserServiceTest extends TestCase {
 		$l10n->method('t')->willReturnCallback(
 			static fn (string $text, array $parameters = []): string => str_replace('%s', (string)($parameters[0] ?? ''), $text)
 		);
-		$this->service = new AgentUserService($this->userManager, $this->eventDispatcher, $l10n);
+		$this->service = new TeamAgentUserService($this->userManager, $this->eventDispatcher, $l10n);
 	}
 
 	public function testCreatesUserWithRandomPasswordAndDisplayName(): void {
@@ -48,7 +48,7 @@ class AgentUserServiceTest extends TestCase {
 				return $user;
 			});
 
-		$user = $this->service->createAgentUser('My Agent', 'my_agent');
+		$user = $this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
 		$this->assertSame('my_agent', $user->getUID());
 	}
 
@@ -73,32 +73,32 @@ class AgentUserServiceTest extends TestCase {
 				return $user;
 			});
 
-		$this->service->createAgentUser('My Agent', 'my_agent');
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
 	}
 
 	public function testRejectsInvalidUserIds(): void {
 		$this->userManager->expects($this->never())->method('createUser');
-		$this->expectException(AgentUserException::class);
-		$this->service->createAgentUser('Agent', 'invalid uid!');
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('TeamAgent', 'invalid uid!');
 	}
 
 	public function testRejectsExistingUserIds(): void {
 		$this->userManager->method('userExists')->willReturn(true);
 		$this->userManager->expects($this->never())->method('createUser');
-		$this->expectException(AgentUserException::class);
-		$this->service->createAgentUser('Agent', 'admin');
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('TeamAgent', 'admin');
 	}
 
 	/**
 	 * The display name is validated before the account is created: the
 	 * default database backend only rejects it when the display name is
-	 * stored, which would fail the agent creation with a 500 and leave an
+	 * stored, which would fail the team agent creation with a 500 and leave an
 	 * id that cannot be reused for a retry.
 	 */
 	public function testRejectsTooLongDisplayNamesBeforeCreatingTheAccount(): void {
 		$this->userManager->expects($this->never())->method('createUser');
-		$this->expectException(AgentUserException::class);
-		$this->service->createAgentUser(str_repeat('a', 65), 'my_agent');
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser(str_repeat('a', 65), 'my_agent');
 	}
 
 	/**
@@ -119,7 +119,7 @@ class AgentUserServiceTest extends TestCase {
 			->willReturn($user);
 		$user->expects($this->once())->method('delete');
 
-		$this->expectException(AgentUserException::class);
-		$this->service->createAgentUser('My Agent', 'my_agent');
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
 	}
 }

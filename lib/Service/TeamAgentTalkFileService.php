@@ -19,14 +19,14 @@ use Psr\Log\LoggerInterface;
 
 /**
  * Handles the file attachments (voice messages, images, files) shared by
- * humans in Talk conversations with agents.
+ * humans in Talk conversations with team agents.
  *
  * parseFileShareMessage(), getAttachmentType() and getCaptionMentions() only
  * use core APIs and are unit-testable. getRoomAttachmentNode() resolves
  * nodes and room shares; it uses internal OCA\Talk classes and is therefore
  * only called from the Talk-guarded code paths of AgentTalkService.
  */
-class AgentTalkFileService {
+class TeamAgentTalkFileService {
 
 	public const ATTACHMENT_TYPE_AUDIO = 'Audio';
 	public const ATTACHMENT_TYPE_FILE = 'File';

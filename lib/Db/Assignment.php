@@ -60,16 +60,16 @@ class Assignment extends Entity implements \JsonSerializable {
 	protected $notify = false;
 
 	/**
-	 * When the assignment was ordered by a human through an agent in Talk:
+	 * When the assignment was ordered by a human through a team agent in Talk:
 	 * the NC user id of that human. The assignment is still owned (and run)
-	 * by the agent user; the run results are delivered in the human's Talk
+	 * by the team agent user; the run results are delivered in the human's Talk
 	 * thread.
 	 * @var ?string
 	 */
 	protected $requesterUserId;
 
 	/**
-	 * The Talk thread of the agent's 1-1 conversation in which the run
+	 * The Talk thread of the team agent's 1-1 conversation in which the run
 	 * results of the assignment are delivered
 	 * @var ?int
 	 */

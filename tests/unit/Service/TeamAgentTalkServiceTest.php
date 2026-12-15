@@ -9,15 +9,15 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
-use OCA\Assistant\Db\Agent;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\TeamAgent;
 use OCA\Assistant\Service\AgencyActionService;
-use OCA\Assistant\Service\AgentsService;
-use OCA\Assistant\Service\AgentTalkFileService;
-use OCA\Assistant\Service\AgentTalkService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\TaskProcessingService;
+use OCA\Assistant\Service\TeamAgentsService;
+use OCA\Assistant\Service\TeamAgentTalkFileService;
+use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Comments\IComment;
 use OCP\Files\ISetupManager;
@@ -33,24 +33,24 @@ use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
 /**
- * The automatic reactions of the agent are not asserted here: they go through
+ * The automatic reactions of the team agent are not asserted here: they go through
  * the Talk ReactionManager, which is only available when Talk is installed.
  * The reaction bookkeeping is verified through the session state instead.
  */
-class AgentTalkServiceTest extends TestCase {
+class TeamAgentTalkServiceTest extends TestCase {
 
-	private const AGENT_USER_ID = 'agent_user';
+	private const TEAM_AGENT_USER_ID = 'team_agent_user';
 	private const HUMAN_USER_ID = 'human_user';
 	private const SESSION_ID = 42;
 	private const ROOM_TOKEN = 'room-token';
 	private const COMMENT_ID = 1234;
 
-	private AgentTalkService $service;
+	private TeamAgentTalkService $service;
 	private ChatService&MockObject $chatService;
 	private SessionMapper&MockObject $sessionMapper;
 	private IURLGenerator&MockObject $urlGenerator;
 	private IL10N&MockObject $l10n;
-	private AgentsService&MockObject $agentsService;
+	private TeamAgentsService&MockObject $teamAgentsService;
 	private IUserManager&MockObject $userManager;
 	private Session $session;
 
@@ -63,15 +63,15 @@ class AgentTalkServiceTest extends TestCase {
 
 		$this->session = new Session();
 		$this->session->setId(self::SESSION_ID);
-		$this->session->setUserId(self::AGENT_USER_ID);
+		$this->session->setUserId(self::TEAM_AGENT_USER_ID);
 		$this->session->setRequesterUserId(self::HUMAN_USER_ID);
-		$this->session->setAgentSeenRoomToken(self::ROOM_TOKEN);
-		$this->session->setAgentSeenCommentId(self::COMMENT_ID);
-		$this->session->setAgentExplanationRoomToken(self::ROOM_TOKEN);
-		$this->session->setAgentExplanationMessageId(self::COMMENT_ID);
+		$this->session->setTeamAgentSeenRoomToken(self::ROOM_TOKEN);
+		$this->session->setTeamAgentSeenCommentId(self::COMMENT_ID);
+		$this->session->setTeamAgentReplyRoomToken(self::ROOM_TOKEN);
+		$this->session->setTeamAgentReplyMessageId(self::COMMENT_ID);
 
 		$this->sessionMapper = $this->createMock(SessionMapper::class);
-		$this->sessionMapper->method('getAgentSessionByExplanationMessage')->willReturn($this->session);
+		$this->sessionMapper->method('getTeamAgentSessionByExplanationMessage')->willReturn($this->session);
 
 		$this->chatService = $this->createMock(ChatService::class);
 
@@ -81,15 +81,15 @@ class AgentTalkServiceTest extends TestCase {
 			static fn (string $text, array $parameters = []): string => str_replace('%s', (string)($parameters[0] ?? ''), $text)
 		);
 
-		// by default the agent is registered and the requester has the access to it
-		$this->agentsService = $this->createMock(AgentsService::class);
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId(self::AGENT_USER_ID);
-		$this->agentsService->method('getAgentByUserId')->willReturn($agent);
-		$this->agentsService->method('canUserAccessAgent')->willReturn(true);
+		// by default the team agent is registered and the requester has the access to it
+		$this->teamAgentsService = $this->createMock(TeamAgentsService::class);
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
+		$this->teamAgentsService->method('getTeamAgentByUserId')->willReturn($teamAgent);
+		$this->teamAgentsService->method('canUserAccessTeamAgent')->willReturn(true);
 		// the handlers check the access through the composed method
-		$this->agentsService->method('canRequesterAccessAgent')->willReturn(true);
+		$this->teamAgentsService->method('canRequesterAccessTeamAgent')->willReturn(true);
 		$this->userManager = $this->createMock(IUserManager::class);
 		$humanUser = $this->createMock(IUser::class);
 		$humanUser->method('getUID')->willReturn(self::HUMAN_USER_ID);
@@ -115,18 +115,18 @@ class AgentTalkServiceTest extends TestCase {
 	/**
 	 * (Re-)build the service from the current mocks.
 	 */
-	private function rebuildService(?SessionMapper $sessionMapper = null, ?\OCP\IDBConnection $db = null): AgentTalkService {
+	private function rebuildService(?SessionMapper $sessionMapper = null, ?\OCP\IDBConnection $db = null): TeamAgentTalkService {
 		$l10nFactory = $this->createMock(IFactory::class);
 		$l10nFactory->method('get')->willReturn($this->l10n);
-		return new AgentTalkService(
+		return new TeamAgentTalkService(
 			$this->userManager,
-			$this->agentsService,
+			$this->teamAgentsService,
 			$this->chatService,
 			$sessionMapper ?? $this->sessionMapper,
 			$this->urlGenerator,
 			$this->l10n,
 			$this->createMock(AgencyActionService::class),
-			$this->createMock(AgentTalkFileService::class),
+			$this->createMock(TeamAgentTalkFileService::class),
 			$this->createMock(TaskProcessingService::class),
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(IConfig::class),
@@ -138,18 +138,18 @@ class AgentTalkServiceTest extends TestCase {
 	}
 
 	/**
-	 * Replace the agents service mock by one on which the requester
-	 * has lost the access to the agent.
+	 * Replace the team agents service mock by one on which the requester
+	 * has lost the access to the team agent.
 	 */
-	private function denyAgentAccess(): void {
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId(self::AGENT_USER_ID);
-		$this->agentsService = $this->createMock(AgentsService::class);
-		$this->agentsService->method('getAgentByUserId')->willReturn($agent);
-		$this->agentsService->method('canUserAccessAgent')->willReturn(false);
+	private function denyTeamAgentAccess(): void {
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
+		$this->teamAgentsService = $this->createMock(TeamAgentsService::class);
+		$this->teamAgentsService->method('getTeamAgentByUserId')->willReturn($teamAgent);
+		$this->teamAgentsService->method('canUserAccessTeamAgent')->willReturn(false);
 		// the handlers check the access through the composed method
-		$this->agentsService->method('canRequesterAccessAgent')->willReturn(false);
+		$this->teamAgentsService->method('canRequesterAccessTeamAgent')->willReturn(false);
 	}
 
 	/**
@@ -161,16 +161,16 @@ class AgentTalkServiceTest extends TestCase {
 	 */
 	public function testStopReactionCancelsTheRunningGeneration(): void {
 		$this->chatService->method('cancelPendingGenerationTasks')
-			->with(self::AGENT_USER_ID, self::SESSION_ID)
+			->with(self::TEAM_AGENT_USER_ID, self::SESSION_ID)
 			->willReturn(2);
 		$this->sessionMapper->expects($this->atLeast(1))->method('update');
 
 		$this->service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
 
-		$this->assertNull($this->session->getAgentSeenRoomToken());
-		$this->assertNull($this->session->getAgentSeenCommentId());
-		$this->assertNull($this->session->getAgentExplanationRoomToken());
-		$this->assertNull($this->session->getAgentExplanationMessageId());
+		$this->assertNull($this->session->getTeamAgentSeenRoomToken());
+		$this->assertNull($this->session->getTeamAgentSeenCommentId());
+		$this->assertNull($this->session->getTeamAgentReplyRoomToken());
+		$this->assertNull($this->session->getTeamAgentReplyMessageId());
 	}
 
 	/**
@@ -184,14 +184,14 @@ class AgentTalkServiceTest extends TestCase {
 
 		$this->service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
 
-		$this->assertSame(self::ROOM_TOKEN, $this->session->getAgentSeenRoomToken());
-		$this->assertSame(self::COMMENT_ID, $this->session->getAgentSeenCommentId());
-		$this->assertSame(self::ROOM_TOKEN, $this->session->getAgentExplanationRoomToken());
-		$this->assertSame(self::COMMENT_ID, $this->session->getAgentExplanationMessageId());
+		$this->assertSame(self::ROOM_TOKEN, $this->session->getTeamAgentSeenRoomToken());
+		$this->assertSame(self::COMMENT_ID, $this->session->getTeamAgentSeenCommentId());
+		$this->assertSame(self::ROOM_TOKEN, $this->session->getTeamAgentReplyRoomToken());
+		$this->assertSame(self::COMMENT_ID, $this->session->getTeamAgentReplyMessageId());
 	}
 
 	/**
-	 * Only the human user the agent session is dedicated to may stop it:
+	 * Only the human user the team agent session is dedicated to may stop it:
 	 * other members of a group room must not be able to cancel a generation.
 	 */
 	public function testStopReactionByAnotherUserIsIgnored(): void {
@@ -199,54 +199,54 @@ class AgentTalkServiceTest extends TestCase {
 
 		$this->service->handleStopReaction('another_user', $this->getRoom(), $this->getComment());
 
-		$this->assertSame(self::ROOM_TOKEN, $this->session->getAgentSeenRoomToken());
+		$this->assertSame(self::ROOM_TOKEN, $this->session->getTeamAgentSeenRoomToken());
 	}
 
 	/**
-	 * A requester who lost the access to the agent (removed from the agent
+	 * A requester who lost the access to the team agent (removed from the team agent
 	 * access list) must not be able to stop the generation anymore.
 	 */
-	public function testStopReactionByRequesterWithoutAgentAccessIsIgnored(): void {
-		$this->denyAgentAccess();
+	public function testStopReactionByRequesterWithoutTeamAgentAccessIsIgnored(): void {
+		$this->denyTeamAgentAccess();
 		$this->chatService->expects($this->never())->method('cancelPendingGenerationTasks');
 		$service = $this->rebuildService();
 
 		$service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
 
-		$this->assertSame(self::ROOM_TOKEN, $this->session->getAgentSeenRoomToken());
+		$this->assertSame(self::ROOM_TOKEN, $this->session->getTeamAgentSeenRoomToken());
 	}
 
 	/**
-	 * A concurrent request can create the agent session for the same agent,
+	 * A concurrent request can create the team agent session for the same team agent,
 	 * requester and origin room first: when it appears while the lock is
 	 * held, it is used instead of creating a second one.
 	 */
 	public function testConcurrentSessionCreationFallsBackToTheExistingSession(): void {
 		// a real entity: the getters of a database entity are magic (__call),
 		// they cannot be configured on a mock
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId(self::AGENT_USER_ID);
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
 
 		$existingSession = new Session();
 		$existingSession->setId(99);
-		$this->sessionMapper->method('getAgentSession')
+		$this->sessionMapper->method('getTeamAgentSession')
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(new DoesNotExistException('no session yet')),
 				$existingSession,
 			);
 		$this->sessionMapper->expects($this->once())
-			->method('lockAgentSessionsForRequester')
-			->with(self::AGENT_USER_ID, self::HUMAN_USER_ID);
-		// the agent row is locked first: the row lock serializes the
+			->method('lockTeamAgentSessionsForRequester')
+			->with(self::TEAM_AGENT_USER_ID, self::HUMAN_USER_ID);
+		// the team agent row is locked first: the row lock serializes the
 		// get-or-create even when no session exists yet
-		$this->agentsService->expects($this->once())
-			->method('lockAgentRow')
-			->with(self::AGENT_USER_ID);
+		$this->teamAgentsService->expects($this->once())
+			->method('lockTeamAgentRow')
+			->with(self::TEAM_AGENT_USER_ID);
 		$this->chatService->expects($this->never())->method('createChatSession');
 
-		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
-		$session = $method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getOrCreateTeamAgentSession');
+		$session = $method->invoke($this->service, self::HUMAN_USER_ID, $teamAgent, 'Room name', self::ROOM_TOKEN);
 
 		$this->assertSame(99, $session->getId());
 		$this->assertNull($session->getRoomToken(), 'the fallback session is returned as it is');
@@ -254,11 +254,11 @@ class AgentTalkServiceTest extends TestCase {
 
 	/**
 	 * The listener also fires for system messages (calls, joins, reactions, ...).
-	 * Those never trigger an agent, so they must not even trigger the agent
+	 * Those never trigger a team agent, so they must not even trigger the team agent
 	 * lookup of the author, whatever the author is.
 	 */
-	public function testUnhandledSystemMessageVerbDoesNotTriggerTheAgentLookup(): void {
-		$this->agentsService->expects($this->never())->method('getAgentByUserId');
+	public function testUnhandledSystemMessageVerbDoesNotTriggerTheTeamAgentLookup(): void {
+		$this->teamAgentsService->expects($this->never())->method('getTeamAgentByUserId');
 		$this->chatService->expects($this->never())->method('createMessage');
 		$this->sessionMapper->expects($this->never())->method('update');
 
@@ -275,15 +275,15 @@ class AgentTalkServiceTest extends TestCase {
 	 * empty system prompt: without a personality, the session falls back to
 	 * the admin-configured user instructions.
 	 */
-	public function testAgentSessionWithoutPersonalityUsesTheAdminInstructions(): void {
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId(self::AGENT_USER_ID);
-		$agent->setPersonality('');
+	public function testTeamAgentSessionWithoutPersonalityUsesTheAdminInstructions(): void {
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
+		$teamAgent->setPersonality('');
 
 		$newSession = new Session();
 		$newSession->setId(100);
-		$this->sessionMapper->method('getAgentSession')
+		$this->sessionMapper->method('getTeamAgentSession')
 			->willThrowException(new DoesNotExistException('no session yet'));
 		$systemPrompt = 'unset';
 		$this->chatService->expects($this->once())
@@ -293,21 +293,21 @@ class AgentTalkServiceTest extends TestCase {
 				return $newSession;
 			});
 
-		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
-		$method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getOrCreateTeamAgentSession');
+		$method->invoke($this->service, self::HUMAN_USER_ID, $teamAgent, 'Room name', self::ROOM_TOKEN);
 
 		$this->assertNull($systemPrompt);
 	}
 
-	public function testAgentSessionIsCreatedWithTheAgentPersonality(): void {
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId(self::AGENT_USER_ID);
-		$agent->setPersonality('Be nice.');
+	public function testTeamAgentSessionIsCreatedWithTheTeamAgentPersonality(): void {
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
+		$teamAgent->setPersonality('Be nice.');
 
 		$newSession = new Session();
 		$newSession->setId(100);
-		$this->sessionMapper->method('getAgentSession')
+		$this->sessionMapper->method('getTeamAgentSession')
 			->willThrowException(new DoesNotExistException('no session yet'));
 		$systemPrompt = null;
 		$this->chatService->expects($this->once())
@@ -317,36 +317,36 @@ class AgentTalkServiceTest extends TestCase {
 				return $newSession;
 			});
 
-		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
-		$method->invoke($this->service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getOrCreateTeamAgentSession');
+		$method->invoke($this->service, self::HUMAN_USER_ID, $teamAgent, 'Room name', self::ROOM_TOKEN);
 
 		$this->assertSame('Be nice.', $systemPrompt);
 	}
 
-	public function testAgentSessionIsCreatedInsideTheLockWithItsRoom(): void {
-		$agent = new Agent();
-		$agent->setId(1);
-		$agent->setUserId(self::AGENT_USER_ID);
+	public function testTeamAgentSessionIsCreatedInsideTheLockWithItsRoom(): void {
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(1);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
 
 		$newSession = new Session();
 		$newSession->setId(100);
-		$this->sessionMapper->method('getAgentSession')
+		$this->sessionMapper->method('getTeamAgentSession')
 			->willThrowException(new DoesNotExistException('no session yet'));
 		$lockSequence = [];
 		$this->sessionMapper->expects($this->once())
-			->method('lockAgentSessionsForRequester')
+			->method('lockTeamAgentSessionsForRequester')
 			->willReturnCallback(static function () use (&$lockSequence): void {
 				$lockSequence[] = 'lock';
 			});
-		$this->agentsService->expects($this->once())
-			->method('lockAgentRow')
-			->with(self::AGENT_USER_ID);
+		$this->teamAgentsService->expects($this->once())
+			->method('lockTeamAgentRow')
+			->with(self::TEAM_AGENT_USER_ID);
 		$this->chatService->expects($this->once())
 			->method('createChatSession')
 			->with(
-				self::AGENT_USER_ID,
+				self::TEAM_AGENT_USER_ID,
 				null,
-				'agent_user - Room name',
+				'team_agent_user - Room name',
 				'',
 				null,
 				self::HUMAN_USER_ID,
@@ -360,8 +360,8 @@ class AgentTalkServiceTest extends TestCase {
 		$db->expects($this->once())->method('commit');
 
 		$service = $this->rebuildService(null, $db);
-		$method = new \ReflectionMethod(AgentTalkService::class, 'getOrCreateAgentSession');
-		$session = $method->invoke($service, self::HUMAN_USER_ID, $agent, 'Room name', self::ROOM_TOKEN);
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getOrCreateTeamAgentSession');
+		$session = $method->invoke($service, self::HUMAN_USER_ID, $teamAgent, 'Room name', self::ROOM_TOKEN);
 
 		$this->assertSame(100, $session->getId());
 		$this->assertSame(['lock', 'create'], $lockSequence, 'the lock is taken before the insert');
@@ -369,7 +369,7 @@ class AgentTalkServiceTest extends TestCase {
 
 	public function testStopReactionOnUnhandledMessageIsIgnored(): void {
 		$sessionMapper = $this->createMock(SessionMapper::class);
-		$sessionMapper->method('getAgentSessionByExplanationMessage')
+		$sessionMapper->method('getTeamAgentSessionByExplanationMessage')
 			->willThrowException(new DoesNotExistException('no session handles this message'));
 		$this->chatService->expects($this->never())->method('cancelPendingGenerationTasks');
 
@@ -380,7 +380,7 @@ class AgentTalkServiceTest extends TestCase {
 
 	/**
 	 * A 👍/👎 reaction of the requester on the pending confirmation message
-	 * schedules the confirmation follow-up: the agent's own thumbs are
+	 * schedules the confirmation follow-up: the team agent's own thumbs are
 	 * removed, the confirmation is marked as being processed by clearing its
 	 * tracking and the answer generation is scheduled with the confirmation
 	 * flag.
@@ -396,13 +396,13 @@ class AgentTalkServiceTest extends TestCase {
 
 		$this->chatService->expects($this->once())
 			->method('scheduleMessageGeneration')
-			->with(self::AGENT_USER_ID, self::SESSION_ID, 1, $this->anything(), cancelRunningTask: true);
+			->with(self::TEAM_AGENT_USER_ID, self::SESSION_ID, 1, $this->anything(), cancelRunningTask: true);
 
 		$service->handleConfirmationReaction(
 			self::HUMAN_USER_ID,
 			self::SESSION_ID,
 			self::COMMENT_ID,
-			AgentTalkService::REACTION_APPROVE,
+			TeamAgentTalkService::REACTION_APPROVE,
 			$this->getRoom(),
 		);
 
@@ -428,7 +428,7 @@ class AgentTalkServiceTest extends TestCase {
 			self::HUMAN_USER_ID,
 			self::SESSION_ID,
 			self::COMMENT_ID,
-			AgentTalkService::REACTION_APPROVE,
+			TeamAgentTalkService::REACTION_APPROVE,
 			$this->getRoom(),
 		);
 	}
@@ -452,7 +452,7 @@ class AgentTalkServiceTest extends TestCase {
 			self::HUMAN_USER_ID,
 			self::SESSION_ID,
 			self::COMMENT_ID,
-			AgentTalkService::REACTION_APPROVE,
+			TeamAgentTalkService::REACTION_APPROVE,
 			$this->getRoom(),
 		);
 
@@ -460,14 +460,14 @@ class AgentTalkServiceTest extends TestCase {
 	}
 
 	/**
-	 * A requester who lost the access to the agent (removed from the agent
+	 * A requester who lost the access to the team agent (removed from the team agent
 	 * access list) must not be able to approve a pending sensitive action:
-	 * it would run with the agent user's rights.
+	 * it would run with the team agent user's rights.
 	 */
-	public function testConfirmationReactionByRequesterWithoutAgentAccessIsIgnored(): void {
+	public function testConfirmationReactionByRequesterWithoutTeamAgentAccessIsIgnored(): void {
 		$this->session->setAgencyConfirmationRoomToken(self::ROOM_TOKEN);
 		$this->session->setAgencyConfirmationCommentId(self::COMMENT_ID);
-		$this->denyAgentAccess();
+		$this->denyTeamAgentAccess();
 
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$sessionMapper->method('getSessionById')->willReturn($this->session);
@@ -480,7 +480,7 @@ class AgentTalkServiceTest extends TestCase {
 			self::HUMAN_USER_ID,
 			self::SESSION_ID,
 			self::COMMENT_ID,
-			AgentTalkService::REACTION_APPROVE,
+			TeamAgentTalkService::REACTION_APPROVE,
 			$this->getRoom(),
 		);
 
@@ -494,13 +494,13 @@ class AgentTalkServiceTest extends TestCase {
 	 * here, like the other Talk postings).
 	 */
 	public function testMessagesInTheScheduledTaskThreadAreNotAnswered(): void {
-		$agentsService = $this->createMock(AgentsService::class);
-		$agent = new Agent();
-		$agent->setId(8);
-		$agent->setUserId(self::AGENT_USER_ID);
-		$agentsService->method('getAgentByUserId')
-			->willReturnCallback(static fn (string $userId): ?Agent => $userId === self::AGENT_USER_ID ? $agent : null);
-		$agentsService->method('canUserAccessAgent')->willReturn(true);
+		$teamAgentsService = $this->createMock(TeamAgentsService::class);
+		$teamAgent = new TeamAgent();
+		$teamAgent->setId(8);
+		$teamAgent->setUserId(self::TEAM_AGENT_USER_ID);
+		$teamAgentsService->method('getTeamAgentByUserId')
+			->willReturnCallback(static fn (string $userId): ?TeamAgent => $userId === self::TEAM_AGENT_USER_ID ? $teamAgent : null);
+		$teamAgentsService->method('canUserAccessTeamAgent')->willReturn(true);
 
 		// only the human user is resolvable: the posting of the notice
 		// (and the read marker) bail out early, without touching Talk
@@ -512,15 +512,15 @@ class AgentTalkServiceTest extends TestCase {
 
 		$session = new Session();
 		$session->setId(self::SESSION_ID);
-		$session->setUserId(self::AGENT_USER_ID);
+		$session->setUserId(self::TEAM_AGENT_USER_ID);
 		$session->setRequesterUserId(self::HUMAN_USER_ID);
 		$session->setAssignmentId(9);
 		$session->setThreadId(1000);
 
 		$sessionMapper = $this->createMock(SessionMapper::class);
 		$sessionMapper->expects($this->once())
-			->method('getAgentSessionByThread')
-			->with(self::AGENT_USER_ID, 1000)
+			->method('getTeamAgentSessionByThread')
+			->with(self::TEAM_AGENT_USER_ID, 1000)
 			->willReturn($session);
 		$sessionMapper->expects($this->never())->method('update');
 
@@ -528,15 +528,15 @@ class AgentTalkServiceTest extends TestCase {
 		$chatService->expects($this->never())->method('createMessage');
 		$chatService->expects($this->never())->method('scheduleMessageGeneration');
 
-		$service = new AgentTalkService(
+		$service = new TeamAgentTalkService(
 			$userManager,
-			$agentsService,
+			$teamAgentsService,
 			$chatService,
 			$sessionMapper,
 			$this->urlGenerator,
 			$this->l10n,
 			$this->createMock(AgencyActionService::class),
-			$this->createMock(AgentTalkFileService::class),
+			$this->createMock(TeamAgentTalkFileService::class),
 			$this->createMock(TaskProcessingService::class),
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(IConfig::class),
@@ -549,7 +549,7 @@ class AgentTalkServiceTest extends TestCase {
 		$room = $this->createMock(\OCA\Talk\Room::class);
 		$room->method('getType')->willReturn(\OCA\Talk\Room::TYPE_ONE_TO_ONE);
 		$room->method('getToken')->willReturn(self::ROOM_TOKEN);
-		$room->method('getSecondParticipant')->willReturn(self::AGENT_USER_ID);
+		$room->method('getSecondParticipant')->willReturn(self::TEAM_AGENT_USER_ID);
 
 		$comment = $this->createMock(IComment::class);
 		$comment->method('getActorType')->willReturn('users');
@@ -575,18 +575,18 @@ class AgentTalkServiceTest extends TestCase {
 		$comment = $this->getComment();
 		$comment->method('getVerb')->willReturn(\OCA\Talk\Chat\ChatManager::VERB_MESSAGE);
 		$comment->method('getActorType')->willReturn('users');
-		$comment->method('getActorId')->willReturn(self::AGENT_USER_ID);
+		$comment->method('getActorId')->willReturn(self::TEAM_AGENT_USER_ID);
 		$comment->method('getMessage')->willReturn('🛑 _You stopped me._');
 
 		// the editing path bails out: the tracked message is not the
 		// explanation anymore, so no Talk message is edited or deleted
-		$method = new \ReflectionMethod(AgentTalkService::class, 'isPendingGenerationExplanation');
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'isPendingGenerationExplanation');
 		$this->assertFalse($method->invoke($this->service, $this->session, $comment));
 
 		$explanation = $this->getComment();
 		$explanation->method('getVerb')->willReturn(\OCA\Talk\Chat\ChatManager::VERB_MESSAGE);
 		$explanation->method('getActorType')->willReturn('users');
-		$explanation->method('getActorId')->willReturn(self::AGENT_USER_ID);
+		$explanation->method('getActorId')->willReturn(self::TEAM_AGENT_USER_ID);
 		$explanation->method('getMessage')->willReturn('_I am generating an answer, you can interrupt me by clicking the ⏹️ reaction or by sending another message._');
 		$this->assertTrue($method->invoke($this->service, $this->session, $explanation));
 	}
@@ -600,8 +600,8 @@ class AgentTalkServiceTest extends TestCase {
 
 		$this->service->markGenerationCompleted($this->session, true);
 
-		$this->assertNull($this->session->getAgentSeenRoomToken());
-		$this->assertNull($this->session->getAgentSeenCommentId());
+		$this->assertNull($this->session->getTeamAgentSeenRoomToken());
+		$this->assertNull($this->session->getTeamAgentSeenCommentId());
 	}
 
 	/**
@@ -614,14 +614,14 @@ class AgentTalkServiceTest extends TestCase {
 
 		$this->service->markGenerationCompleted($this->session, false);
 
-		$this->assertNull($this->session->getAgentSeenRoomToken());
-		$this->assertNull($this->session->getAgentSeenCommentId());
+		$this->assertNull($this->session->getTeamAgentSeenRoomToken());
+		$this->assertNull($this->session->getTeamAgentSeenCommentId());
 	}
 
 	/**
 	 * When the first posting attempt of a generated file fails, the
-	 * filesystem of the agent user is re-set up and the posting is retried:
-	 * the task processing worker may have mounted the agent home storage
+	 * filesystem of the team agent user is re-set up and the posting is retried:
+	 * the task processing worker may have mounted the team agent home storage
 	 * before it was registered in the database, leaving the freshly created
 	 * conversation folder unresolvable ("Node does not exist").
 	 */
@@ -632,7 +632,7 @@ class AgentTalkServiceTest extends TestCase {
 
 		$service = $this->createFilePostingService($userManager, $setupManager);
 		$service->expects($this->exactly(2))
-			->method('doPostAgentTalkFileMessage')
+			->method('doPostTeamAgentTalkFileMessage')
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(new NotFoundException('Node does not exist')),
 				$this->createMock(IComment::class),
@@ -652,7 +652,7 @@ class AgentTalkServiceTest extends TestCase {
 
 		$service = $this->createFilePostingService($userManager, $setupManager);
 		$service->expects($this->exactly(2))
-			->method('doPostAgentTalkFileMessage')
+			->method('doPostTeamAgentTalkFileMessage')
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(new NotFoundException('Node does not exist')),
 				$this->throwException(new NotFoundException('Node does not exist')),
@@ -662,7 +662,7 @@ class AgentTalkServiceTest extends TestCase {
 	}
 
 	/**
-	 * A successful posting never touches the filesystem setup of the agent
+	 * A successful posting never touches the filesystem setup of the team agent
 	 * user: the teardown would clear the mounts of the whole process.
 	 */
 	public function testGeneratedFilePostingSuccessSkipsTheFilesystemReSetup(): void {
@@ -670,7 +670,7 @@ class AgentTalkServiceTest extends TestCase {
 		$setupManager->expects($this->never())->method('tearDown');
 
 		$service = $this->createFilePostingService($userManager, $setupManager);
-		$service->expects($this->once())->method('doPostAgentTalkFileMessage')
+		$service->expects($this->once())->method('doPostTeamAgentTalkFileMessage')
 			->willReturn($this->createMock(IComment::class));
 
 		$this->assertNotNull($this->postGeneratedFile($service));
@@ -679,23 +679,23 @@ class AgentTalkServiceTest extends TestCase {
 	private function createFilePostingMocks(): array {
 		$setupManager = $this->createMock(ISetupManager::class);
 		$userManager = $this->createMock(IUserManager::class);
-		$agentUser = $this->createMock(IUser::class);
-		$agentUser->method('getUID')->willReturn(self::AGENT_USER_ID);
-		$userManager->method('get')->willReturn($agentUser);
+		$teamAgentUser = $this->createMock(IUser::class);
+		$teamAgentUser->method('getUID')->willReturn(self::TEAM_AGENT_USER_ID);
+		$userManager->method('get')->willReturn($teamAgentUser);
 		return [$userManager, $setupManager];
 	}
 
-	private function createFilePostingService(IUserManager $userManager, ISetupManager $setupManager): AgentTalkService {
-		return $this->getMockBuilder(AgentTalkService::class)
+	private function createFilePostingService(IUserManager $userManager, ISetupManager $setupManager): TeamAgentTalkService {
+		return $this->getMockBuilder(TeamAgentTalkService::class)
 			->setConstructorArgs([
 				$userManager,
-				$this->createMock(AgentsService::class),
+				$this->createMock(TeamAgentsService::class),
 				$this->createMock(ChatService::class),
 				$this->createMock(SessionMapper::class),
 				$this->createMock(IURLGenerator::class),
 				$this->l10n,
 				$this->createMock(AgencyActionService::class),
-				$this->createMock(AgentTalkFileService::class),
+				$this->createMock(TeamAgentTalkFileService::class),
 				$this->createMock(TaskProcessingService::class),
 				$this->createMock(LoggerInterface::class),
 				$this->createMock(IConfig::class),
@@ -704,18 +704,18 @@ class AgentTalkServiceTest extends TestCase {
 				$this->createMock(\OCP\IDateTimeZone::class),
 				$this->createMock(\OCP\IDBConnection::class),
 			])
-			->onlyMethods(['doPostAgentTalkFileMessage'])
+			->onlyMethods(['doPostTeamAgentTalkFileMessage'])
 			->getMock();
 	}
 
-	private function postGeneratedFile(AgentTalkService $service, int $fileId = 77, bool $asVoiceMessage = true): ?IComment {
-		$method = new \ReflectionMethod(AgentTalkService::class, 'postAgentTalkFileMessage');
+	private function postGeneratedFile(TeamAgentTalkService $service, int $fileId = 77, bool $asVoiceMessage = true): ?IComment {
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'postTeamAgentTalkFileMessage');
 		return $method->invoke($service, $this->getRoom(), $this->session, true, $fileId, $asVoiceMessage);
 	}
 
 	/**
 	 * Like in a background job, there is no request route beforehand: while
-	 * the agent conversation folder is resolved, the request route is Talk's
+	 * the team agent conversation folder is resolved, the request route is Talk's
 	 * attachment endpoint, for which Talk posts no generic file_shared message
 	 * for the folder-level room share, and the callback return value is passed
 	 * through.
@@ -822,12 +822,12 @@ class AgentTalkServiceTest extends TestCase {
 	}
 
 	private function invokeRoomPointerContent(IComment $answerComment): string {
-		$method = new \ReflectionMethod(AgentTalkService::class, 'getRoomPointerContent');
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getRoomPointerContent');
 		return $method->invoke($this->service, $this->getRoom(), $answerComment, self::HUMAN_USER_ID);
 	}
 
 	private function runWithAttachmentFolderRoute(callable $callback) {
-		$method = new \ReflectionMethod(AgentTalkService::class, 'runWithAttachmentFolderRoute');
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'runWithAttachmentFolderRoute');
 		return $method->invoke($this->service, $callback);
 	}
 }

@@ -38,7 +38,7 @@ class AssignmentsService {
 		private AssignmentMapper $assignmentMapper,
 		private SessionMapper $sessionMapper,
 		private ChatService $chatService,
-		private AgentTalkService $agentTalkService,
+		private TeamAgentTalkService $teamAgentTalkService,
 		private ITimeFactory $timeFactory,
 		private LoggerInterface $logger,
 		private IJobList $jobList,
@@ -46,7 +46,7 @@ class AssignmentsService {
 		private IUserManager $userManager,
 		private IDBConnection $db,
 		private ITaskProcessingManager $taskProcessingManager,
-		private AgentsService $agentsService,
+		private TeamAgentsService $teamAgentsService,
 	) {
 	}
 
@@ -54,7 +54,7 @@ class AssignmentsService {
 	 * Creates the assignment, its chat session and the user's background job, all or nothing
 	 *
 	 * @param int|null $originTaskId The id of the TaskProcessing task during which the
-	 *                               assignment is created by an agent; null when the
+	 *                               assignment is created by a team agent; null when the
 	 *                               assignment is created directly by a human
 	 * @return array{assignment: Assignment, sessionId: int}
 	 * @throws InternalException
@@ -82,20 +82,20 @@ class AssignmentsService {
 		$assignment->setCreatedAt($now);
 		$assignment->setUpdatedAt($now);
 		if ($originTaskId !== null) {
-			$agentSession = $this->getAgentSessionForOriginTask($userId, $originTaskId);
-			if ($agentSession !== null) {
-				// the assignment was ordered through the agent in Talk: record the
+			$teamAgentSession = $this->getTeamAgentSessionForOriginTask($userId, $originTaskId);
+			if ($teamAgentSession !== null) {
+				// the assignment was ordered through the team agent in Talk: record the
 				// requester right away, so that the run results are delivered in
 				// the requester's Talk thread even if the creating run dies before
-				// finishing. The assignment keeps being owned and run by the agent
+				// finishing. The assignment keeps being owned and run by the team agent
 				// user; the task's Talk thread itself is opened by its first run.
-				$assignment->setRequesterUserId($agentSession->getRequesterUserId());
+				$assignment->setRequesterUserId($teamAgentSession->getRequesterUserId());
 			} else {
 				// without the requester, the task silently degrades to the
-				// previous state: the results only reach the agent's web UI
-				$this->logger->warning('Could not resolve the requester of a scheduled task created by an agent', [
+				// previous state: the results only reach the team agent's web UI
+				$this->logger->warning('Could not resolve the requester of a scheduled task created by a team agent', [
 					'originTaskId' => $originTaskId,
-					'agentUserId' => $userId,
+					'teamAgentUserId' => $userId,
 				]);
 			}
 		}
@@ -172,8 +172,8 @@ class AssignmentsService {
 	}
 
 	/**
-	 * Delete all assignments ordered by the given human requester through an agent.
-	 * The assignments are owned (and run) by the agent user, the requester is
+	 * Delete all assignments ordered by the given human requester through a team agent.
+	 * The assignments are owned (and run) by the team agent user, the requester is
 	 * only recorded in the requester_user_id column.
 	 *
 	 * @param string $requesterUserId
@@ -231,16 +231,16 @@ class AssignmentsService {
 			}
 			$assignment = $this->assignmentMapper->find($userId, $assignmentId);
 			if ($assignment->getRequesterUserId() !== null
-				&& !$this->agentsService->canRequesterAccessAgent($session, $assignment->getRequesterUserId())) {
-				// the requester lost the access to the agent since they ordered the task:
+				&& !$this->teamAgentsService->canRequesterAccessTeamAgent($session, $assignment->getRequesterUserId())) {
+				// the requester lost the access to the team agent since they ordered the task:
 				// skip the run, it resumes automatically if the access is granted again
-				$this->logger->debug('Skipping assignment ' . $assignmentId . ' as its requester lost the access to the agent');
+				$this->logger->debug('Skipping assignment ' . $assignmentId . ' as its requester lost the access to the team agent');
 				return;
 			}
 			$assignment->setLastRunAt($this->timeFactory->now()->getTimestamp());
 			$this->assignmentMapper->update($assignment);
 			if ($assignment->getRequesterUserId() !== null) {
-				// the assignment was ordered through the agent in Talk: stamp the
+				// the assignment was ordered through the team agent in Talk: stamp the
 				// run session so the Talk reply path is triggered and the run
 				// output is delivered in the task's Talk thread. The 1-1 room
 				// itself is derived from the requester, only the thread is taken
@@ -250,7 +250,7 @@ class AssignmentsService {
 				$this->sessionMapper->update($session);
 				// the silent marker stands in the thread while the run is being
 				// generated; the output replaces it in place
-				$this->agentTalkService->postAssignmentRunMarker(
+				$this->teamAgentTalkService->postAssignmentRunMarker(
 					$session,
 					$assignment->getLastRunAt(),
 					$assignment->getRequesterUserId(),
@@ -273,7 +273,7 @@ class AssignmentsService {
 				// the generation was never scheduled: no task failed event will
 				// fire, so the run marker must be turned into a failure notice here
 				try {
-					$this->agentTalkService->markGenerationFailed($userId, $session->getId());
+					$this->teamAgentTalkService->markGenerationFailed($userId, $session->getId());
 				} catch (\Throwable $e2) {
 					$this->logger->error('Failed to post the failure notice of an assignment run', ['exception' => $e2]);
 				}
@@ -281,7 +281,7 @@ class AssignmentsService {
 			if (isset($session)) {
 				try {
 					// the error notice is read by the requester for tasks
-					// ordered through an agent, by the assignment owner otherwise
+					// ordered through a team agent, by the assignment owner otherwise
 					$noticeUserId = isset($assignment)
 						? ($assignment->getRequesterUserId() ?? (string)$assignment->getUserId())
 						: $userId;
@@ -289,7 +289,7 @@ class AssignmentsService {
 						$userId,
 						$session->getId(),
 						Message::ROLE_ASSISTANT,
-						$this->agentTalkService->getUserL10n($noticeUserId)->t('An error occurred while scheduling this assignment run. Reach out to your system administrator if this issue persists.'),
+						$this->teamAgentTalkService->getUserL10n($noticeUserId)->t('An error occurred while scheduling this assignment run. Reach out to your system administrator if this issue persists.'),
 					);
 				} catch (BadRequestException|InternalException|NotFoundException|UnauthorizedException $e) {
 					$this->logger->error('Error while creating error message for assignment ' . $assignmentId . ' for user ' . $userId, ['exception' => $e]);
@@ -308,26 +308,26 @@ class AssignmentsService {
 	}
 
 	/**
-	 * Get the agent session in which the given TaskProcessing task runs, when
-	 * the task is an agency interaction task of the given agent user with a
+	 * Get the team agent session in which the given TaskProcessing task runs, when
+	 * the task is an agency interaction task of the given team agent user with a
 	 * requester. Used to find the requester of scheduled tasks created by an
-	 * agent run: the run passes the id of the task it runs in as originTaskId.
+	 * team agent run: the run passes the id of the task it runs in as originTaskId.
 	 *
 	 * The session is resolved from the task itself, so no identity crosses the
 	 * API boundary: the task custom id of chat interactions carries the session
 	 * id, and the input of voice interaction sub-tasks carries the conversation
-	 * token stored on the agent session when they were scheduled.
+	 * token stored on the team agent session when they were scheduled.
 	 *
-	 * @param string $userId The user creating the assignment: the agent user that runs the task
-	 * @param int $originTaskId The id of the TaskProcessing task the agent run executes
-	 * @return Session|null The agent session with the requester user id set,
+	 * @param string $userId The user creating the assignment: the team agent user that runs the task
+	 * @param int $originTaskId The id of the TaskProcessing task the team agent run executes
+	 * @return Session|null The team agent session with the requester user id set,
 	 *                      null when the task cannot be trusted or linked to a requester
 	 */
-	private function getAgentSessionForOriginTask(string $userId, int $originTaskId): ?Session {
+	private function getTeamAgentSessionForOriginTask(string $userId, int $originTaskId): ?Session {
 		try {
 			$task = $this->taskProcessingManager->getTask($originTaskId);
 		} catch (TaskProcessingException $e) {
-			$this->logger->warning('Could not find the origin task of a scheduled task created by an agent', [
+			$this->logger->warning('Could not find the origin task of a scheduled task created by a team agent', [
 				'originTaskId' => $originTaskId,
 				'exception' => $e,
 			]);
@@ -336,7 +336,7 @@ class AssignmentsService {
 		if ($task->getUserId() !== $userId) {
 			$this->logger->warning('Ignoring an origin task that does not belong to the user creating a scheduled task', [
 				'originTaskId' => $originTaskId,
-				'agentUserId' => $userId,
+				'teamAgentUserId' => $userId,
 				'taskUserId' => $task->getUserId(),
 			]);
 			return null;
@@ -353,9 +353,9 @@ class AssignmentsService {
 			$conversationToken = $task->getInput()['conversation_token'] ?? null;
 			if (is_string($conversationToken) && $conversationToken !== '') {
 				try {
-					$sessionId = $this->sessionMapper->getAgentSessionByAgencyConversationToken($userId, $conversationToken)->getId();
+					$sessionId = $this->sessionMapper->getTeamAgentSessionByAgencyConversationToken($userId, $conversationToken)->getId();
 				} catch (Exception|DoesNotExistException|MultipleObjectsReturnedException $e) {
-					$this->logger->warning('Could not find the agent session of a voice interaction that created a scheduled task', [
+					$this->logger->warning('Could not find the team agent session of a voice interaction that created a scheduled task', [
 						'originTaskId' => $originTaskId,
 						'exception' => $e,
 					]);
@@ -371,7 +371,7 @@ class AssignmentsService {
 		} catch (DoesNotExistException|MultipleObjectsReturnedException) {
 			$this->logger->warning('Ignoring an origin task of a session that does not belong to its user', [
 				'originTaskId' => $originTaskId,
-				'agentUserId' => $userId,
+				'teamAgentUserId' => $userId,
 				'sessionId' => $sessionId,
 			]);
 			return null;
@@ -400,7 +400,7 @@ class AssignmentsService {
 	}
 
 	/**
-	 * Store the Talk thread of the agent's 1-1 conversation on the given
+	 * Store the Talk thread of the team agent's 1-1 conversation on the given
 	 * assignments: the thread the run results are delivered in. Called right
 	 * after the reply that created the thread, and after each run reply so
 	 * that a recreated thread is stored again.
@@ -446,10 +446,10 @@ class AssignmentsService {
 
 	/**
 	 * The title of the Talk thread that carries the run results of a scheduled
-	 * task: "Scheduled task - <name>", like the agent session titles. Falls
+	 * task: "Scheduled task - <name>", like the team agent session titles. Falls
 	 * back to "Scheduled task" when the chat session holding the name is gone.
 	 * Rendered in the language of the user who reads it in Talk: the requester
-	 * for tasks ordered through an agent, the assignment owner otherwise.
+	 * for tasks ordered through a team agent, the assignment owner otherwise.
 	 */
 	private function getScheduledTaskThreadTitle(Assignment $assignment): string {
 		$title = null;
@@ -459,10 +459,10 @@ class AssignmentsService {
 		} catch (Exception|DoesNotExistException|MultipleObjectsReturnedException $e) {
 			// the session of the assignment may be gone
 		}
-		$l10n = $this->agentTalkService->getUserL10n($assignment->getRequesterUserId() ?? (string)$assignment->getUserId());
+		$l10n = $this->teamAgentTalkService->getUserL10n($assignment->getRequesterUserId() ?? (string)$assignment->getUserId());
 		if ($title === null || trim($title) === '') {
 			return $l10n->t('Scheduled task');
 		}
-		return $l10n->t('Scheduled task') . AgentTalkService::THREAD_TITLE_SEPARATOR . trim($title);
+		return $l10n->t('Scheduled task') . TeamAgentTalkService::THREAD_TITLE_SEPARATOR . trim($title);
 	}
 }

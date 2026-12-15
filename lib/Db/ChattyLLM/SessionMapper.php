@@ -123,10 +123,10 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * Get the agent session owned by the given agent user for the requester
+	 * Get the team agent session owned by the given team agent user for the requester
 	 * in the origin Talk room.
 	 *
-	 * @param string $userId The agent user id (owner of the session)
+	 * @param string $userId The team agent user id (owner of the session)
 	 * @param string $requesterUserId
 	 * @param string $roomToken
 	 * @return Session
@@ -134,7 +134,7 @@ class SessionMapper extends QBMapper {
 	 * @throws MultipleObjectsReturnedException
 	 * @throws Exception
 	 */
-	public function getAgentSession(string $userId, string $requesterUserId, string $roomToken): Session {
+	public function getTeamAgentSession(string $userId, string $requesterUserId, string $roomToken): Session {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
@@ -147,16 +147,16 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * Lock the agent session rows of the given agent user and requester, so
+	 * Lock the team agent session rows of the given team agent user and requester, so
 	 * that a concurrent get-or-create waits for the transaction to end before
 	 * it creates a second session for the same context. No-op on SQLite.
 	 *
-	 * @param string $userId The agent user id (owner of the sessions)
+	 * @param string $userId The team agent user id (owner of the sessions)
 	 * @param string $requesterUserId
 	 * @return void
 	 * @throws Exception
 	 */
-	public function lockAgentSessionsForRequester(string $userId, string $requesterUserId): void {
+	public function lockTeamAgentSessionsForRequester(string $userId, string $requesterUserId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id')
 			->from($this->getTableName())
@@ -168,16 +168,16 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * Get the agent session owned by the given agent user that posts in the given Talk thread.
+	 * Get the team agent session owned by the given team agent user that posts in the given Talk thread.
 	 *
-	 * @param string $userId The agent user id (owner of the session)
+	 * @param string $userId The team agent user id (owner of the session)
 	 * @param int $threadId The Talk thread id (same as the id of the thread starter Talk comment)
 	 * @return Session
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
 	 * @throws Exception
 	 */
-	public function getAgentSessionByThread(string $userId, int $threadId): Session {
+	public function getTeamAgentSessionByThread(string $userId, int $threadId): Session {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
@@ -190,25 +190,25 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * Get the agent session owned by the given agent user that currently holds
+	 * Get the team agent session owned by the given team agent user that currently holds
 	 * the given agency conversation token.
 	 *
 	 * The tasks of a voice interaction carry the conversation token that was
-	 * stored on the agent session when they were scheduled, so the token
+	 * stored on the team agent session when they were scheduled, so the token
 	 * identifies the session they run in.
 	 *
 	 * The token column is a TEXT one that cannot be fully indexed; the lookup
-	 * still scans only the sessions of the given agent user through the
+	 * still scans only the sessions of the given team agent user through the
 	 * user_id index, which are few.
 	 *
-	 * @param string $userId The agent user id (owner of the session)
+	 * @param string $userId The team agent user id (owner of the session)
 	 * @param string $conversationToken The agency conversation token of the session
 	 * @return Session
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
 	 * @throws Exception
 	 */
-	public function getAgentSessionByAgencyConversationToken(string $userId, string $conversationToken): Session {
+	public function getTeamAgentSessionByAgencyConversationToken(string $userId, string $conversationToken): Session {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
@@ -221,7 +221,7 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * Get the agent session whose currently pending "generating an answer"
+	 * Get the team agent session whose currently pending "generating an answer"
 	 * explanation (or scheduled task run marker) is the given Talk message.
 	 *
 	 * The session stores the room token and comment id of the pending
@@ -236,12 +236,12 @@ class SessionMapper extends QBMapper {
 	 * @throws MultipleObjectsReturnedException
 	 * @throws Exception
 	 */
-	public function getAgentSessionByExplanationMessage(string $roomToken, int $commentId): Session {
+	public function getTeamAgentSessionByExplanationMessage(string $roomToken, int $commentId): Session {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
-			->where($qb->expr()->eq('agent_explanation_room_token', $qb->createPositionalParameter($roomToken, IQueryBuilder::PARAM_STR)))
-			->andWhere($qb->expr()->eq('agent_explanation_message_id', $qb->createPositionalParameter($commentId, IQueryBuilder::PARAM_INT)))
+			->where($qb->expr()->eq('team_agent_reply_room_token', $qb->createPositionalParameter($roomToken, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('team_agent_reply_message_id', $qb->createPositionalParameter($commentId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->isNotNull('requester_user_id'))
 			->orderBy('timestamp', 'DESC')
 			->setMaxResults(1);
@@ -408,7 +408,7 @@ class SessionMapper extends QBMapper {
 	 * @return list<Session>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getAgentSessionsByRequester(string $requesterUserId): array {
+	public function getTeamAgentSessionsByRequester(string $requesterUserId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
