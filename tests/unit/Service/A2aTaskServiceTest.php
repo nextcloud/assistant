@@ -22,6 +22,7 @@ use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\File;
 use OCP\ITempManager;
 use OCP\IURLGenerator;
 use OCP\TaskProcessing\Exception\NotFoundException;
@@ -63,8 +64,11 @@ class A2aTaskServiceTest extends TestCase {
 		$urlGenerator->method('linkToRouteAbsolute')
 			->willReturnCallback(fn (string $route, array $params = []) => 'https://nc.example/' . $route . ($params === [] ? '' : '?' . http_build_query($params)));
 
+		$tempManager = $this->createMock(ITempManager::class);
+		$tempManager->method('getTemporaryFile')->willReturnCallback(static fn () => tempnam(sys_get_temp_dir(), 'a2a'));
+
 		// no waiting between the state checks of a blocking call
-		$this->service = new class($this->a2aTaskMapper, $this->sessionMapper, $this->messageMapper, $this->chatService, $this->assistantService, $this->taskProcessingManager, $timeFactory, $this->createMock(ITempManager::class), $urlGenerator, $this->createMock(LoggerInterface::class), ) extends A2aTaskService {
+		$this->service = new class($this->a2aTaskMapper, $this->sessionMapper, $this->messageMapper, $this->chatService, $this->assistantService, $this->taskProcessingManager, $timeFactory, $tempManager, $urlGenerator, $this->createMock(LoggerInterface::class), ) extends A2aTaskService {
 			protected function sleep(): void {
 			}
 		};
@@ -232,9 +236,85 @@ class A2aTaskServiceTest extends TestCase {
 		$this->a2aTaskMapper->method('findInterruptedForSession')->willReturn([]);
 		$this->chatService->method('createMessage')->willReturn($this->message(20, Message::ROLE_HUMAN, 'Hi'));
 		$this->chatService->method('scheduleMessageGeneration')->willThrowException(new BadRequestException('session_already_thinking'));
+		// the message that gets no reply does not stay in the session
+		$this->messageMapper->expects($this->once())->method('deleteMessageById')->with(7, 20);
 		$this->expectException(A2aException::class);
 		$this->expectExceptionCode(A2aException::UNSUPPORTED_OPERATION);
 		$this->service->sendMessage(self::USER, ['message' => ['parts' => [['text' => 'Hi']], 'contextId' => '7']]);
+	}
+
+	public function testSendMessageKeepsTheWaitingTasksOfABusyContext(): void {
+		$this->sessionMapper->method('exists')->willReturn(true);
+		$waiting = $this->a2aTask(A2aTask::STATE_INPUT_REQUIRED);
+		$this->a2aTaskMapper->method('findInterruptedForSession')->willReturn([$waiting]);
+		$this->chatService->method('createMessage')->willReturn($this->message(20, Message::ROLE_HUMAN, 'Hi'));
+		$this->chatService->method('scheduleMessageGeneration')->willThrowException(new BadRequestException('session_already_thinking'));
+
+		try {
+			$this->service->sendMessage(self::USER, ['message' => ['parts' => [['text' => 'Hi']], 'contextId' => '7']]);
+			$this->fail('The busy context was not reported');
+		} catch (A2aException $e) {
+			$this->assertSame(A2aTask::STATE_INPUT_REQUIRED, $waiting->getState());
+		}
+	}
+
+	public function testSendMessageRefusesAConfirmationWithoutATask(): void {
+		$this->sessionMapper->method('exists')->willReturn(true);
+		$this->chatService->expects($this->never())->method('createMessage');
+		$this->a2aTaskMapper->expects($this->never())->method('update');
+		$this->expectException(A2aException::class);
+		$this->expectExceptionCode(A2aException::INVALID_PARAMS);
+		$this->service->sendMessage(self::USER, [
+			'message' => ['parts' => [['data' => ['confirmation' => true]]], 'contextId' => '7'],
+		]);
+	}
+
+	public function testSendMessageStoresFilePartsAsAttachments(): void {
+		$this->chatService->method('createChatSession')->willReturn($this->session());
+		$this->a2aTaskMapper->method('findInterruptedForSession')->willReturn([]);
+		$this->assistantService->expects($this->once())
+			->method('storeInputFile')
+			->with(self::USER, $this->anything(), 'notes.txt')
+			->willReturn(['fileId' => 500, 'filePath' => '/alice/files/Assistant/notes.txt']);
+		$this->chatService->expects($this->once())
+			->method('createMessage')
+			->with(self::USER, 7, Message::ROLE_HUMAN, 'Read this', null, [['type' => 'File', 'file_id' => 500]], true)
+			->willReturn($this->message(12, Message::ROLE_HUMAN, 'Read this'));
+		$this->chatService->method('scheduleMessageGeneration')->willReturn(99);
+
+		$this->service->sendMessage(self::USER, [
+			'message' => ['parts' => [
+				['text' => 'Read this'],
+				['raw' => base64_encode('some notes'), 'filename' => 'notes.txt', 'mediaType' => 'text/plain'],
+			]],
+			'configuration' => ['returnImmediately' => true],
+		]);
+	}
+
+	public function testSendMessageStoresNoFilesForARefusedRequest(): void {
+		$this->sessionMapper->method('exists')->with(self::USER, 42)->willReturn(false);
+		$this->assistantService->expects($this->never())->method('storeInputFile');
+		$this->expectException(A2aException::class);
+		$this->expectExceptionCode(A2aException::INVALID_PARAMS);
+		$this->service->sendMessage(self::USER, [
+			'message' => ['parts' => [['raw' => base64_encode('some notes')]], 'contextId' => '42'],
+		]);
+	}
+
+	public function testSendMessageRemovesTheFilesIfTheReplyCannotBeScheduled(): void {
+		$this->sessionMapper->method('exists')->willReturn(true);
+		$this->a2aTaskMapper->method('findInterruptedForSession')->willReturn([]);
+		$this->assistantService->method('storeInputFile')->willReturn(['fileId' => 500, 'filePath' => '/alice/files/Assistant/notes.txt']);
+		$this->chatService->method('createMessage')->willReturn($this->message(20, Message::ROLE_HUMAN, ''));
+		$this->chatService->method('scheduleMessageGeneration')->willThrowException(new BadRequestException('session_already_thinking'));
+		$file = $this->createMock(File::class);
+		$file->expects($this->once())->method('delete');
+		$this->assistantService->method('getUserFile')->with(self::USER, 500)->willReturn($file);
+		$this->messageMapper->expects($this->once())->method('deleteMessageById')->with(7, 20);
+		$this->expectException(A2aException::class);
+		$this->service->sendMessage(self::USER, [
+			'message' => ['parts' => [['raw' => base64_encode('some notes')]], 'contextId' => '7'],
+		]);
 	}
 
 	public function testSendMessageDeletesTheNewSessionIfTheReplyCannotBeScheduled(): void {
@@ -482,6 +562,50 @@ class A2aTaskServiceTest extends TestCase {
 			['data' => ['sources' => [['url' => 'https://nc.example/f/1']]]],
 		], $serialized['artifacts'][0]['parts']);
 		$this->assertSame(7, $serialized['metadata']['nextcloud.assistant/sessionId']);
+	}
+
+	public function testSerializeTaskLeavesOutLaterTurnsOfTheSession(): void {
+		$task = $this->a2aTask(A2aTask::STATE_COMPLETED);
+		$this->messageMapper->method('getMessages')->willReturn([
+			$this->message(12, Message::ROLE_HUMAN, 'Hello'),
+			$this->message(13, Message::ROLE_ASSISTANT, 'Hi there', 99),
+			// typed in the chat UI afterwards
+			$this->message(14, Message::ROLE_HUMAN, 'Something else'),
+			$this->message(15, Message::ROLE_ASSISTANT, 'Another reply', 100),
+		]);
+
+		$serialized = $this->service->serializeTask($task);
+
+		$this->assertSame(['12', '13'], array_column($serialized['history'], 'messageId'));
+		$this->assertSame(['message-13'], array_column($serialized['artifacts'], 'artifactId'));
+	}
+
+	public function testSerializeResumedTaskKeepsTheWholeTurn(): void {
+		// the reply to the confirmation is being generated by a second chat task
+		$task = $this->a2aTask(A2aTask::STATE_WORKING, 100);
+		$this->a2aTaskMapper->method('findNextFirstMessageId')->with(self::USER, 7, 12)->willReturn(null);
+		$this->messageMapper->method('getMessages')->willReturn([
+			$this->message(12, Message::ROLE_HUMAN, 'Mail Bob'),
+			$this->message(13, Message::ROLE_ASSISTANT, 'Shall I send this email?', 99),
+			$this->message(14, Message::ROLE_HUMAN, ''),
+		]);
+
+		$this->assertSame(['12', '13', '14'], array_column($this->service->serializeTask($task)['history'], 'messageId'));
+	}
+
+	public function testSerializeTaskWithoutReplyEndsAtTheNextTask(): void {
+		$task = $this->a2aTask(A2aTask::STATE_CANCELED);
+		$this->a2aTaskMapper->method('findNextFirstMessageId')->with(self::USER, 7, 12)->willReturn(14);
+		$earlier = $this->message(12, Message::ROLE_HUMAN, 'Hello');
+		$earlier->setTimestamp(self::NOW - 150);
+		$later = $this->message(14, Message::ROLE_HUMAN, 'Never mind');
+		$later->setTimestamp(self::NOW - 100);
+		$this->messageMapper->method('getMessages')->willReturn([$earlier, $later, $this->message(15, Message::ROLE_ASSISTANT, 'Ok', 100)]);
+
+		$serialized = $this->service->serializeTask($task);
+
+		$this->assertSame(['12'], array_column($serialized['history'], 'messageId'));
+		$this->assertSame([], $serialized['artifacts']);
 	}
 
 	public function testSerializeTaskLimitsTheHistoryAndLeavesOutArtifacts(): void {

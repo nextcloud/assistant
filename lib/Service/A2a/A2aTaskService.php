@@ -94,11 +94,15 @@ class A2aTaskService {
 		$taskId = $this->optionalString($message, 'taskId');
 		$contextId = $this->optionalString($message, 'contextId');
 
-		$input = $this->parseParts($userId, $parts);
+		$input = $this->parseParts($parts);
 
 		if ($taskId !== null) {
 			$task = $this->resumeTask($userId, $taskId, $contextId, $input);
 		} else {
+			// a new task rejects the pending actions of its context, a confirmation must not end up as one
+			if ($input['confirmation'] !== null) {
+				throw A2aException::invalidParams('a "' . self::CONFIRMATION_KEY . '" needs the "message.taskId" of the task that waits for it');
+			}
 			$task = $this->startTask($userId, $contextId, $input);
 		}
 
@@ -328,15 +332,15 @@ class A2aTaskService {
 	}
 
 	/**
-	 * The parsed parts of a message
+	 * The parsed parts of a message, nothing is stored yet
 	 *
 	 * @param list<mixed> $parts
-	 * @return array{text: string, attachments: list<array{type: string, file_id: int}>, confirmation: ?bool}
+	 * @return array{text: string, files: list<array{content: string, filename: ?string, type: string}>, confirmation: ?bool}
 	 * @throws A2aException
 	 */
-	private function parseParts(string $userId, array $parts): array {
+	private function parseParts(array $parts): array {
 		$texts = [];
-		$attachments = [];
+		$files = [];
 		$confirmation = null;
 		foreach ($parts as $index => $part) {
 			if (!is_array($part)) {
@@ -348,7 +352,7 @@ class A2aTaskService {
 				}
 				$texts[] = $part['text'];
 			} elseif (isset($part['raw'])) {
-				$attachments[] = $this->storeFilePart($userId, $index, $part);
+				$files[] = $this->decodeFilePart($index, $part);
 			} elseif (isset($part['url'])) {
 				throw A2aException::contentTypeNotSupported('part ' . $index . ': files are only accepted as "raw" bytes, URLs are not fetched');
 			} elseif (array_key_exists('data', $part)) {
@@ -372,19 +376,19 @@ class A2aTaskService {
 		}
 		return [
 			'text' => $text,
-			'attachments' => $attachments,
+			'files' => $files,
 			'confirmation' => $confirmation,
 		];
 	}
 
 	/**
-	 * Store the bytes of a file part in the user's assistant folder, like an upload in the chat
+	 * The bytes, the name and the attachment type of a file part
 	 *
 	 * @param array<string, mixed> $part
-	 * @return array{type: string, file_id: int}
+	 * @return array{content: string, filename: ?string, type: string}
 	 * @throws A2aException
 	 */
-	private function storeFilePart(string $userId, int $index, array $part): array {
+	private function decodeFilePart(int $index, array $part): array {
 		if (!is_string($part['raw'])) {
 			throw A2aException::invalidParams('part ' . $index . ': "raw" must be a base64 string');
 		}
@@ -400,13 +404,27 @@ class A2aTaskService {
 			? basename($part['filename'])
 			: null;
 		$mediaType = isset($part['mediaType']) && is_string($part['mediaType']) ? strtolower($part['mediaType']) : '';
+		return [
+			'content' => $content,
+			'filename' => $filename,
+			'type' => str_starts_with($mediaType, 'audio/') ? 'Audio' : 'File',
+		];
+	}
 
+	/**
+	 * Store the bytes of a file part in the user's assistant folder, like an upload in the chat
+	 *
+	 * @param array{content: string, filename: ?string, type: string} $file
+	 * @return array{type: string, file_id: int}
+	 * @throws A2aException
+	 */
+	private function storeFile(string $userId, array $file): array {
 		$tempFile = $this->tempManager->getTemporaryFile();
-		if ($tempFile === false || file_put_contents($tempFile, $content) === false) {
+		if ($tempFile === false || file_put_contents($tempFile, $file['content']) === false) {
 			throw A2aException::internal();
 		}
 		try {
-			$fileInfo = $this->assistantService->storeInputFile($userId, $tempFile, $filename);
+			$fileInfo = $this->assistantService->storeInputFile($userId, $tempFile, $file['filename']);
 		} catch (\Throwable $e) {
 			$this->logger->error('Failed to store a file part of an A2A message', ['exception' => $e]);
 			throw A2aException::internal($e);
@@ -414,13 +432,13 @@ class A2aTaskService {
 			@unlink($tempFile);
 		}
 		return [
-			'type' => str_starts_with($mediaType, 'audio/') ? 'Audio' : 'File',
+			'type' => $file['type'],
 			'file_id' => $fileInfo['fileId'],
 		];
 	}
 
 	/**
-	 * @param array{text: string, attachments: list<array{type: string, file_id: int}>, confirmation: ?bool} $input
+	 * @param array{text: string, files: list<array{content: string, filename: ?string, type: string}>, confirmation: ?bool} $input
 	 * @throws A2aException
 	 */
 	private function startTask(string $userId, ?string $contextId, array $input): A2aTask {
@@ -445,12 +463,14 @@ class A2aTaskService {
 		}
 
 		try {
-			// a new message answers the questions of earlier tasks of the context, their pending actions are rejected
-			foreach ($this->a2aTaskMapper->findInterruptedForSession($userId, $sessionId) as $interruptedTask) {
+			$interruptedTasks = $this->a2aTaskMapper->findInterruptedForSession($userId, $sessionId);
+
+			[$message, $ocpTaskId] = $this->createMessageAndSchedule($userId, $sessionId, $input['text'], $input['files'], 0, $createdSession !== null);
+
+			// the new message answers the questions of earlier tasks of the context, their pending actions are rejected
+			foreach ($interruptedTasks as $interruptedTask) {
 				$this->storeState($interruptedTask, A2aTask::STATE_CANCELED);
 			}
-
-			[$message, $ocpTaskId] = $this->createMessageAndSchedule($userId, $sessionId, $input['text'], $input['attachments'], 0, $createdSession !== null);
 
 			$now = $this->timeFactory->now()->getTimestamp();
 			$task = new A2aTask();
@@ -475,7 +495,7 @@ class A2aTaskService {
 	/**
 	 * Resume a task that waits for a confirmation
 	 *
-	 * @param array{text: string, attachments: list<array{type: string, file_id: int}>, confirmation: ?bool} $input
+	 * @param array{text: string, files: list<array{content: string, filename: ?string, type: string}>, confirmation: ?bool} $input
 	 * @throws A2aException
 	 */
 	private function resumeTask(string $userId, string $taskId, ?string $contextId, array $input): A2aTask {
@@ -491,22 +511,43 @@ class A2aTaskService {
 		}
 		// no explicit confirmation, or a new instruction while actions are pending, rejects the actions
 		$agencyConfirm = $input['confirmation'] === true ? 1 : 0;
-		[, $ocpTaskId] = $this->createMessageAndSchedule($userId, $task->getSessionId(), $input['text'], $input['attachments'], $agencyConfirm, false);
+		[, $ocpTaskId] = $this->createMessageAndSchedule($userId, $task->getSessionId(), $input['text'], $input['files'], $agencyConfirm, false);
 		$task->setOcpTaskId($ocpTaskId);
 		$this->storeState($task, A2aTask::STATE_SUBMITTED);
 		return $task;
 	}
 
 	/**
-	 * Store the message of the remote agent and schedule the generation of the reply
+	 * Store the message of the remote agent with its files and schedule the generation of the reply.
+	 * Nothing is left in the session or in the user's files if the reply cannot be scheduled.
 	 *
-	 * @param list<array{type: string, file_id: int}> $attachments
+	 * @param list<array{content: string, filename: ?string, type: string}> $files
 	 * @return array{0: Message, 1: int}
 	 * @throws A2aException
 	 */
-	private function createMessageAndSchedule(string $userId, int $sessionId, string $text, array $attachments, int $agencyConfirm, bool $firstHumanMessage): array {
+	private function createMessageAndSchedule(string $userId, int $sessionId, string $text, array $files, int $agencyConfirm, bool $firstHumanMessage): array {
+		$attachments = [];
+		$message = null;
 		try {
-			$message = $this->chatService->createMessage(
+			foreach ($files as $file) {
+				$attachments[] = $this->storeFile($userId, $file);
+			}
+			$message = $this->storeMessage($userId, $sessionId, $text, $attachments, $firstHumanMessage);
+			$ocpTaskId = $this->scheduleReply($userId, $sessionId, $agencyConfirm);
+		} catch (A2aException $e) {
+			$this->removeMessage($userId, $sessionId, $message, $attachments);
+			throw $e;
+		}
+		return [$message, $ocpTaskId];
+	}
+
+	/**
+	 * @param list<array{type: string, file_id: int}> $attachments
+	 * @throws A2aException
+	 */
+	private function storeMessage(string $userId, int $sessionId, string $text, array $attachments, bool $firstHumanMessage): Message {
+		try {
+			return $this->chatService->createMessage(
 				$userId,
 				$sessionId,
 				Message::ROLE_HUMAN,
@@ -522,8 +563,15 @@ class A2aTaskService {
 		} catch (InternalException|UnauthorizedException $e) {
 			throw A2aException::internal($e);
 		}
+	}
+
+	/**
+	 * @return int The task processing task that generates the reply
+	 * @throws A2aException
+	 */
+	private function scheduleReply(string $userId, int $sessionId, int $agencyConfirm): int {
 		try {
-			$ocpTaskId = $this->chatService->scheduleMessageGeneration($userId, $sessionId, $agencyConfirm);
+			return $this->chatService->scheduleMessageGeneration($userId, $sessionId, $agencyConfirm);
 		} catch (BadRequestException $e) {
 			if ($e->getMessage() === 'session_already_thinking') {
 				throw A2aException::unsupportedOperation('the context is busy with another task, wait for it to finish', ['contextId' => (string)$sessionId]);
@@ -535,7 +583,24 @@ class A2aTaskService {
 		} catch (InternalException|UnauthorizedException $e) {
 			throw A2aException::internal($e);
 		}
-		return [$message, $ocpTaskId];
+	}
+
+	/**
+	 * Take back a message that gets no reply, and the files stored for it
+	 *
+	 * @param list<array{type: string, file_id: int}> $attachments
+	 */
+	private function removeMessage(string $userId, int $sessionId, ?Message $message, array $attachments): void {
+		try {
+			if ($message !== null) {
+				$this->messageMapper->deleteMessageById($sessionId, $message->getId());
+			}
+			foreach ($attachments as $attachment) {
+				$this->assistantService->getUserFile($userId, $attachment['file_id'])?->delete();
+			}
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to remove the message of a failed A2A request', ['exception' => $e, 'sessionId' => $sessionId]);
+		}
 	}
 
 	private function cleanUpCreatedSession(string $userId, ?Session $session): void {
@@ -606,19 +671,44 @@ class A2aTaskService {
 	}
 
 	/**
-	 * The messages that belong to the task: the ones of its session from its first message on, without the system message
+	 * The messages that belong to the task: the ones of its session from its first message up to the reply
+	 * of its chat task, without the system message. The later ones belong to later turns of the session.
 	 *
 	 * @return list<Message>
 	 */
 	private function getTaskMessages(A2aTask $task): array {
 		try {
 			$messages = $this->messageMapper->getMessages($task->getSessionId(), 0, 0);
+			$nextFirstMessageId = $this->a2aTaskMapper->findNextFirstMessageId($task->getUserId(), $task->getSessionId(), $task->getFirstMessageId());
 		} catch (Exception $e) {
 			$this->logger->warning('Failed to read the messages of an A2A task', ['exception' => $e, 'taskId' => $task->getTaskId()]);
 			return [];
 		}
-		return array_values(array_filter($messages, static function (Message $message) use ($task) {
-			return $message->getId() >= $task->getFirstMessageId() && $message->getRole() !== Message::ROLE_SYSTEM;
+		$firstMessageId = $task->getFirstMessageId();
+		$ocpTaskId = $task->getOcpTaskId();
+		$replyId = null;
+		if ($ocpTaskId !== null) {
+			foreach ($messages as $message) {
+				if ($message->getRole() === Message::ROLE_ASSISTANT && $message->getOcpTaskId() === $ocpTaskId) {
+					$replyId = $message->getId();
+					break;
+				}
+			}
+		}
+		// a task that ended without a reply has no messages after it ended, the user may have gone on in the chat UI
+		$endedAt = $replyId === null && $task->isTerminal() ? $task->getStateTimestamp() : null;
+		return array_values(array_filter($messages, static function (Message $message) use ($firstMessageId, $nextFirstMessageId, $replyId, $endedAt) {
+			$id = $message->getId();
+			if ($id < $firstMessageId || $message->getRole() === Message::ROLE_SYSTEM) {
+				return false;
+			}
+			if ($nextFirstMessageId !== null && $id >= $nextFirstMessageId) {
+				return false;
+			}
+			if ($replyId !== null) {
+				return $id <= $replyId;
+			}
+			return $endedAt === null || $id === $firstMessageId || $message->getTimestamp() <= $endedAt;
 		}));
 	}
 

@@ -74,7 +74,8 @@ When the Context Agent wants to run actions with side effects, like sending an e
 
 `{"confirmation": false}` rejects the actions. A message with a `taskId` but without a confirmation, for example a
 new instruction, also rejects them. Starting a new task in the same context while a task waits for a confirmation
-rejects the pending actions and cancels the waiting task.
+rejects the pending actions and cancels the waiting task. A confirmation without a `taskId` is refused with an
+invalid parameters error, so that it cannot be mistaken for such a new task.
 
 ## Message parts
 

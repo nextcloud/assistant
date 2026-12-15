@@ -210,12 +210,6 @@ class ChattyLLMTaskListener implements IEventListener {
 					$message->setAttachments(json_encode($attachments));
 				}
 			}
-			try {
-				$this->messageMapper->insert($message);
-			} catch (\OCP\DB\Exception $e) {
-				$this->logger->error('Message insertion error in chattyllm task listener', ['exception' => $e]);
-			}
-
 			// re-read the session, the user may have changed it while this task was handled
 			$session = $this->sessionMapper->getUserSession($task->getUserId(), $sessionId);
 
@@ -229,14 +223,21 @@ class ChattyLLMTaskListener implements IEventListener {
 			// Set flag that the conversation summary needs to be regenerated
 			$session->setIsSummaryUpToDate(false);
 
+			// the session is stored before the message: whoever sees the reply also sees the actions it asks to confirm
+			$this->sessionMapper->update($session);
+
+			try {
+				$this->messageMapper->insert($message);
+			} catch (\OCP\DB\Exception $e) {
+				$this->logger->error('Message insertion error in chattyllm task listener', ['exception' => $e]);
+			}
+
 			$assignmentId = $session->getAssignmentId();
 			if ($assignmentId !== null) {
 				$this->notificationService->sendAssignmentNotification(
 					$task->getUserId(), $task, $session
 				);
 			}
-
-			$this->sessionMapper->update($session);
 		}
 	}
 

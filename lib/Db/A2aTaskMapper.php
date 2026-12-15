@@ -71,6 +71,24 @@ class A2aTaskMapper extends QBMapper {
 	}
 
 	/**
+	 * The first message of the task that follows the one starting with the given message in its session, null if there is none
+	 *
+	 * @throws Exception
+	 */
+	public function findNextFirstMessageId(string $userId, int $sessionId, int $firstMessageId): ?int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select($qb->func()->min('first_message_id'))
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gt('first_message_id', $qb->createPositionalParameter($firstMessageId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$next = $result->fetchOne();
+		$result->closeCursor();
+		return $next === null || $next === false ? null : (int)$next;
+	}
+
+	/**
 	 * A page of the tasks of a user, the most recently changed first
 	 *
 	 * @param int|null $sessionId Only the tasks of this session
