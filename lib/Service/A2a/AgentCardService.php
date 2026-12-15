@@ -51,10 +51,11 @@ class AgentCardService {
 	}
 
 	/**
-	 * Whether the administrator exposes the assistant to other agents
+	 * Whether the administrator exposes the assistant to other agents.
+	 * Not stored lazily as it is needed for capabilities.
 	 */
 	public function isEnabled(): bool {
-		return $this->appConfig->getValueString(Application::APP_ID, self::ADMIN_ENABLED_KEY, '0', lazy: true) === '1';
+		return $this->appConfig->getValueString(Application::APP_ID, self::ADMIN_ENABLED_KEY, '0') === '1';
 	}
 
 	/**

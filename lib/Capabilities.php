@@ -78,7 +78,7 @@ class Capabilities implements IPublicCapability {
 		$capabilities[Application::APP_ID]['enabled'] = $assistantEnabled;
 
 		// Agent2Agent protocol, for clients that hand the assistant to other agents
-		$a2aEnabled = $this->appConfig->getValueString(Application::APP_ID, AgentCardService::ADMIN_ENABLED_KEY, '0', lazy: true) === '1';
+		$a2aEnabled = $this->appConfig->getValueString(Application::APP_ID, AgentCardService::ADMIN_ENABLED_KEY, '0') === '1';
 		$capabilities[Application::APP_ID]['a2a'] = [
 			'enabled' => $a2aEnabled,
 			'agent_card_url' => $this->urlGenerator->getAbsoluteURL('/.well-known/agent-card.json'),
