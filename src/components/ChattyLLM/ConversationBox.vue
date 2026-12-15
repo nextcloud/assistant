@@ -25,7 +25,7 @@
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
 				:show-chat-about="showChatAbout && canChatAbout(message)"
-				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
+				:show-regenerate="canRegenerate && message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
 				:chat-about-loading="message.id === chatAboutMessageId"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
@@ -106,6 +106,10 @@ export default {
 		chatAboutMessageId: {
 			type: Number,
 			default: null,
+		},
+		canRegenerate: {
+			type: Boolean,
+			default: true,
 		},
 	},
 
