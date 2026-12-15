@@ -537,44 +537,23 @@ class ChatServiceAgencyTest extends TestCase {
 	}
 
 	/**
-	 * A fresh team agent session starts its first agency turn with a generated
-	 * conversation token stored on the session: the agency sub-task of a
-	 * voice interaction carries no custom id, and the session of a task
-	 * that creates a scheduled task is looked up through this token.
+	 * A fresh team agent session starts its first agency turn with the empty
+	 * conversation token like any other fresh session: the conversation token
+	 * column only ever holds tokens signed by the Context Agent, anything
+	 * else fails its signature verification. The session of a voice
+	 * interaction that creates a scheduled task is only attributable once a
+	 * token was stored, i.e. from the second turn on.
 	 */
-	public function testFreshTeamAgentSessionsGetAGeneratedConversationToken(): void {
+	public function testFreshTeamAgentSessionsStartWithTheEmptyConversationToken(): void {
 		$session = new Session();
 		$session->setUserId('team_agent_id');
 		$session->setId(self::SESSION_ID);
 		$session->setRequesterUserId(self::USER_ID);
 		$this->setUserSession($session);
 		$this->setTeamAgentOptionalInputs([]);
-		$this->sessionMapper->expects($this->once())->method('update')
-			->willReturnCallback(function (Session $updated): Session {
-				$this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', (string)$updated->getAgencyConversationToken());
-				return $updated;
-			});
-
-		$this->service->scheduleMessageGeneration('team_agent_id', self::SESSION_ID);
-
-		$this->assertNotNull($this->scheduledTask);
-		$token = $this->scheduledTask->getInput()['conversation_token'] ?? null;
-		$this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', (string)$token);
-		$this->assertNotSame(ChatService::EMPTY_CONVERSATION_TOKEN, $token);
-		// the token scheduled with the task is the one stored on the session
-		$this->assertSame($session->getAgencyConversationToken(), $token);
-	}
-
-	/**
-	 * The regular Assistant chat sessions keep starting fresh with the
-	 * empty conversation token: their tasks carry the session id in their
-	 * custom id, they need no token to be attributable.
-	 */
-	public function testFreshRegularSessionsKeepTheEmptyConversationToken(): void {
-		$this->setTeamAgentOptionalInputs([]);
 		$this->sessionMapper->expects($this->never())->method('update');
 
-		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+		$this->service->scheduleMessageGeneration('team_agent_id', self::SESSION_ID);
 
 		$this->assertNotNull($this->scheduledTask);
 		$this->assertSame(ChatService::EMPTY_CONVERSATION_TOKEN, $this->scheduledTask->getInput()['conversation_token'] ?? null);
