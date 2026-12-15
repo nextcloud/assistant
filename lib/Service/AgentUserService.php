@@ -21,6 +21,8 @@ use OCP\Security\Events\GenerateSecurePasswordEvent;
 class AgentUserService {
 
 	private const PASSWORD_LENGTH = 40;
+	/** The display name column of the default database backend is limited to 64 characters */
+	private const MAX_DISPLAY_NAME_LENGTH = 64;
 
 	public function __construct(
 		private IUserManager $userManager,
@@ -45,6 +47,11 @@ class AgentUserService {
 		if ($this->userManager->userExists($userId)) {
 			throw new AgentUserException($this->l10n->t('The user id "%s" already exists. Please choose another one.', [$userId]));
 		}
+		if (mb_strlen($name) > self::MAX_DISPLAY_NAME_LENGTH) {
+			// the account creation must fail before the user is created, so
+			// the admin can retry with a shorter name and the same id
+			throw new AgentUserException($this->l10n->t('The display name is too long'));
+		}
 
 		// a password policy app provides a compliant password through the event;
 		// the fallback must never be shown or stored anyway, the account cannot be used to log in
@@ -53,10 +60,13 @@ class AgentUserService {
 		$password = $event->getPassword() ?? bin2hex(random_bytes(self::PASSWORD_LENGTH));
 		try {
 			$user = $this->userManager->createUser($userId, $password);
+			$user->setDisplayName($name);
 		} catch (\Exception $e) {
+			// do not leave a half-created account behind: the admin must be
+			// able to retry with a shorter name or another id
+			$this->deleteAgentUser($userId);
 			throw new AgentUserException($this->l10n->t('Failed to create the agent user "%s"', [$userId]) . ': ' . $e->getMessage(), previous: $e);
 		}
-		$user->setDisplayName($name);
 		return $user;
 	}
 

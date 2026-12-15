@@ -88,4 +88,38 @@ class AgentUserServiceTest extends TestCase {
 		$this->expectException(AgentUserException::class);
 		$this->service->createAgentUser('Agent', 'admin');
 	}
+
+	/**
+	 * The display name is validated before the account is created: the
+	 * default database backend only rejects it when the display name is
+	 * stored, which would fail the agent creation with a 500 and leave an
+	 * id that cannot be reused for a retry.
+	 */
+	public function testRejectsTooLongDisplayNamesBeforeCreatingTheAccount(): void {
+		$this->userManager->expects($this->never())->method('createUser');
+		$this->expectException(AgentUserException::class);
+		$this->service->createAgentUser(str_repeat('a', 65), 'my_agent');
+	}
+
+	/**
+	 * When the display name cannot be stored (e.g. a backend rejecting it),
+	 * the just-created account is deleted so a retry does not fail with
+	 * "the user id already exists".
+	 */
+	public function testDeletesTheAccountWhenTheDisplayNameCannotBeStored(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$user = $this->createMock(IUser::class);
+		$user->method('getUID')->willReturn('my_agent');
+		$user->expects($this->once())->method('setDisplayName')
+			->willThrowException(new \Exception('display name too long for the backend'));
+		$this->userManager->method('createUser')->willReturn($user);
+		$this->userManager->expects($this->once())
+			->method('get')
+			->with('my_agent')
+			->willReturn($user);
+		$user->expects($this->once())->method('delete');
+
+		$this->expectException(AgentUserException::class);
+		$this->service->createAgentUser('My Agent', 'my_agent');
+	}
 }
