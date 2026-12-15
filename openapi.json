@@ -4222,7 +4222,7 @@
             "post": {
                 "operationId": "team_agents_api-create-team-agent",
                 "summary": "Create a team agent (admin only)",
-                "description": "A dedicated Nextcloud user is created in the default database backend.\nThis endpoint requires admin access",
+                "description": "A dedicated Nextcloud user is created in the default database backend.\nThis endpoint requires admin access\nThis endpoint requires password confirmation",
                 "tags": [
                     "team-agents"
                 ],
@@ -4573,7 +4573,7 @@
             "put": {
                 "operationId": "team_agents_api-update-team-agent",
                 "summary": "Update a team agent (admin only)",
-                "description": "This endpoint requires admin access",
+                "description": "This endpoint requires admin access\nThis endpoint requires password confirmation",
                 "tags": [
                     "team-agents"
                 ],
@@ -4965,7 +4965,7 @@
             "delete": {
                 "operationId": "team_agents_api-delete-team-agent",
                 "summary": "Delete a team agent (admin only)",
-                "description": "This endpoint requires admin access",
+                "description": "This endpoint requires admin access\nThis endpoint requires password confirmation",
                 "tags": [
                     "team-agents"
                 ],
