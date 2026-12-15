@@ -15,7 +15,7 @@ use OCP\DB\Types;
 use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
 
-class Version040300Date20261125120000 extends SimpleMigrationStep {
+class Version040400Date20261125120000 extends SimpleMigrationStep {
 
 	/**
 	 * @param IOutput $output
