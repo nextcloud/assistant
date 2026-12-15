@@ -49,13 +49,20 @@ class PreviewServiceTest extends TestCase {
 		);
 	}
 
-	private function mockFile(IStorage&MockObject $storage): void {
-		$file = $this->createMock(File::class);
-		$file->method('getStorage')->willReturn($storage);
-		$file->method('getMimeType')->willReturn('text/plain');
+	/**
+	 * @return list<File&MockObject> the user's nodes of the file, one per storage
+	 */
+	private function mockFile(IStorage&MockObject ...$storages): array {
+		$files = array_map(function (IStorage $storage) {
+			$file = $this->createMock(File::class);
+			$file->method('getStorage')->willReturn($storage);
+			$file->method('getMimeType')->willReturn('text/plain');
+			return $file;
+		}, $storages);
 		$userFolder = $this->createMock(Folder::class);
-		$userFolder->method('getById')->with(self::FILE_ID)->willReturn([$file]);
+		$userFolder->method('getById')->with(self::FILE_ID)->willReturn($files);
 		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+		return $files;
 	}
 
 	private function mockSharedStorage(bool $canSeeContent): ISharedStorage&MockObject {
@@ -96,5 +103,18 @@ class PreviewServiceTest extends TestCase {
 			['type' => 'icon', 'icon' => '/core/img/filetypes/text.svg'],
 			$this->service->getUserFilePreviewFile(self::FILE_ID, self::USER_ID),
 		);
+	}
+
+	/**
+	 * A file shared twice, once without download permission, gets the preview of the share that allows it.
+	 */
+	public function testPreviewOfAFileSharedTwice(): void {
+		[, $shown] = $this->mockFile($this->mockSharedStorage(false), $this->mockSharedStorage(true));
+		$preview = $this->createMock(ISimpleFile::class);
+		$this->previewManager->expects($this->once())->method('getPreview')
+			->with($shown)
+			->willReturn($preview);
+
+		$this->assertSame(['type' => 'file', 'file' => $preview], $this->service->getUserFilePreviewFile(self::FILE_ID, self::USER_ID));
 	}
 }
