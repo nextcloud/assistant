@@ -45,6 +45,8 @@ Every request must carry the protocol version, `A2A-Version: 1.0`, as the specif
   of an earlier task continues the conversation in a new task, leaving it out starts a new conversation.
 * `SendMessage` blocks for up to 25 seconds. If the reply takes longer, the task is returned in
   `TASK_STATE_WORKING` and the agent polls it with `GetTask`. `configuration.returnImmediately` skips the wait.
+* A user can send 20 messages per minute and make 120 requests per minute in total. Requests beyond that are
+  answered with the HTTP status 429.
 * `ListTasks` lists the user's tasks with the filters and the pagination of the specification. `CancelTask`
   cancels a running task.
 * Streaming (`SendStreamingMessage`, `SubscribeToTask`) and push notifications are not supported, the agent card

@@ -24,6 +24,9 @@ use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IRequest;
 use OCP\ISession;
+use OCP\IUserSession;
+use OCP\Security\RateLimiting\ILimiter;
+use OCP\Security\RateLimiting\IRateLimitExceededException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -36,6 +39,9 @@ use Psr\Log\LoggerInterface;
 class A2aController extends Controller {
 
 	public const VERSION_HEADER = 'A2A-Version';
+	/** A blocking SendMessage holds a PHP worker until the reply is there, so it is limited more strictly than the other methods */
+	public const SEND_MESSAGE_LIMIT = 20;
+	public const SEND_MESSAGE_LIMIT_PERIOD = 60;
 
 	public function __construct(
 		string $appName,
@@ -44,6 +50,8 @@ class A2aController extends Controller {
 		private A2aTaskService $a2aTaskService,
 		private ITimeFactory $timeFactory,
 		private ISession $session,
+		private IUserSession $userSession,
+		private ILimiter $limiter,
 		private LoggerInterface $logger,
 		private ?string $userId,
 	) {
@@ -85,6 +93,8 @@ class A2aController extends Controller {
 			return $this->success($id, $result);
 		} catch (A2aException $e) {
 			return $this->error($id, $e);
+		} catch (IRateLimitExceededException $e) {
+			return new JSONResponse(['message' => 'Rate limit exceeded'], Http::STATUS_TOO_MANY_REQUESTS);
 		} catch (\Throwable $e) {
 			$this->logger->error('Unexpected error in the A2A endpoint', ['exception' => $e]);
 			return $this->error($id, A2aException::internal($e));
@@ -118,10 +128,15 @@ class A2aController extends Controller {
 	/**
 	 * @return mixed The JSON-RPC result
 	 * @throws A2aException
+	 * @throws IRateLimitExceededException
 	 */
 	private function dispatch(string $method, array $params): mixed {
 		switch ($method) {
 			case 'SendMessage':
+				$user = $this->userSession->getUser();
+				if ($user !== null) {
+					$this->limiter->registerUserRequest('a2a-send-message', self::SEND_MESSAGE_LIMIT, self::SEND_MESSAGE_LIMIT_PERIOD, $user);
+				}
 				// a blocking call waits for the reply, do not hold the PHP session meanwhile
 				$this->session->close();
 				$task = $this->a2aTaskService->sendMessage($this->userId, $params);

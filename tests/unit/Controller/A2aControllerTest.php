@@ -18,6 +18,10 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IRequest;
 use OCP\ISession;
+use OCP\IUser;
+use OCP\IUserSession;
+use OCP\Security\RateLimiting\ILimiter;
+use OCP\Security\RateLimiting\IRateLimitExceededException;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -28,6 +32,7 @@ class A2aControllerTest extends TestCase {
 	private AgentCardService&MockObject $agentCardService;
 	private A2aTaskService&MockObject $a2aTaskService;
 	private ISession&MockObject $session;
+	private ILimiter&MockObject $limiter;
 	private string $body = '';
 	private string $version = '1.0';
 	private A2aController $controller;
@@ -43,11 +48,14 @@ class A2aControllerTest extends TestCase {
 		$this->a2aTaskService = $this->createMock(A2aTaskService::class);
 		$this->a2aTaskService->method('formatTimestamp')->willReturn('2025-12-01T12:00:00.000Z');
 		$this->session = $this->createMock(ISession::class);
+		$userSession = $this->createMock(IUserSession::class);
+		$userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$this->limiter = $this->createMock(ILimiter::class);
 		$timeFactory = $this->createMock(ITimeFactory::class);
 		$timeFactory->method('now')->willReturn(new \DateTimeImmutable('2025-12-01T12:00:00Z'));
 
 		$test = $this;
-		$this->controller = new class('assistant', $this->request, $this->agentCardService, $this->a2aTaskService, $timeFactory, $this->session, $this->createMock(LoggerInterface::class), 'alice', $test, ) extends A2aController {
+		$this->controller = new class('assistant', $this->request, $this->agentCardService, $this->a2aTaskService, $timeFactory, $this->session, $userSession, $this->limiter, $this->createMock(LoggerInterface::class), 'alice', $test, ) extends A2aController {
 			public function __construct(
 				string $appName,
 				IRequest $request,
@@ -55,11 +63,13 @@ class A2aControllerTest extends TestCase {
 				A2aTaskService $a2aTaskService,
 				ITimeFactory $timeFactory,
 				ISession $session,
+				IUserSession $userSession,
+				ILimiter $limiter,
 				LoggerInterface $logger,
 				?string $userId,
 				private A2aControllerTest $test,
 			) {
-				parent::__construct($appName, $request, $agentCardService, $a2aTaskService, $timeFactory, $session, $logger, $userId);
+				parent::__construct($appName, $request, $agentCardService, $a2aTaskService, $timeFactory, $session, $userSession, $limiter, $logger, $userId);
 			}
 
 			protected function getRequestBody(): string {
@@ -101,6 +111,26 @@ class A2aControllerTest extends TestCase {
 		$response = $this->call('GetTask', ['id' => 'task-1', 'historyLength' => 3], 'req-7');
 
 		$this->assertSame(['jsonrpc' => '2.0', 'id' => 'req-7', 'result' => ['id' => 'task-1']], $response);
+	}
+
+	public function testSendMessageIsRateLimited(): void {
+		$this->limiter->expects($this->once())
+			->method('registerUserRequest')
+			->with('a2a-send-message', A2aController::SEND_MESSAGE_LIMIT, A2aController::SEND_MESSAGE_LIMIT_PERIOD)
+			->willThrowException(new class extends \Exception implements IRateLimitExceededException {
+			});
+		$this->a2aTaskService->expects($this->never())->method('sendMessage');
+		$this->body = json_encode(['jsonrpc' => '2.0', 'id' => 1, 'method' => 'SendMessage', 'params' => ['message' => ['parts' => [['text' => 'Hi']]]]], JSON_THROW_ON_ERROR);
+
+		$this->assertSame(Http::STATUS_TOO_MANY_REQUESTS, $this->controller->rpc()->getStatus());
+	}
+
+	public function testOtherMethodsAreNotCountedAsSentMessages(): void {
+		$this->limiter->expects($this->never())->method('registerUserRequest');
+		$this->a2aTaskService->method('getTask')->willReturn(new A2aTask());
+		$this->a2aTaskService->method('serializeTask')->willReturn(['id' => 'task-1']);
+
+		$this->call('GetTask', ['id' => 'task-1']);
 	}
 
 	public function testSendMessageWrapsTheTask(): void {
@@ -196,6 +226,8 @@ class A2aControllerTest extends TestCase {
 			$this->a2aTaskService,
 			$this->createMock(ITimeFactory::class),
 			$this->session,
+			$this->createMock(IUserSession::class),
+			$this->limiter,
 			$this->createMock(LoggerInterface::class),
 			'alice',
 		);
