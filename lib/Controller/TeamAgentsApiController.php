@@ -14,6 +14,7 @@ use OCA\Assistant\Service\TeamAgentStatusService;
 use OCA\Assistant\Service\TeamAgentUserException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
+use OCP\AppFramework\Http\Attribute\PasswordConfirmationRequired;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 use OCP\IGroupManager;
@@ -102,6 +103,7 @@ class TeamAgentsApiController extends OCSController {
 	 * 500: TeamAgent creation failed
 	 */
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['team-agents'])]
+	#[PasswordConfirmationRequired]
 	public function createTeamAgent(
 		string $name = '', string $userId = '', string $personality = '',
 		array $accessUsers = [], array $accessGroups = [], bool $restrictAccess = false, string $status = '',
@@ -159,6 +161,7 @@ class TeamAgentsApiController extends OCSController {
 	 * 500: TeamAgent update failed
 	 */
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['team-agents'])]
+	#[PasswordConfirmationRequired]
 	public function updateTeamAgent(
 		int $id, ?string $personality = null,
 		?array $accessUsers = null, ?array $accessGroups = null, ?bool $restrictAccess = null, ?string $status = null,
@@ -202,6 +205,7 @@ class TeamAgentsApiController extends OCSController {
 	 * 500: TeamAgent deletion failed
 	 */
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['team-agents'])]
+	#[PasswordConfirmationRequired]
 	public function deleteTeamAgent(int $id, int $deleteUser = 0): DataResponse {
 		if (!$this->checkAdmin()) {
 			return new DataResponse(['error' => $this->l10n->t('Only administrators can manage team agents')], Http::STATUS_FORBIDDEN);

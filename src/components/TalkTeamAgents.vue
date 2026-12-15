@@ -208,7 +208,10 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 
 import axios from '@nextcloud/axios'
 import { showError, showSuccess } from '@nextcloud/dialogs'
+import { addPasswordConfirmationInterceptors, PwdConfirmationMode } from '@nextcloud/password-confirmation'
 import { generateOcsUrl } from '@nextcloud/router'
+
+addPasswordConfirmationInterceptors(axios)
 
 // mirrors TeamAgentStatusService::MAX_STATUS_MESSAGE_LENGTH
 const MAX_STATUS_LENGTH = 80
@@ -423,7 +426,7 @@ export default {
 					// switched-off restriction must not be stored
 					accessUsers: this.newTeamAgent.restrictAccess ? this.accessUserIds(this.newTeamAgent.access) : [],
 					accessGroups: this.newTeamAgent.restrictAccess ? this.accessGroupIds(this.newTeamAgent.access) : [],
-				})
+				}, { confirmPassword: PwdConfirmationMode.Lax })
 				this.$emit('team-agent-created', response.data.ocs.data.team_agent)
 				showSuccess(t('assistant', 'Team agent created'))
 				this.resetCreateModal()
@@ -451,7 +454,7 @@ export default {
 					// switched-off restriction must not be stored
 					accessUsers: this.editingTeamAgentData.restrictAccess ? this.accessUserIds(this.editingTeamAgentData.access) : [],
 					accessGroups: this.editingTeamAgentData.restrictAccess ? this.accessGroupIds(this.editingTeamAgentData.access) : [],
-				})
+				}, { confirmPassword: PwdConfirmationMode.Lax })
 				this.$emit('team-agent-updated', response.data.ocs.data.team_agent)
 				showSuccess(t('assistant', 'Team agent saved'))
 				this.showEditModal = false
@@ -471,7 +474,7 @@ export default {
 			this.saving = true
 			const teamAgent = this.deletingTeamAgent
 			try {
-				await axios.delete(teamAgentUrl(teamAgent.id) + `?deleteUser=${this.alsoDeleteUser ? 1 : 0}`)
+				await axios.delete(teamAgentUrl(teamAgent.id) + `?deleteUser=${this.alsoDeleteUser ? 1 : 0}`, { confirmPassword: PwdConfirmationMode.Lax })
 				this.$emit('team-agent-deleted', teamAgent)
 				showSuccess(t('assistant', 'Team agent deleted'))
 				this.deletingTeamAgent = null
