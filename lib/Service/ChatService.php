@@ -769,7 +769,7 @@ class ChatService {
 				throw new InternalException(previous: $e);
 			}
 
-			$lastConversationToken = $session->getAgencyConversationToken() ?? self::EMPTY_CONVERSATION_TOKEN;
+			$lastConversationToken = $session->getAgencyConversationToken();
 
 			// e.g. a confirmation sent from another tab after the run was cancelled
 			if ($agencyConfirm !== 0 && $session->getAgencyPendingActions() === null) {
@@ -779,8 +779,19 @@ class ChatService {
 			if ($session->getAssignmentId() !== null) {
 				// a scheduled task run that waits for its actions to be answered goes on the way it started,
 				// anything else (e.g. a retry) starts fresh like a run does, not in the previous run's conversation
-				$assignmentToken = $session->getAgencyPendingActions() !== null ? $lastConversationToken : self::EMPTY_CONVERSATION_TOKEN;
+				$assignmentToken = $session->getAgencyPendingActions() !== null && $lastConversationToken !== null
+					? $lastConversationToken
+					: self::EMPTY_CONVERSATION_TOKEN;
 				return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), $agencyConfirm, $assignmentToken, $sessionId, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
+			}
+
+			if ($lastConversationToken === null) {
+				$lastConversationToken = self::EMPTY_CONVERSATION_TOKEN;
+				if ($session->getRequesterUserId() !== null) {
+					// agent sessions start their first turn with a generated
+					// token instead of the empty one, see the helper below
+					$lastConversationToken = $this->storeFreshAgentSessionConversationToken($session);
+				}
 			}
 
 			$lastAttachments = $lastUserMessage->jsonSerialize()['attachments'];
@@ -1394,6 +1405,31 @@ class ChatService {
 			return $lastContent;
 		}
 		return implode("\n\n", $contents);
+	}
+
+	/**
+	 * Generate and store the conversation token of a fresh agent session.
+	 *
+	 * The first agency turn would otherwise carry the empty conversation
+	 * token. Voice interactions run as an agency sub-task without a custom
+	 * id, and the session of a task that creates a scheduled task is
+	 * resolved through the conversation token of the sub-task input: the
+	 * empty token cannot be looked up, and the fresh sessions of other
+	 * requesters of the same agent have no stored token either. A generated
+	 * token is stored before the task is scheduled, so that the first turn
+	 * is unambiguously attributable to its session.
+	 *
+	 * @throws InternalException
+	 */
+	private function storeFreshAgentSessionConversationToken(Session $session): string {
+		$token = bin2hex(random_bytes(16));
+		$session->setAgencyConversationToken($token);
+		try {
+			$this->sessionMapper->update($session);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		return $token;
 	}
 
 	/**

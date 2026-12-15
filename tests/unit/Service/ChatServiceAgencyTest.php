@@ -536,6 +536,50 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->assertSame(self::USER_INSTRUCTIONS, $this->scheduledTask->getInput()['user_instructions'] ?? null);
 	}
 
+	/**
+	 * A fresh agent session starts its first agency turn with a generated
+	 * conversation token stored on the session: the agency sub-task of a
+	 * voice interaction carries no custom id, and the session of a task
+	 * that creates a scheduled task is looked up through this token.
+	 */
+	public function testFreshAgentSessionsGetAGeneratedConversationToken(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+		$this->setAgentOptionalInputs([]);
+		$this->sessionMapper->expects($this->once())->method('update')
+			->willReturnCallback(function (Session $updated): Session {
+				$this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', (string)$updated->getAgencyConversationToken());
+				return $updated;
+			});
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$token = $this->scheduledTask->getInput()['conversation_token'] ?? null;
+		$this->assertMatchesRegularExpression('/^[0-9a-f]{32}$/', (string)$token);
+		$this->assertNotSame(ChatService::EMPTY_CONVERSATION_TOKEN, $token);
+		// the token scheduled with the task is the one stored on the session
+		$this->assertSame($session->getAgencyConversationToken(), $token);
+	}
+
+	/**
+	 * The regular Assistant chat sessions keep starting fresh with the
+	 * empty conversation token: their tasks carry the session id in their
+	 * custom id, they need no token to be attributable.
+	 */
+	public function testFreshRegularSessionsKeepTheEmptyConversationToken(): void {
+		$this->setAgentOptionalInputs([]);
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(ChatService::EMPTY_CONVERSATION_TOKEN, $this->scheduledTask->getInput()['conversation_token'] ?? null);
+	}
+
 	private function humanMessage(string $content, int $timestamp): Message {
 		$message = new Message();
 		$message->setSessionId(self::SESSION_ID);
