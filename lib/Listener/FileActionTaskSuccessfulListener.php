@@ -15,6 +15,7 @@ use OCA\Assistant\Service\TaskProcessingService;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\Files\IRootFolder;
+use OCP\SystemTag\TagCreationForbiddenException;
 use OCP\SystemTag\TagNotFoundException;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\TaskProcessing\TaskTypes\TextToTextSummary;
@@ -96,7 +97,7 @@ class FileActionTaskSuccessfulListener implements IEventListener {
 				}
 				try {
 					$this->systemTagService->assignAiTagToFile((string)$targetFile->getId());
-				} catch (TagNotFoundException $e) {
+				} catch (TagNotFoundException|TagCreationForbiddenException $e) {
 					$this->logger->warning('FileActionTaskListener could not write AI tag to file', ['target' => $targetFileName, 'exception' => $e]);
 				}
 				$this->notificationService->sendFileActionNotification(

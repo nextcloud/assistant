@@ -13,6 +13,7 @@ use OCA\Assistant\Service\SystemTagService;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\Files\IRootFolder;
+use OCP\SystemTag\TagCreationForbiddenException;
 use OCP\SystemTag\TagNotFoundException;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use Psr\Log\LoggerInterface;
@@ -55,7 +56,7 @@ class NewFileMenuTaskSuccessfulListener implements IEventListener {
 			$targetFile = $this->assistantService->saveNewFileMenuActionFile($task->getUserId(), $task->getId(), $fileId, $directoryId);
 			try {
 				$this->systemTagService->assignAiTagToFile((string)$targetFile->getId());
-			} catch (TagNotFoundException $e) {
+			} catch (TagNotFoundException|TagCreationForbiddenException $e) {
 				$this->logger->warning('NewFileMenuTaskListener could not write AI tag to file', ['target' => $targetFile->getName(), 'exception' => $e]);
 			}
 			$userFolder = $this->rootFolder->getUserFolder($task->getUserId());
