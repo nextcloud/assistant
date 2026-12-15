@@ -34,6 +34,7 @@ use OCP\L10N\IFactory;
 use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
+use OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -725,6 +726,45 @@ class ChatServiceAgencyTest extends TestCase {
 
 		$this->assertNotNull($this->scheduledTask);
 		$this->assertSame('What is your name?', $this->scheduledTask->getInput()['input'] ?? null);
+	}
+
+	/**
+	 * The attachments of the messages merged into the agency turn are kept:
+	 * a file sent while a generation ran and superseded it is still passed
+	 * to the agent with the merged turn input, not only the latest
+	 * message's attachments.
+	 */
+	public function testPendingMessageAttachmentsAreKeptInTheAgencyTurn(): void {
+		$session = new Session();
+		$session->setUserId('agent_user_id');
+		$session->setId(self::SESSION_ID);
+		$session->setRequesterUserId(self::USER_ID);
+		$this->setUserSession($session);
+
+		// only the multimodal Context Agent is available
+		$taskProcessingManager = $this->createMock(IManager::class);
+		$taskProcessingManager->method('getAvailableTaskTypeIds')->willReturn([ContextAgentInteraction::ID, MultimodalContextAgentInteraction::ID]);
+		$taskProcessingManager->method('getUserTasksByApp')->willReturn([]);
+		$taskProcessingManager->method('scheduleTask')->willReturnCallback(function (Task $task): void {
+			$this->scheduledTask = $task;
+		});
+		$this->taskProcessingManager = $taskProcessingManager;
+
+		$first = $this->humanMessage('Here is a file.', 100);
+		$first->setAttachments(json_encode([['type' => 'file', 'file_id' => 11]]));
+		$second = $this->humanMessage('And this one.', 200);
+		$second->setAttachments(json_encode([['type' => 'file', 'file_id' => 22]]));
+		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messageMapper->method('getLastHumanMessage')->willReturn($second);
+		$this->messageMapper->method('getMessages')->willReturn([$first, $second]);
+		$this->rebuildService();
+
+		$this->service->scheduleMessageGeneration('agent_user_id', self::SESSION_ID);
+
+		$this->assertNotNull($this->scheduledTask);
+		$this->assertSame(MultimodalContextAgentInteraction::ID, $this->scheduledTask->getTaskTypeId());
+		$this->assertSame([11, 22], $this->scheduledTask->getInput()['input_attachments'] ?? null);
+		$this->assertSame("Here is a file.\n\nAnd this one.", $this->scheduledTask->getInput()['input'] ?? null);
 	}
 
 	public function testLanguageInstructionsDoNotOverrideALanguageRequestedByTheUser(): void {

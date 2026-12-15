@@ -796,14 +796,13 @@ class ChatService {
 				$taskId = $this->scheduleAgencyAudioTask($userId, $fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId(), $memoriesUserId, $identityLine, $sessionUserInstructions);
 			} elseif ($this->isMultimodalContextAgentAvailable()) {
 				// multimodal agency
-				$prompt = $this->getAgencyTurnInput($session, $lastUserMessage->getContent());
-				$inputAttachments = array_map(static function (array $attachment) {
-					return $attachment['file_id'];
-				}, $lastAttachments);
+				$turnMessages = $this->getAgencyTurnMessages($session);
+				$prompt = $this->getAgencyTurnInput($turnMessages, $lastUserMessage->getContent());
+				$inputAttachments = $this->getAgencyTurnAttachmentFileIds($turnMessages, $lastAttachments);
 				$taskId = $this->scheduleAgencyMultimodalTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, $inputAttachments, $memoriesUserId, $identityLine, $sessionUserInstructions);
 			} else {
 				// classic agency
-				$prompt = $this->getAgencyTurnInput($session, $lastUserMessage->getContent());
+				$prompt = $this->getAgencyTurnInput($this->getAgencyTurnMessages($session), $lastUserMessage->getContent());
 				$taskId = $this->scheduleAgencyTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, userInstructions: $sessionUserInstructions, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
 			}
 		} else {
@@ -1344,40 +1343,78 @@ class ChatService {
 	}
 
 	/**
-	 * The input of an agency interaction is the content of the last human message.
-	 * When several human messages are pending without an answer in between
-	 * (e.g. they were sent while a generation was running, which was then
-	 * superseded), they all belong to the same turn: their contents are joined
-	 * so that the agent receives the whole input, not only the latest message.
+	 * The human messages pending without an answer in between at the end of
+	 * the session's history (e.g. they were sent while a generation was
+	 * running, which was then superseded): they all belong to the same turn.
 	 * Only agent sessions are conversational: in the regular Assistant chat, a
-	 * human message left unanswered by a failed generation must not be joined
-	 * with the next one.
+	 * human message left unanswered by a failed generation must not be
+	 * joined with the next one.
 	 *
 	 * @param Session $session
-	 * @param string $lastContent The content of the last human message
-	 * @return string
+	 * @return list<Message> Empty when the session is not an agent session or the history cannot be read
 	 */
-	private function getAgencyTurnInput(Session $session, string $lastContent): string {
+	private function getAgencyTurnMessages(Session $session): array {
 		if ($session->getRequesterUserId() === null) {
-			return $lastContent;
+			return [];
 		}
 		try {
 			$history = $this->getRawLastMessages($session->getId());
 		} catch (Exception|AppConfigTypeConflictException $e) {
-			return $lastContent;
+			return [];
 		}
 		$pending = [];
 		for ($i = count($history) - 1; $i >= 0; $i--) {
 			if ($history[$i]->getRole() !== Message::ROLE_HUMAN) {
 				break;
 			}
-			$pending[] = trim($history[$i]->getContent());
+			$pending[] = $history[$i];
 		}
-		$pending = array_values(array_filter(array_reverse($pending), static fn (string $content) => $content !== ''));
-		if ($pending === []) {
+		return array_reverse($pending);
+	}
+
+	/**
+	 * The input of an agency interaction is the content of the last human message.
+	 * When several human messages are pending without an answer in between
+	 * (e.g. they were sent while a generation was running, which was then
+	 * superseded), they all belong to the same turn: their contents are joined
+	 * so that the agent receives the whole input, not only the latest message.
+	 *
+	 * @param list<Message> $turnMessages The pending messages of the turn
+	 * @param string $lastContent The content of the last human message
+	 * @return string
+	 */
+	private function getAgencyTurnInput(array $turnMessages, string $lastContent): string {
+		$contents = array_values(array_filter(array_map(static fn (Message $message) => trim($message->getContent()), $turnMessages), static fn (string $content) => $content !== ''));
+		if ($contents === []) {
 			return $lastContent;
 		}
-		return implode("\n\n", $pending);
+		return implode("\n\n", $contents);
+	}
+
+	/**
+	 * The file ids of the attachments carried by the messages merged into the
+	 * agency turn: a message left pending while a generation ran and was then
+	 * superseded keeps its attachments, otherwise the agent would only see
+	 * the attachments of the latest message of the turn.
+	 *
+	 * @param list<Message> $turnMessages The pending messages of the turn
+	 * @param list<array<string, mixed>> $lastAttachments The attachments of the last human message
+	 * @return list<int>
+	 */
+	private function getAgencyTurnAttachmentFileIds(array $turnMessages, array $lastAttachments): array {
+		if ($turnMessages === []) {
+			return array_values(array_filter(array_map(static fn (array $attachment) => $attachment['file_id'] ?? null, $lastAttachments), static fn ($fileId) => $fileId !== null));
+		}
+		$fileIds = [];
+		foreach ($turnMessages as $message) {
+			foreach ($message->jsonSerialize()['attachments'] as $attachment) {
+				$fileId = $attachment['file_id'] ?? null;
+				if ($fileId !== null) {
+					$fileIds[] = $fileId;
+				}
+			}
+		}
+		return $fileIds;
 	}
 
 	/**
