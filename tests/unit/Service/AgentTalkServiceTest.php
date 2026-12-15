@@ -337,11 +337,12 @@ class AgentTalkServiceTest extends TestCase {
 			->method('createChatSession')
 			->with(
 				self::AGENT_USER_ID,
-				timestamp: null,
-				title: 'agent_user - Room name',
-				systemPrompt: null,
-				requesterUserId: self::HUMAN_USER_ID,
-				roomToken: self::ROOM_TOKEN,
+				null,
+				'agent_user - Room name',
+				'',
+				null,
+				self::HUMAN_USER_ID,
+				self::ROOM_TOKEN,
 			)
 			->willReturnCallback(static function () use (&$lockSequence, $newSession): Session {
 				$lockSequence[] = 'create';
