@@ -136,10 +136,18 @@ class AssistantServiceTest extends TestCase {
 	}
 
 	private function mockUserFolderNode(?Node $node): void {
-		$userFolder = $this->createMock(Folder::class);
-		$userFolder->method('getFirstNodeById')->with(self::FILE_ID)->willReturn($node);
+		$this->mockUserFolderNodes($node === null ? [] : [$node]);
+	}
+
+	/**
+	 * @param Node[] $nodes the user's nodes of the file, one per mount
+	 */
+	private function mockUserFolderNodes(array $nodes): IUserFolder&MockObject {
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('getById')->with(self::FILE_ID)->willReturn($nodes);
 		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
 		$this->rootFolder->expects($this->never())->method('getFirstNodeById');
+		return $userFolder;
 	}
 
 	/**
@@ -386,7 +394,7 @@ class AssistantServiceTest extends TestCase {
 		$file->method('getStorage')->willReturn($storage);
 		$file->method('getMimeType')->willReturn('text/plain');
 		$file->method('getContent')->willReturn('The minutes');
-		$userFolder = $this->createMock(Folder::class);
+		$userFolder = $this->createMock(IUserFolder::class);
 		$userFolder->method('get')->with('/minutes.txt')->willReturn($file);
 		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
 		return $file;
@@ -426,11 +434,44 @@ class AssistantServiceTest extends TestCase {
 		$this->service->parseTextFromFile(self::USER_ID, '/minutes.txt');
 	}
 
-	private function mockInputFileTask(IStorage&MockObject $storage): void {
+	/**
+	 * A file shared twice, once without download permission, is read through the share that allows it.
+	 */
+	public function testParseTextFromFileByIdReadsAFileSharedTwiceThroughTheShareThatShowsTheContent(): void {
+		$hidden = $this->createMock(File::class);
+		$hidden->method('getStorage')->willReturn($this->mockSharedStorage(false));
+		$hidden->expects($this->never())->method('getContent');
+		$shown = $this->createMock(File::class);
+		$shown->method('getStorage')->willReturn($this->mockSharedStorage(true));
+		$shown->method('getMimeType')->willReturn('text/plain');
+		$shown->method('getContent')->willReturn('The minutes');
+		$this->mockUserFolderNodes([$hidden, $shown]);
+
+		$this->assertSame('The minutes', $this->service->parseTextFromFile(self::USER_ID, null, self::FILE_ID));
+	}
+
+	/**
+	 * A file shared twice, both times without download permission, is refused.
+	 */
+	public function testParseTextFromFileByIdRefusesAFileSharedTwiceWithoutDownload(): void {
+		$files = [];
+		foreach ([1, 2] as $i) {
+			$file = $this->createMock(File::class);
+			$file->method('getStorage')->willReturn($this->mockSharedStorage(false));
+			$file->expects($this->never())->method('getContent');
+			$files[] = $file;
+		}
+		$this->mockUserFolderNodes($files);
+
+		$this->expectExceptionMessage('File could not be accessed.');
+		$this->service->parseTextFromFile(self::USER_ID, null, self::FILE_ID);
+	}
+
+	private function mockInputFileTask(IStorage&MockObject ...$storages): void {
 		$task = new Task('test:withinput', ['input' => self::FILE_ID], 'assistant', self::USER_ID);
 		$task->setId(self::TASK_ID);
 		$this->taskProcessingManager->method('getTask')->with(self::TASK_ID)->willReturn($task);
-		$this->mockUserFolderNode($this->getOutputFile($storage));
+		$this->mockUserFolderNodes(array_map(fn (IStorage $storage) => $this->getOutputFile($storage), $storages));
 	}
 
 	public function testGetTaskOutputFileInfoForASharedInputFileWhoseContentCanBeSeen(): void {
@@ -447,6 +488,30 @@ class AssistantServiceTest extends TestCase {
 	 */
 	public function testGetTaskOutputFileInfoRefusesASharedInputFileWhoseContentCannotBeSeen(): void {
 		$this->mockInputFileTask($this->mockSharedStorage(false));
+
+		$this->expectException(DBException::class);
+		$this->expectExceptionMessage('Not found');
+		$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID);
+	}
+
+	/**
+	 * An input file shared twice, once without download permission, is served through the share that allows it.
+	 */
+	public function testGetTaskOutputFileInfoForAnInputFileSharedTwice(): void {
+		$this->mockInputFileTask($this->mockSharedStorage(false), $this->mockSharedStorage(true));
+
+		$this->assertSame(
+			['name' => 'result.txt', 'size' => 1024],
+			$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID),
+		);
+	}
+
+	/**
+	 * An input file shared twice, both times without download permission, is refused and not looked up in appdata.
+	 */
+	public function testGetTaskOutputFileInfoRefusesAnInputFileSharedTwiceWithoutDownload(): void {
+		$this->mockInputFileTask($this->mockSharedStorage(false), $this->mockSharedStorage(false));
+		$this->rootFolder->expects($this->never())->method('getFirstNodeByIdInPath');
 
 		$this->expectException(DBException::class);
 		$this->expectExceptionMessage('Not found');

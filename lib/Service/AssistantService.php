@@ -770,14 +770,12 @@ class AssistantService {
 		}
 
 		// A task file is either one of the user's files or an output file in appdata
-		$node = $this->rootFolder->getUserFolder($userId)->getFirstNodeById($fileId);
+		$node = PreviewService::getReadableFile($this->rootFolder->getUserFolder($userId)->getById($fileId));
 		if ($node === null) {
 			$node = $this->rootFolder->getFirstNodeByIdInPath($fileId, '/' . $this->rootFolder->getAppDataDirectoryName() . '/');
 			if (!$node instanceof File) {
 				throw new \OCP\TaskProcessing\Exception\NotFoundException('Node is not a file');
 			}
-		} elseif (!$node instanceof File) {
-			throw new \OCP\TaskProcessing\Exception\NotFoundException('Node is not a file');
 		} elseif (!PreviewService::canSeeContent($node)) {
 			throw new Exception('Not found', Http::STATUS_NOT_FOUND);
 		}
@@ -1034,7 +1032,7 @@ class AssistantService {
 			if ($filePath !== null) {
 				$file = $userFolder->get($filePath);
 			} else {
-				$file = $userFolder->getFirstNodeById($fileId);
+				$file = PreviewService::getReadableFile($userFolder->getById($fileId));
 			}
 		} catch (NotFoundException $e) {
 			throw new \Exception('File not found.');

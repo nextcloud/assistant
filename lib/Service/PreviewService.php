@@ -11,6 +11,7 @@ use OC\User\NoUserException;
 use OCP\Files\File;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
+use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
 use OCP\Files\Storage\ISharedStorage;
@@ -35,12 +36,7 @@ class PreviewService {
 	 * @throws NoUserException
 	 */
 	public function getUserFile(int $fileId, string $userId): ?File {
-		$userFolder = $this->root->getUserFolder($userId);
-		$files = $userFolder->getById($fileId);
-		if (count($files) > 0 && $files[0] instanceof File) {
-			return $files[0];
-		}
-		return null;
+		return self::getReadableFile($this->root->getUserFolder($userId)->getById($fileId));
 	}
 
 	/**
@@ -105,5 +101,25 @@ class PreviewService {
 			return $storage->getShare()->canSeeContent();
 		}
 		return true;
+	}
+
+	/**
+	 * A file the user reaches through several mounts is readable if one of them shows the content
+	 *
+	 * @param Node[] $nodes the nodes of one file ID
+	 * @return File|null the first file whose content the user can see, else the first file
+	 */
+	public static function getReadableFile(array $nodes): ?File {
+		$first = null;
+		foreach ($nodes as $node) {
+			if (!$node instanceof File) {
+				continue;
+			}
+			if (self::canSeeContent($node)) {
+				return $node;
+			}
+			$first ??= $node;
+		}
+		return $first;
 	}
 }
