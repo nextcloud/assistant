@@ -38,8 +38,18 @@ class AgentSkillsServiceSharedFileTest extends TestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		$this->assistantService = $this->createMock(AssistantService::class);
+		// a cache that keeps what is set, as APCu does between requests
+		$values = [];
+		$cache = $this->createMock(ICache::class);
+		$cache->method('get')->willReturnCallback(function (string $key) use (&$values) {
+			return $values[$key] ?? null;
+		});
+		$cache->method('set')->willReturnCallback(function (string $key, mixed $value) use (&$values) {
+			$values[$key] = $value;
+			return true;
+		});
 		$cacheFactory = $this->createMock(ICacheFactory::class);
-		$cacheFactory->method('createLocal')->willReturn($this->createMock(ICache::class));
+		$cacheFactory->method('createLocal')->willReturn($cache);
 		$this->service = new AgentSkillsService(
 			$this->assistantService,
 			$this->createMock(IRootFolder::class),
@@ -50,14 +60,19 @@ class AgentSkillsServiceSharedFileTest extends TestCase {
 		);
 	}
 
-	private function mockStorage(?bool $canSeeContent): IStorage&MockObject {
+	/**
+	 * @param bool|null|\Closure(): bool $canSeeContent null for the user's own storage
+	 */
+	private function mockStorage(bool|null|\Closure $canSeeContent): IStorage&MockObject {
 		if ($canSeeContent === null) {
 			$storage = $this->createMock(IStorage::class);
 			$storage->method('instanceOfStorage')->with(ISharedStorage::class)->willReturn(false);
 			return $storage;
 		}
 		$share = $this->createMock(IShare::class);
-		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$share->method('canSeeContent')->willReturnCallback(
+			fn () => $canSeeContent instanceof \Closure ? $canSeeContent() : $canSeeContent,
+		);
 		$storage = $this->createMock(ISharedStorage::class);
 		$storage->method('instanceOfStorage')->with(ISharedStorage::class)->willReturn(true);
 		$storage->method('getShare')->willReturn($share);
@@ -65,7 +80,7 @@ class AgentSkillsServiceSharedFileTest extends TestCase {
 	}
 
 	/**
-	 * @param array<string, ?bool> $skills skill name => whether its share shows the content (null: own file)
+	 * @param array<string, bool|null|\Closure(): bool> $skills skill name => whether its share shows the content (null: own file)
 	 * @return array<string, File&MockObject> skill name => its SKILL.md
 	 */
 	private function mockSkillsFolder(array $skills): array {
@@ -104,6 +119,21 @@ class AgentSkillsServiceSharedFileTest extends TestCase {
 			],
 			$this->service->listSkills(self::USER_ID),
 		);
+	}
+
+	/**
+	 * Share permissions and the preview setting change no etag: a skill hidden since the last listing is left out right away.
+	 */
+	public function testListSkillsLeavesOutASkillHiddenSinceTheLastListing(): void {
+		$canSeeContent = true;
+		$this->mockSkillsFolder(['shared' => function () use (&$canSeeContent) {
+			return $canSeeContent;
+		}]);
+		$this->assertSame([['name' => 'shared', 'description' => 'The shared skill']], $this->service->listSkills(self::USER_ID));
+
+		$canSeeContent = false;
+
+		$this->assertSame([], $this->service->listSkills(self::USER_ID));
 	}
 
 	public function testLoadSkillReadsASharedSkillWhoseContentCanBeSeen(): void {
