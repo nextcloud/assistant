@@ -116,7 +116,10 @@ class AssignmentsService {
 		try {
 			$sessionId = $this->atomic(function () use ($userId, $title, $assignment): int {
 				$this->assignmentMapper->insert($assignment);
-				$session = $this->chatService->createChatSession($userId, title: $title);
+				// record the requester on the session as well, so that a deleted
+				// requester's cleanup also finds the pre-run session and its
+				// title and system messages
+				$session = $this->chatService->createChatSession($userId, title: $title, requesterUserId: $assignment->getRequesterUserId());
 				$session->setAssignmentId($assignment->getId());
 				$this->sessionMapper->update($session);
 				if (!$this->jobList->has(RunAssignmentsJob::class, ['userId' => $userId])) {

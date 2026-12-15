@@ -140,7 +140,7 @@ class AssignmentsServiceTest extends TestCase {
 				return $assignment;
 			});
 		$this->chatService->expects(self::once())->method('createChatSession')
-			->with('alice', null, 'Daily news')
+			->with('alice', null, 'Daily news', '', null, null, null)
 			->willReturn(self::session(10));
 		$this->sessionMapper->expects(self::once())->method('update')
 			->with(self::callback(static fn (Session $session): bool => $session->getAssignmentId() === 1))
@@ -263,7 +263,18 @@ class AssignmentsServiceTest extends TestCase {
 				$inserted = $assignment;
 				return $assignment;
 			});
-		$this->chatService->method('createChatSession')->willReturn(self::session(11));
+		$this->chatService->expects($this->once())
+			->method('createChatSession')
+			->with(
+				self::AGENT_USER_ID,
+				null,
+				'title',
+				'',
+				null,
+				self::REQUESTER_USER_ID,
+				null,
+			)
+			->willReturn(self::session(11));
 
 		$this->service->createAssignment(self::AGENT_USER_ID, 'title', 'prompt', 1730000000, '', 'UTC', false, 1234);
 
