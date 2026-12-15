@@ -38,6 +38,8 @@
 				<referencedClass name="Symfony\Component\Console\Output\OutputInterface" />
 				<referencedClass name="OC\User\NoUserException" />
 				<referencedClass name="OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles" />
+				<referencedClass name="Sabre\VObject\FreeBusyGenerator" />
+				<referencedClass name="Sabre\VObject\Reader" />
 			</errorLevel>
 		</UndefinedClass>
 		<UndefinedDocblockClass>
