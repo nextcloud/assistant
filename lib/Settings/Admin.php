@@ -10,6 +10,7 @@ namespace OCA\Assistant\Settings;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\SetupOverviewService;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
@@ -28,6 +29,7 @@ class Admin implements ISettings {
 		private ITaskProcessingManager $taskProcessingManager,
 		private AgentSkillsService $agentSkillsService,
 		private McpServersService $mcpServersService,
+		private SetupOverviewService $setupOverviewService,
 	) {
 	}
 
@@ -96,6 +98,7 @@ class Admin implements ISettings {
 			'mcp_server_presets' => $this->mcpServersService->listPresets(),
 		];
 		$this->initialStateService->provideInitialState('admin-config', $adminConfig);
+		$this->initialStateService->provideInitialState('setup-features', $this->setupOverviewService->getFeatures());
 
 		return new TemplateResponse(Application::APP_ID, 'adminSettings');
 	}

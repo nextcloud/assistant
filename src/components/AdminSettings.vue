@@ -16,9 +16,7 @@
 				<OpenInNewIcon :size="16" />
 			</a>
 		</NcNoteCard>
-		<NcNoteCard v-if="state.text_to_sticker_available && !state.text_to_image_picker_available" type="info">
-			{{ t('assistant', 'The sticker generation feature won`t work without being able to generate images. Please install and enable a "Generate image" provider or disable the "Generate sticker" task type.') }}
-		</NcNoteCard>
+		<AdminSetupOverview :features="setupFeatures" />
 		<div id="assistant-content">
 			<div>
 				<NcFormGroup :label="t('assistant', 'Select which features you want to enable')"
@@ -53,69 +51,6 @@
 				</NcFormGroup>
 				<NcNoteCard v-if="!state.task_processing_available" type="warning">
 					{{ t('assistant', 'To be able to use the Assistant, please install at least one AI task processing provider.') }}
-				</NcNoteCard>
-				<NcNoteCard v-if="!state.free_prompt_task_type_available" type="info">
-					<div class="checkbox-text">
-						<span>
-							{{ t('assistant', 'To enable text generation in the smart picker, please install an AI task processing provider for the "Free text to text prompt" task type:') }}
-						</span>
-						<ul>
-							<li>
-								<a href="https://github.com/nextcloud/llm2#readme" class="external link-with-icon" target="_blank">
-									Local Large language model app
-									<OpenInNewIcon :size="16" />
-								</a>
-							</li>
-							<li>
-								<a href="https://apps.nextcloud.com/apps/integration_openai" class="external link-with-icon" target="_blank">
-									OpenAI/LocalAI Integration
-									<OpenInNewIcon :size="16" />
-								</a>
-							</li>
-						</ul>
-					</div>
-				</NcNoteCard>
-				<NcNoteCard v-if="!state.text_to_image_picker_available" type="info">
-					<div class="checkbox-text">
-						<span>
-							{{ t('assistant', 'To enable the sticker generation picker or the image generation picker, please install and enable a "Generate image" provider:') }}
-						</span>
-						<ul>
-							<li>
-								<a href="https://github.com/nextcloud/text2image_stablediffusion#readme" class="external link-with-icon" target="_blank">
-									Local Text-To-Image StableDiffusion
-									<OpenInNewIcon :size="16" />
-								</a>
-							</li>
-							<li>
-								<a href="https://apps.nextcloud.com/apps/integration_openai" class="external link-with-icon" target="_blank">
-									OpenAI/LocalAI Integration
-									<OpenInNewIcon :size="16" />
-								</a>
-							</li>
-						</ul>
-					</div>
-				</NcNoteCard>
-				<NcNoteCard v-if="!state.speech_to_text_picker_available" type="info">
-					<div class="checkbox-text">
-						<span>
-							{{ t('assistant', 'To enable speech-to-text in the smart picker, please install and enable a "Transcribe audio" provider:') }}
-						</span>
-						<ul>
-							<li>
-								<a href="https://github.com/nextcloud/stt_whisper2#readme" class="external link-with-icon" target="_blank">
-									Local Speech-To-Text Whisper
-									<OpenInNewIcon :size="16" />
-								</a>
-							</li>
-							<li>
-								<a href="https://apps.nextcloud.com/apps/integration_openai" class="external link-with-icon" target="_blank">
-									OpenAI/LocalAI Integration
-									<OpenInNewIcon :size="16" />
-								</a>
-							</li>
-						</ul>
-					</div>
 				</NcNoteCard>
 			</div>
 			<div class="data-folder">
@@ -319,6 +254,7 @@
 import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.vue'
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 
+import AdminSetupOverview from './AdminSetupOverview.vue'
 import AssistantIcon from './icons/AssistantIcon.vue'
 import McpPresetsAdmin from './McpPresetsAdmin.vue'
 
@@ -343,6 +279,7 @@ export default {
 	name: 'AdminSettings',
 
 	components: {
+		AdminSetupOverview,
 		AssistantIcon,
 		FolderPlusOutlineIcon,
 		McpPresetsAdmin,
@@ -360,6 +297,7 @@ export default {
 	data() {
 		return {
 			state: loadState('assistant', 'admin-config'),
+			setupFeatures: loadState('assistant', 'setup-features', []),
 			textFieldSaveTimer: null,
 			inputErrorTimer: null,
 			optionsToSave: {},
@@ -470,11 +408,6 @@ export default {
 		display: flex;
 		align-items: center;
 		gap: 4px;
-	}
-
-	.checkbox-text {
-		display: flex;
-		flex-direction: column;
 	}
 
 	h2 {
