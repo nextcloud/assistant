@@ -104,6 +104,13 @@ class AgentsService {
 		$agent->setUserId(trim(mb_strtolower($userId)));
 		$agent->setPersonality(trim($personality));
 		$agent->setScope(trim($scope));
+		// a non-empty access list restricts the agent by itself; an empty
+		// one only does so when the access restriction was requested, in
+		// which case nobody has access
+		$restricted = $restrictAccess || $accessUsers !== [] || $accessGroups !== [];
+		// store the flag with the inserted row: between the insert and the
+		// ACL write, an excluded user must not pass the access check
+		$agent->setRestricted($restricted ? 1 : 0);
 		try {
 			$this->agentUserService->createAgentUser($name, $userId);
 		} catch (AgentUserException $e) {
@@ -112,10 +119,7 @@ class AgentsService {
 		}
 		try {
 			$agent = $this->agentMapper->insert($agent);
-			// a non-empty access list restricts the agent by itself; an empty
-			// one only does so when the access restriction was requested, in
-			// which case nobody has access
-			if ($restrictAccess || $accessUsers !== [] || $accessGroups !== []) {
+			if ($restricted) {
 				$this->agentMapper->setAcl((int)$agent->getId(), $this->makeAclEntries($accessUsers, $accessGroups), true);
 			}
 			$this->agentStatusService->setAgentStatus(
@@ -195,6 +199,9 @@ class AgentsService {
 			// empty list means "every user", like before the flag existed
 			$restricted = $restrictAccess ?? ($accessUsers !== [] || $accessGroups !== []);
 			$this->agentMapper->setAcl($id, $this->makeAclEntries($accessUsers, $accessGroups), $restricted);
+			// setAcl stores the flag in the database only: the returned agent
+			// must reflect it, the controller serializes it right away
+			$agent->setRestricted($restricted ? 1 : 0);
 		}
 		if ($status !== null) {
 			// an empty status means "use the default status message", like on

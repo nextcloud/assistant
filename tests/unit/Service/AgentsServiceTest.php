@@ -93,6 +93,7 @@ class AgentsServiceTest extends TestCase {
 		$this->assertSame('Be nice.', $agent->getPersonality());
 		$this->assertSame('tool:code', $agent->getScope());
 		$this->assertSame(7, $agent->getId());
+		$this->assertSame(0, $agent->getRestricted());
 	}
 
 	public function testCreateAgentWithAccessList(): void {
@@ -102,9 +103,11 @@ class AgentsServiceTest extends TestCase {
 			->method('setAgentStatus')
 			->with('code_agent', 'Default status');
 
+		$stored = null;
 		$this->agentMapper->method('insert')
-			->willReturnCallback(static function ($agent) {
+			->willReturnCallback(static function ($agent) use (&$stored) {
 				$agent->setId(7);
+				$stored = $agent;
 				return $agent;
 			});
 		$this->agentMapper->expects($this->once())
@@ -114,7 +117,13 @@ class AgentsServiceTest extends TestCase {
 				['type' => 'group', 'target' => 'group1'],
 			], true);
 
-		$this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1'], ['group1']);
+		$agent = $this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1'], ['group1']);
+		// the inserted row must already carry the restriction flag: between
+		// the insert and the ACL write, an excluded user must not pass the
+		// access check
+		$this->assertSame(1, $stored->getRestricted());
+		// the returned agent must reflect the stored flag
+		$this->assertSame(1, $agent->getRestricted());
 	}
 
 	/**
@@ -410,7 +419,10 @@ class AgentsServiceTest extends TestCase {
 				['type' => 'group', 'target' => 'group1'],
 			], true);
 
-		$this->service->updateAgent(5, accessUsers: ['user2']);
+		$agent = $this->service->updateAgent(5, accessUsers: ['user2']);
+		// setAcl only stores the flag in the database: the returned agent
+		// must reflect it, the controller serializes it right away
+		$this->assertSame(1, $agent->getRestricted());
 	}
 
 	/**
