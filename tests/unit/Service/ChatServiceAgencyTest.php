@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Db\A2aTaskMapper;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
@@ -113,6 +114,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$timeFactory,
 			$l10nFactory,
 			$this->createMock(IDateTimeZone::class),
+			$this->createMock(A2aTaskMapper::class),
 		);
 	}
 

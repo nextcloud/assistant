@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Assistant;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Service\A2a\AgentCardService;
 use OCP\App\IAppManager;
 use OCP\Capabilities\IPublicCapability;
 use OCP\IAppConfig;
@@ -37,7 +38,8 @@ class Capabilities implements IPublicCapability {
 	 * @return array{
 	 *     assistant: array{
 	 *         version: string,
-	 *         enabled?: bool
+	 *         enabled?: bool,
+	 *         a2a?: array{enabled: bool, agent_card_url: string},
 	 *     },
 	 *     client_integration?: array<string, array{
 	 *         version: float,
@@ -74,6 +76,13 @@ class Capabilities implements IPublicCapability {
 		$userAssistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
 		$assistantEnabled = $adminAssistantEnabled && $userAssistantEnabled;
 		$capabilities[Application::APP_ID]['enabled'] = $assistantEnabled;
+
+		// Agent2Agent protocol, for clients that hand the assistant to other agents
+		$a2aEnabled = $this->appConfig->getValueString(Application::APP_ID, AgentCardService::ADMIN_ENABLED_KEY, '0') === '1';
+		$capabilities[Application::APP_ID]['a2a'] = [
+			'enabled' => $a2aEnabled,
+			'agent_card_url' => $this->urlGenerator->getAbsoluteURL('/.well-known/agent-card.json'),
+		];
 
 		// client integration UI
 		$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();

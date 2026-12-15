@@ -8,6 +8,7 @@
 namespace OCA\Assistant\Controller;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Service\A2a\AgentCardService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
 use OCP\AppFramework\Controller;
@@ -88,8 +89,8 @@ class ConfigController extends Controller {
 		}
 		$changes = [];
 		foreach ($values as $key => $value) {
-			// do not lazy store assistant_enabled as it is needed for capabilities
-			$storedLazy = $key !== 'assistant_enabled';
+			// do not lazy store assistant_enabled and a2a_enabled as they are needed for capabilities
+			$storedLazy = !in_array($key, ['assistant_enabled', AgentCardService::ADMIN_ENABLED_KEY], true);
 			$oldValue = $this->appConfig->hasKey(Application::APP_ID, $key, $storedLazy)
 				? $this->appConfig->getValueString(Application::APP_ID, $key, '', $storedLazy)
 				: null;

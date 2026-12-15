@@ -83,6 +83,21 @@
                             },
                             "enabled": {
                                 "type": "boolean"
+                            },
+                            "a2a": {
+                                "type": "object",
+                                "required": [
+                                    "enabled",
+                                    "agent_card_url"
+                                ],
+                                "properties": {
+                                    "enabled": {
+                                        "type": "boolean"
+                                    },
+                                    "agent_card_url": {
+                                        "type": "string"
+                                    }
+                                }
                             }
                         }
                     },

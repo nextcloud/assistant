@@ -121,6 +121,25 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
 	}
 
+	public function testSessionIsStoredBeforeTheMessage(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		// whoever sees the reply must also see the actions it asks to confirm
+		$calls = [];
+		$this->sessionMapper->method('update')->willReturnCallback(static function (Session $session) use (&$calls): Session {
+			$calls[] = 'session';
+			return $session;
+		});
+		$this->messageMapper->method('insert')->willReturnCallback(static function (Message $message) use (&$calls): Message {
+			$calls[] = 'message';
+			return $message;
+		});
+
+		$this->handleTask();
+
+		$this->assertSame(['session', 'message'], $calls);
+	}
+
 	public function testMessageIsStoredOnlyOnce(): void {
 		$storedMessage = new Message();
 		$storedMessage->setSessionId(self::SESSION_ID);

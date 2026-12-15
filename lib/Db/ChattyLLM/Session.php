@@ -27,6 +27,8 @@ use OCP\DB\Types;
  * @method \void setAgencyPendingActions(?string $agencyPendingActions)
  * @method \void setAssignmentId(?int $id)
  * @method \int|null getAssignmentId()
+ * @method \void setOrigin(?string $origin)
+ * @method \string|null getOrigin()
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
@@ -63,6 +65,14 @@ class Session extends Entity implements \JsonSerializable {
 	 */
 	protected $assignmentId;
 
+	/**
+	 * Who started the session, null for the user in the chat UI, {@see ORIGIN_A2A} for a remote agent
+	 * @var ?string
+	 */
+	protected $origin;
+
+	public const ORIGIN_A2A = 'a2a';
+
 	public static $columns = [
 		'id',
 		'user_id',
@@ -73,7 +83,8 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'is_summary_up_to_date',
 		'is_remembered',
-		'assignment_id'
+		'assignment_id',
+		'origin',
 	];
 	public static $fields = [
 		'id',
@@ -85,7 +96,8 @@ class Session extends Entity implements \JsonSerializable {
 		'summary',
 		'isSummaryUpToDate',
 		'isRemembered',
-		'assignmentId'
+		'assignmentId',
+		'origin',
 	];
 
 	public function __construct() {
@@ -98,6 +110,7 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('isSummaryUpToDate', Types::SMALLINT);
 		$this->addType('isRemembered', Types::SMALLINT);
 		$this->addType('assignmentId', Types::BIGINT);
+		$this->addType('origin', Types::STRING);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -113,6 +126,7 @@ class Session extends Entity implements \JsonSerializable {
 			'is_summary_up_to_date' => $this->getIsSummaryUpToDate(),
 			'is_remembered' => $this->getIsRemembered(),
 			'assignment_id' => $this->getAssignmentId(),
+			'origin' => $this->getOrigin(),
 		];
 	}
 

@@ -197,7 +197,8 @@
                     "summary",
                     "is_remembered",
                     "is_summary_up_to_date",
-                    "assignment_id"
+                    "assignment_id",
+                    "origin"
                 ],
                 "properties": {
                     "id": {
@@ -237,6 +238,10 @@
                     "assignment_id": {
                         "type": "integer",
                         "format": "int64",
+                        "nullable": true
+                    },
+                    "origin": {
+                        "type": "string",
                         "nullable": true
                     }
                 }
@@ -413,6 +418,21 @@
                             },
                             "enabled": {
                                 "type": "boolean"
+                            },
+                            "a2a": {
+                                "type": "object",
+                                "required": [
+                                    "enabled",
+                                    "agent_card_url"
+                                ],
+                                "properties": {
+                                    "enabled": {
+                                        "type": "boolean"
+                                    },
+                                    "agent_card_url": {
+                                        "type": "string"
+                                    }
+                                }
                             }
                         }
                     },

@@ -8,6 +8,7 @@
 namespace OCA\Assistant\AppInfo;
 
 use OCA\Assistant\Capabilities;
+use OCA\Assistant\Listener\A2aTaskListener;
 use OCA\Assistant\Listener\BeforeTemplateRenderedListener;
 use OCA\Assistant\Listener\ChattyLLMTaskListener;
 use OCA\Assistant\Listener\CSPListener;
@@ -37,6 +38,7 @@ use OCA\Assistant\TaskProcessing\ImageToTextTranslateProvider;
 use OCA\Assistant\TaskProcessing\ImageToTextTranslateTaskType;
 use OCA\Assistant\TaskProcessing\TextToStickerProvider;
 use OCA\Assistant\TaskProcessing\TextToStickerTaskType;
+use OCA\Assistant\WellKnown\AgentCardHandler;
 use OCA\Files\Event\LoadAdditionalScriptsEvent;
 use OCP\AppFramework\App;
 use OCP\AppFramework\Bootstrap\IBootContext;
@@ -100,6 +102,9 @@ class Application extends App implements IBootstrap {
 		// listeners run: a ready notification must not beat the message insert
 		$context->registerEventListener(TaskSuccessfulEvent::class, ChattyLLMTaskListener::class);
 		$context->registerEventListener(TaskFailedEvent::class, ChattyLLMTaskListener::class);
+		// the A2A task state is derived from the reply the chat listener stored
+		$context->registerEventListener(TaskSuccessfulEvent::class, A2aTaskListener::class);
+		$context->registerEventListener(TaskFailedEvent::class, A2aTaskListener::class);
 		$context->registerEventListener(TaskSuccessfulEvent::class, TaskSuccessfulListener::class);
 		$context->registerEventListener(TaskFailedEvent::class, TaskFailedListener::class);
 		$context->registerEventListener(TaskSuccessfulEvent::class, FileActionTaskSuccessfulListener::class);
@@ -108,6 +113,9 @@ class Application extends App implements IBootstrap {
 		$context->registerEventListener(TaskFailedEvent::class, NewFileMenuTaskFailedListener::class);
 
 		$context->registerNotifierService(Notifier::class);
+
+		// Agent2Agent protocol discovery at /.well-known/agent-card.json
+		$context->registerWellKnownHandler(AgentCardHandler::class);
 
 		$context->registerEventListener(AddContentSecurityPolicyEvent::class, CSPListener::class);
 
