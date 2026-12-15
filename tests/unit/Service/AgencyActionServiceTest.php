@@ -122,4 +122,25 @@ class AgencyActionServiceTest extends TestCase {
 		$this->assertNull($this->service->getActionTitle('unknown_tool'));
 		$this->assertNull($this->service->getActionIcon('unknown_tool'));
 	}
+
+	/**
+	 * In a background worker the Talk confirmations must be formatted with
+	 * the language of the human requester, not with the worker's language.
+	 */
+	public function testFormatConfirmationMessageUsesTheProvidedLanguage(): void {
+		$requesterL10n = $this->createMock(IL10N::class);
+		$requesterL10n->method('getLanguageCode')->willReturn('de');
+		$requesterL10n->method('t')->willReturnCallback(static fn (string $text, array $parameters = []): string => 'DE: ' . $text);
+
+		$pendingActions = json_encode([
+			['name' => 'send_email', 'args' => ['subject' => 'Meeting notes']],
+		]);
+
+		$message = $this->service->formatConfirmationMessage($pendingActions, $requesterL10n);
+
+		$this->assertStringContainsString('DE: Send an email', $message);
+		$this->assertStringContainsString('DE: I want to perform a sensitive action:', $message);
+		// the headings of the service language are not used
+		$this->assertStringNotContainsString('I want to perform a sensitive action:', str_replace('DE: I want to perform a sensitive action:', '', $message));
+	}
 }

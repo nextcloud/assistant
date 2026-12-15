@@ -1223,7 +1223,10 @@ class AgentTalkService {
 			$this->removePendingConfirmationReactions($session);
 			// the confirmation request is posted as natural language;
 			// fall back to the raw actions JSON if it cannot be formatted
-			$confirmationContent = $this->agencyActionService->formatConfirmationMessage($pendingActions) ?? $pendingActions;
+			$confirmationContent = $this->agencyActionService->formatConfirmationMessage(
+				$pendingActions,
+				$this->getUserL10n((string)$session->getRequesterUserId()),
+			) ?? $pendingActions;
 			// the pending explanation message becomes the confirmation request,
 			// so that no deleted-message tombstone is left: confirmation requests
 			// come alone, without reply content, transcript or attachments
