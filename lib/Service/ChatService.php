@@ -674,9 +674,9 @@ class ChatService {
 			}
 
 			if ($session->getAssignmentId() !== null) {
-				// a scheduled task run that waited for a confirmation goes on the way it started,
+				// a scheduled task run that waits for its actions to be answered goes on the way it started,
 				// anything else (e.g. a retry) starts fresh like a run does, not in the previous run's conversation
-				$assignmentToken = $agencyConfirm !== 0 ? $lastConversationToken : self::EMPTY_CONVERSATION_TOKEN;
+				$assignmentToken = $session->getAgencyPendingActions() !== null ? $lastConversationToken : self::EMPTY_CONVERSATION_TOKEN;
 				return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), $agencyConfirm, $assignmentToken, $sessionId);
 			}
 

@@ -385,8 +385,6 @@ const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoin
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
-// identifies the actions a confirmation card asks about, to tell whether that card was already answered
-const agencyActionsKey = (actions) => Array.isArray(actions) ? actions.map((action) => action?.id).join(',') : null
 // same as ChatService::MIN_SEARCH_QUERY_LENGTH
 const SEARCH_MIN_QUERY_LENGTH = 3
 // see ::highlight() at the bottom of this file
@@ -781,6 +779,7 @@ export default {
 					clearTimeout(this.pollCheckSessionTimeout)
 				}
 				const session = this.active
+				const agencyAnswerSeq = session.agencyAnswerSeq
 				const checkSessionResponse = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
 				const checkSessionResponseData = checkSessionResponse.data
 				if (checkSessionResponseData?.sessionTitle && checkSessionResponseData?.sessionTitle !== this.active.title) {
@@ -792,11 +791,8 @@ export default {
 				// update the pending actions when switching conversations
 				// until an answer to a card is handled, the stored actions are the ones it answered,
 				// also in a response to a check that started before the answer
-				const pendingActions = checkSessionResponseData?.sessionAgencyPendingActions
-				const answered = typeof session.answeredAgencyActions === 'string'
-					&& agencyActionsKey(pendingActions) === session.answeredAgencyActions
-				if (!session.agencyAnswerInFlight && !answered) {
-					session.sessionAgencyPendingActions = pendingActions
+				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
+					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
 					// while an answer is generated, the card waits for it
 					session.agencyAnswered = checkSessionResponseData.messageTaskId !== null
 				}
@@ -1701,8 +1697,7 @@ export default {
 				}
 				if (code === 'session_already_thinking') {
 					// e.g. a card answered in another tab: the answer to it is being generated there,
-					// and if that fails, the card has to come back here
-					this.forgetAgencyAnswer(sessionId)
+					// a later session check shows the card again if that fails
 					showError(t('assistant', 'The Assistant is still working on this conversation.'))
 					return
 				}
@@ -2238,12 +2233,15 @@ export default {
 				await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
 			} finally {
 				session.agencyAnswerInFlight = false
+				// a check started while the answer was handled read the actions it answered
+				session.agencyAnswerSeq = (session.agencyAnswerSeq ?? 0) + 1
 			}
 		},
 
 		markAgencyAnswered() {
 			this.active.agencyAnswered = true
-			this.active.answeredAgencyActions = agencyActionsKey(this.active.sessionAgencyPendingActions)
+			// counts the answers to cards of this session: a check started before one reads the actions it answered
+			this.active.agencyAnswerSeq = (this.active.agencyAnswerSeq ?? 0) + 1
 		},
 
 		// the session object, also when another session is shown meanwhile;
@@ -2255,17 +2253,8 @@ export default {
 			return this.sessions?.find((session) => session.id === sessionId) ?? null
 		},
 
-		// the actions are no longer answered from here: a later session check shows them while they wait
-		forgetAgencyAnswer(sessionId) {
-			const session = this.sessionById(sessionId)
-			if (session) {
-				session.answeredAgencyActions = null
-			}
-			return session
-		},
-
 		offerAgencyActionsAgain(sessionId) {
-			const session = this.forgetAgencyAnswer(sessionId)
+			const session = this.sessionById(sessionId)
 			if (session) {
 				session.agencyAnswered = false
 			}
@@ -2298,8 +2287,7 @@ export default {
 					// confirmed or cancelled elsewhere in the meantime
 					this.dropAgencyActions(sessionId)
 				} else if (code === 'session_already_thinking') {
-					// the run goes on, answered elsewhere: if that fails, the card has to come back here
-					this.forgetAgencyAnswer(sessionId)
+					// the run goes on, answered elsewhere: a later session check shows the card again if that fails
 					showError(t('assistant', 'This run cannot be cancelled while the Assistant is working on it.'))
 				} else {
 					showError(t('assistant', 'Error cancelling this run'))
