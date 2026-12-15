@@ -744,7 +744,7 @@ class A2aTaskService {
 			if ($ocpTaskId !== null) {
 				try {
 					$ocpTask = $this->taskProcessingManager->getUserTask($ocpTaskId, $task->getUserId());
-					$error = $ocpTask->getUserFacingErrorMessage() ?? $ocpTask->getErrorMessage() ?? $error;
+					$error = $ocpTask->getUserFacingErrorMessage() ?? $error;
 				} catch (\OCP\TaskProcessing\Exception\Exception $e) {
 					// keep the generic error
 				}

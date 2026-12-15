@@ -664,13 +664,26 @@ class A2aTaskServiceTest extends TestCase {
 		$task = $this->a2aTask(A2aTask::STATE_FAILED);
 		$this->messageMapper->method('getMessages')->willReturn([$this->message(12, Message::ROLE_HUMAN, 'Hello')]);
 		$ocpTask = $this->ocpTask(Task::STATUS_FAILED);
-		$ocpTask->setErrorMessage('Provider exploded');
+		$ocpTask->setErrorMessage('cURL error 7 for http://10.0.0.5:8080');
+		$ocpTask->setUserFacingErrorMessage('The provider is not reachable');
 		$this->taskProcessingManager->method('getUserTask')->willReturn($ocpTask);
 
 		$status = $this->service->serializeTask($task)['status'];
 
-		$this->assertSame([['text' => 'Provider exploded']], $status['message']['parts']);
+		$this->assertSame([['text' => 'The provider is not reachable']], $status['message']['parts']);
 		$this->assertSame([], $this->service->serializeTask($task)['artifacts']);
+	}
+
+	public function testSerializeFailedTaskKeepsTheInternalErrorToItself(): void {
+		$task = $this->a2aTask(A2aTask::STATE_FAILED);
+		$this->messageMapper->method('getMessages')->willReturn([$this->message(12, Message::ROLE_HUMAN, 'Hello')]);
+		$ocpTask = $this->ocpTask(Task::STATUS_FAILED);
+		$ocpTask->setErrorMessage('cURL error 7 for http://10.0.0.5:8080');
+		$this->taskProcessingManager->method('getUserTask')->willReturn($ocpTask);
+
+		$status = $this->service->serializeTask($task)['status'];
+
+		$this->assertSame([['text' => 'The reply could not be generated']], $status['message']['parts']);
 	}
 
 	public function testOnChatTaskFinishedUpdatesTheTask(): void {
