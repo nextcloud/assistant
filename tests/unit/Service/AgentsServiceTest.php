@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Tests\Unit\Service;
 
+use OCA\Assistant\Db\Agent;
 use OCA\Assistant\Db\AgentMapper;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgentsService;
@@ -200,21 +201,30 @@ class AgentsServiceTest extends TestCase {
 	 */
 	public function testCreateAgentRollsBackWhenTheAccessControlFails(): void {
 		$this->agentUserService->expects($this->once())->method('createAgentUser');
-		$this->agentMapper->method('insert')->willReturnCallback(static function ($agent) {
+		$this->agentMapper->method('insert')->willReturnCallback(static function (Agent $agent) {
 			$agent->setId(7);
 			return $agent;
 		});
 		$this->agentMapper->method('setAcl')->willThrowException(new Exception('database error'));
+		$deletedAgent = null;
 		$this->agentMapper->expects($this->once())
 			->method('deleteAgent')
-			->willReturnCallback(static function (Agent $agent): void {
-				// the half-created agent row is the one deleted
-				self::assertSame(7, $agent->getId());
+			->willReturnCallback(static function (Agent $agent) use (&$deletedAgent): Agent {
+				$deletedAgent = $agent;
+				return $agent;
 			});
 		$this->agentUserService->expects($this->once())->method('deleteAgentUser');
 
-		$this->expectException(Exception::class);
-		$this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1']);
+		try {
+			$this->service->createAgent('Code Agent', 'code_agent', '', '', ['user1']);
+			self::fail('The creation failure must be reported');
+		} catch (Exception $e) {
+			// the half-created agent row is the one deleted: asserting outside
+			// the callback, the rollback handler also swallows assertion
+			// failures happening inside it
+			self::assertNotNull($deletedAgent);
+			self::assertSame(7, $deletedAgent->getId());
+		}
 	}
 
 	public function testCreateAgentAppliesTheGivenStatus(): void {
