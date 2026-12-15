@@ -100,6 +100,11 @@ class AgentsService {
 		if ($status !== null && mb_strlen($status) > AgentStatusService::MAX_STATUS_MESSAGE_LENGTH) {
 			throw new AgentUserException($this->l10n->t('The agent status is too long'));
 		}
+		// the same limit as on update: an agent created with a longer scope
+		// could not be saved again from the edit form
+		if (strlen($scope) > self::MAX_SCOPE_LENGTH) {
+			throw new AgentUserException($this->l10n->t('The agent scope is too long'));
+		}
 		$agent = new Agent();
 		$agent->setUserId(trim(mb_strtolower($userId)));
 		$agent->setPersonality(trim($personality));

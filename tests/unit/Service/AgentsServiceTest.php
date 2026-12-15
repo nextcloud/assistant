@@ -241,6 +241,19 @@ class AgentsServiceTest extends TestCase {
 			status: str_repeat('a', AgentStatusService::MAX_STATUS_MESSAGE_LENGTH + 1));
 	}
 
+	/**
+	 * The scope has the same limit as on update: an agent created with a
+	 * longer scope could not be saved again from the edit form.
+	 */
+	public function testCreateAgentRejectsATooLongScope(): void {
+		$this->agentUserService->expects($this->never())->method('createAgentUser');
+		$this->agentStatusService->expects($this->never())->method('setAgentStatus');
+
+		$this->expectException(AgentUserException::class);
+		$this->expectExceptionMessage('The agent scope is too long');
+		$this->service->createAgent('Code Agent', 'code_agent', '', str_repeat('a', 4_001));
+	}
+
 	public function testDeleteAgentDeletesTheChatSessionsOfTheAgent(): void {
 		$agent = $this->createAgentEntity(5, 'agent1');
 		$this->agentMapper->method('getById')->willReturn($agent);
