@@ -146,6 +146,10 @@ class AgentSkillsService {
 			if (!$skillFile instanceof File) {
 				continue;
 			}
+			if (!PreviewService::canSeeContent($skillFile)) {
+				$this->logger->debug('Skipping skill folder whose ' . self::SKILL_FILE_NAME . ' is in a share without download permission: ' . $node->getName());
+				continue;
+			}
 			try {
 				$skills[$node->getName()] = $this->getSkillMetadata(
 					$skillCacheKeyPrefix . hash('sha256', $node->getName()),
@@ -310,7 +314,7 @@ class AgentSkillsService {
 	}
 
 	/**
-	 * @throws NotFoundException if the skill or its SKILL.md is missing
+	 * @throws NotFoundException if the skill or its SKILL.md is missing, or the user cannot see the content of its SKILL.md
 	 */
 	private function loadSkillFromFolder(Folder $folder, string $skillName): string {
 		if (!$folder->nodeExists($skillName)) {
@@ -321,7 +325,7 @@ class AgentSkillsService {
 			throw new NotFoundException('Skill "' . $skillName . '" not found');
 		}
 		$skillFile = $skillFolder->get(self::SKILL_FILE_NAME);
-		if (!$skillFile instanceof File) {
+		if (!$skillFile instanceof File || !PreviewService::canSeeContent($skillFile)) {
 			throw new NotFoundException('Skill file for "' . $skillName . '" not found');
 		}
 		return $skillFile->getContent();
