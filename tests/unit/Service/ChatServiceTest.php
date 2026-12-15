@@ -474,13 +474,14 @@ class ChatServiceTest extends TestCase {
 		}
 	}
 
-	public function testExportSessionReplacesControlCharactersInFileName(): void {
+	public function testExportSessionPutsMultilineTitleOnOneLine(): void {
 		$session = $this->createSession(self::TEST_USER, title: "First line\nsecond\tline");
 		$folder = $this->createExportFolder();
 
 		try {
 			$path = $this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
 			$this->assertSame('First line second line.md', basename($path));
+			$this->assertSame("# First line second line\n", $folder->get(basename($path))->getContent());
 		} finally {
 			$folder->delete();
 		}

@@ -504,16 +504,15 @@ class ChatService {
 	 * @return string The file name for an export, without the extension
 	 */
 	private function getExportBaseName(string $title): string {
-		// Control characters are never allowed in file names, but sanitizeFilename() keeps them
-		$baseName = preg_replace('/[\x00-\x1F\x7F]+/', ' ', $title) ?? '';
 		// Keep room for the " (N).md" suffix, file names are limited to 250 bytes
-		$baseName = mb_strcut($baseName, 0, self::EXPORT_BASENAME_MAX_BYTES, 'UTF-8');
+		$baseName = mb_strcut($title, 0, self::EXPORT_BASENAME_MAX_BYTES, 'UTF-8');
 		$baseName = trim($baseName, ' .');
 		return $this->filenameValidator->sanitizeFilename($baseName === '' ? 'chat' : $baseName);
 	}
 
 	private function getExportTitle(Session $session): string {
-		$title = trim($session->getTitle() ?? '');
+		// The title can be a multiline message, but the heading and the file name need a single line without control characters
+		$title = trim(preg_replace('/[\x00-\x1F\x7F]+/', ' ', $session->getTitle() ?? '') ?? '');
 		if ($title !== '') {
 			return $title;
 		}
