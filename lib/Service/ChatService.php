@@ -171,10 +171,11 @@ class ChatService {
 		}
 		if ($isArchived !== null) {
 			$session->setIsArchived($isArchived);
-			// an archived session leaves the main list, it is not pinned there anymore
-			if ($isArchived) {
-				$session->setIsPinned(false);
-			}
+		}
+		// an archived session is not in the main list, so it can't be pinned there.
+		// this also covers pinning a session that was archived by another client
+		if ($session->getIsArchived() && $session->getIsPinned()) {
+			$session->setIsPinned(false);
 		}
 		try {
 			$this->sessionMapper->update($session);

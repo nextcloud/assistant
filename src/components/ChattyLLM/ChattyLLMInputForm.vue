@@ -482,6 +482,9 @@ export default {
 			selectedSessionIds: [],
 			// sessions with a running pin or archive request
 			updatingSessionIds: [],
+			// timestamp used to group the conversations by date, updated when the day changes
+			startOfToday: moment().startOf('day').unix(),
+			startOfTodayInterval: null,
 			// whether the archived conversations are shown in the list
 			archiveOpen: false,
 			// the state to restore when the search ends
@@ -647,7 +650,7 @@ export default {
 			if (this.isAssignment) {
 				return [{ id: 'all', name: null, sessions: this.displayedSessions }]
 			}
-			const startOfToday = moment().startOf('day')
+			const startOfToday = moment.unix(this.startOfToday)
 			const pinnedGroup = { id: 'pinned', name: t('assistant', 'Pinned'), sessions: [] }
 			const dateGroups = [
 				{ id: 'today', name: t('assistant', 'Today'), since: startOfToday.unix() },
@@ -820,6 +823,7 @@ export default {
 		if (this.pollCheckSessionTimeout) {
 			clearTimeout(this.pollCheckSessionTimeout)
 		}
+		clearInterval(this.startOfTodayInterval)
 		clearTimeout(this.searchDebounceTimeout)
 		this.searchAxiosController?.abort()
 		this.highlightObserver?.disconnect()
@@ -829,6 +833,10 @@ export default {
 	},
 
 	async mounted() {
+		// an interval also catches up after the device was suspended over midnight
+		this.startOfTodayInterval = setInterval(() => {
+			this.startOfToday = moment().startOf('day').unix()
+		}, 60_000)
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
@@ -1063,16 +1071,22 @@ export default {
 			}
 			this.updatingSessionIds.push(session.id)
 			const previous = { is_pinned: session.is_pinned, is_archived: session.is_archived }
-			Object.assign(session, values)
+			const updated = { ...previous, ...values }
 			// the backend unpins archived sessions too
-			if (values.is_archived) {
-				session.is_pinned = false
+			if (updated.is_archived) {
+				updated.is_pinned = false
 			}
+			// the list can be fetched again while the request is running, which replaces the session objects
+			const applyToSession = (state) => {
+				Object.assign(this.sessions?.find(s => s.id === session.id) ?? session, state)
+			}
+			applyToSession(updated)
 			try {
 				await axios.put(getChatURL(`/sessions/${session.id}`), values)
+				applyToSession(updated)
 			} catch (error) {
 				console.error('updateSessionOrganization error:', error)
-				Object.assign(session, previous)
+				applyToSession(previous)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error updating the conversation'))
 			} finally {
 				this.updatingSessionIds = this.updatingSessionIds.filter(id => id !== session.id)

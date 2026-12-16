@@ -442,6 +442,12 @@ class ChatServiceTest extends TestCase {
 		$this->assertFalse($stored->getIsPinned());
 		$this->assertTrue($stored->getIsArchived());
 
+		// an archived session can't be pinned
+		$this->service->updateSession(self::TEST_USER, $session->getId(), isPinned: true);
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertFalse($stored->getIsPinned());
+		$this->assertTrue($stored->getIsArchived());
+
 		// other fields are left alone
 		$this->service->updateSession(self::TEST_USER, $session->getId(), title: 'renamed');
 		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
