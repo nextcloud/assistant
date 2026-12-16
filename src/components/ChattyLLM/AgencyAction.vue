@@ -23,6 +23,12 @@
 			class="highlighted">
 			<strong>{{ getHighlightName(argName) }}:</strong> {{ getParamValue(argValue) }}
 		</span>
+		<!-- a whole-content replacement is reviewed as a diff, not as raw text -->
+		<AgencyContentDiff v-if="diffVisible"
+			:rows="diff?.rows ?? []"
+			:added="diff?.added ?? 0"
+			:removed="diff?.removed ?? 0"
+			:loading="diffLoading" />
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
 			:key="argName"
@@ -61,6 +67,11 @@
 			<div :class="{ 'details-arguments': isGrouped }"
 				:role="isGrouped ? 'group' : undefined"
 				:aria-label="isGrouped ? t('assistant', 'Parameters') : undefined">
+				<AgencyContentDiff v-if="diffVisible"
+					:rows="diff?.rows ?? []"
+					:added="diff?.added ?? 0"
+					:removed="diff?.removed ?? 0"
+					:loading="diffLoading" />
 				<p v-for="(argValue, argName) in restArguments"
 					:key="argName"
 					class="details-param">
@@ -105,6 +116,10 @@ import {
 	mdiUpload,
 } from '@mdi/js'
 import ArrowExpandIcon from 'vue-material-design-icons/ArrowExpand.vue'
+
+import AgencyContentDiff from './AgencyContentDiff.vue'
+
+import { getContentReplacement, buildContentDiff } from '../../utils/actionDiff.js'
 
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -236,6 +251,7 @@ export default {
 		NcButton,
 		NcDialog,
 		ArrowExpandIcon,
+		AgencyContentDiff,
 	},
 
 	props: {
@@ -249,6 +265,9 @@ export default {
 		return {
 			detailsOpen: false,
 			hasTruncatedParams: false,
+			diff: null,
+			diffLoading: false,
+			diffFailed: false,
 		}
 	},
 
@@ -286,18 +305,30 @@ export default {
 		isGrouped() {
 			return this.labels !== null || Object.keys(this.highlightedArguments).length > 0
 		},
+		// a whole-content replacement (upload_file, update_page_content) is
+		// reviewed as a diff instead of the raw replacement text
+		contentReplacement() {
+			return getContentReplacement(this.action)
+		},
+		diffVisible() {
+			return this.contentReplacement !== null && (this.diffLoading || (this.diff !== null && !this.diffFailed))
+		},
 		previewArguments() {
 			if (this.isGrouped) {
 				return {}
 			}
-			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
+			return Object.fromEntries(Object.entries(this.action.args)
+				.filter(([argName]) => !(this.diffVisible && argName === 'content'))
+				.slice(0, maxDisplayedArgs))
 		},
 		restArguments() {
 			return Object.fromEntries(Object.entries(this.action.args)
-				.filter(([argName]) => !Object.hasOwn(this.highlightedArguments, argName)))
+				.filter(([argName]) => !Object.hasOwn(this.highlightedArguments, argName))
+				.filter(([argName]) => !(this.diffVisible && argName === 'content')))
 		},
 		shownArgsCount() {
 			return Object.keys(this.previewArguments).length + Object.keys(this.highlightedArguments).length
+				+ (this.diffVisible ? 1 : 0)
 		},
 		hiddenArgsCount() {
 			return Object.keys(this.action.args).length - this.shownArgsCount
@@ -317,6 +348,7 @@ export default {
 		// the observer callback also runs once right after observe(), which covers the initial render
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
 		this.resizeObserver.observe(this.$el)
+		this.loadDiff()
 	},
 
 	beforeUnmount() {
@@ -353,6 +385,20 @@ export default {
 				this.hasTruncatedParams = (this.$refs.params?.some(el => el.scrollWidth > el.clientWidth) ?? false)
 					|| (this.$refs.highlighted?.some(el => el.scrollHeight > el.clientHeight) ?? false)
 			})
+		},
+		async loadDiff() {
+			if (this.contentReplacement === null) {
+				return
+			}
+			this.diffLoading = true
+			try {
+				const oldContent = await this.contentReplacement.fetchOldContent()
+				this.diff = buildContentDiff(oldContent, this.contentReplacement.newContent)
+			} catch {
+				this.diffFailed = true
+			} finally {
+				this.diffLoading = false
+			}
 		},
 	},
 }
