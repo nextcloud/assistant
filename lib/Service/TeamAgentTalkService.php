@@ -1198,10 +1198,7 @@ class TeamAgentTalkService {
 		// generated files of a multimodal answer are posted as Talk file
 		// shares, then the spoken answer as a voice message; a posted file is
 		// a delivered reply of the turn even when there is no text answer
-		$fileComment = null;
-		foreach ($outputFileIds as $outputFileId) {
-			$fileComment ??= $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
-		}
+		$fileComment = $this->postGeneratedFileMessages($room, $session, $threaded, $outputFileIds);
 		if ($audioFileId !== null) {
 			$voiceComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, $audioFileId, true);
 			$fileComment ??= $voiceComment;
@@ -1474,6 +1471,21 @@ class TeamAgentTalkService {
 	 *
 	 * @return IComment|null The posted file share message, null when it could not be posted
 	 */
+	/**
+	 * Shares every generated file of an answer as a Talk file message.
+	 *
+	 * @return IComment|null The first posted file share message, to be used as
+	 *                       the reply pointer of the turn when it delivered no text answer
+	 */
+	private function postGeneratedFileMessages(\OCA\Talk\Room $room, Session $session, bool $threaded, array $outputFileIds): ?IComment {
+		$fileComment = null;
+		foreach ($outputFileIds as $outputFileId) {
+			$postedFileComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
+			$fileComment ??= $postedFileComment;
+		}
+		return $fileComment;
+	}
+
 	private function postTeamAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
 		if (!class_exists('OCA\Talk\Service\ConversationFolderService')) {
 			return null;
