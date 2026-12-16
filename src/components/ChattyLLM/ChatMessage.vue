@@ -9,9 +9,12 @@
 		@mouseleave="showMessageActions = false">
 		<MessageActions v-show="showMessageActions"
 			class="message__actions"
+			:show-chat-about="showChatAbout"
+			:chat-about-loading="chatAboutLoading"
 			:show-regenerate="showRegenerate"
 			:delete-loading="deleteLoading"
 			:regenerate-loading="regenerateLoading"
+			@chat-about="$emit('chat-about')"
 			@copy="copyMessage(message.content)"
 			@regenerate="$emit('regenerate')"
 			@delete="$emit('delete')" />
@@ -167,6 +170,14 @@ export default {
 			type: Object,
 			required: true,
 		},
+		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
+		chatAboutLoading: {
+			type: Boolean,
+			default: false,
+		},
 		showRegenerate: {
 			type: Boolean,
 			default: false,
@@ -193,7 +204,7 @@ export default {
 		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['chat-about', 'delete', 'regenerate'],
 
 	data: () => {
 		return {

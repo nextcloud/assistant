@@ -15,7 +15,7 @@ use OCP\DB\Types;
 use OCP\Migration\IOutput;
 use OCP\Migration\SimpleMigrationStep;
 
-class Version040300Date20261206120000 extends SimpleMigrationStep {
+class Version040400Date20261206120000 extends SimpleMigrationStep {
 
 	/**
 	 * Adds the pinned and archived flags to the chat sessions

@@ -27,6 +27,24 @@ use OCP\DB\Types;
  * @method \void setAgencyPendingActions(?string $agencyPendingActions)
  * @method \void setAssignmentId(?int $id)
  * @method \int|null getAssignmentId()
+ * @method \string|null getRequesterUserId()
+ * @method \void setRequesterUserId(?string $requesterUserId)
+ * @method \string|null getRoomToken()
+ * @method \void setRoomToken(?string $roomToken)
+ * @method \int|null getThreadId()
+ * @method \void setThreadId(?int $threadId)
+ * @method \string|null getTeamAgentSeenRoomToken()
+ * @method \void setTeamAgentSeenRoomToken(?string $agentSeenRoomToken)
+ * @method \int|null getTeamAgentSeenCommentId()
+ * @method \void setTeamAgentSeenCommentId(?int $agentSeenCommentId)
+ * @method \string|null getAgencyConfirmationRoomToken()
+ * @method \void setAgencyConfirmationRoomToken(?string $agencyConfirmationRoomToken)
+ * @method \int|null getAgencyConfirmationCommentId()
+ * @method \void setAgencyConfirmationCommentId(?int $agencyConfirmationCommentId)
+ * @method \string|null getTeamAgentReplyRoomToken()
+ * @method \void setTeamAgentReplyRoomToken(?string $agentExplanationRoomToken)
+ * @method \int|null getTeamAgentReplyMessageId()
+ * @method \void setTeamAgentReplyMessageId(?int $agentExplanationMessageId)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
@@ -64,6 +82,61 @@ class Session extends Entity implements \JsonSerializable {
 	protected $assignmentId;
 
 	/**
+	 * When the session is owned by a team agent (team agent-as-a-user feature): the NC user id
+	 * of the human user the team agent converses with
+	 * @var ?string
+	 */
+	protected $requesterUserId;
+
+	/**
+	 * When the session is used by a team agent through Talk: the token of the
+	 * Talk room where the conversation started (the 1-1 conversation for
+	 * direct messages, the origin room for mentions)
+	 * @var ?string
+	 */
+	protected $roomToken;
+
+	/**
+	 * When the session is used by a team agent through Talk: the id of the Talk thread for this session
+	 * @var ?int
+	 */
+	protected $threadId;
+
+	/**
+	 * The Talk room + comment of the last human message read by the team agent,
+	 * used to post the failure notice and the origin room pointer message
+	 * once the requested message generation completed/failed
+	 * @var ?string
+	 */
+	protected $teamAgentSeenRoomToken;
+
+	/** @var ?int */
+	protected $teamAgentSeenCommentId;
+
+	/**
+	 * The Talk room + comment of the pending confirmation message
+	 * (sensitive actions of the agency feature), used to remove the
+	 * 👍/👎 reactions when the confirmation is answered implicitly
+	 * @var ?string
+	 */
+	protected $agencyConfirmationRoomToken;
+
+	/** @var ?int */
+	protected $agencyConfirmationCommentId;
+
+	/**
+	 * The Talk room + comment of the pending "generating an answer"
+	 * explanation message, posted where the answer will be posted and
+	 * deleted again when the answer is posted or the generation
+	 * fails or is stopped
+	 * @var ?string
+	 */
+	protected $teamAgentReplyRoomToken;
+
+	/** @var ?int */
+	protected $teamAgentReplyMessageId;
+
+	/**
 	 * Whether the session is shown at the top of the session list
 	 *
 	 * @var int
@@ -88,6 +161,15 @@ class Session extends Entity implements \JsonSerializable {
 		'is_summary_up_to_date',
 		'is_remembered',
 		'assignment_id',
+		'requester_user_id',
+		'room_token',
+		'thread_id',
+		'team_agent_seen_room_token',
+		'team_agent_seen_comment_id',
+		'agency_confirmation_room_token',
+		'agency_confirmation_comment_id',
+		'team_agent_reply_room_token',
+		'team_agent_reply_message_id',
 		'is_pinned',
 		'is_archived',
 	];
@@ -102,6 +184,15 @@ class Session extends Entity implements \JsonSerializable {
 		'isSummaryUpToDate',
 		'isRemembered',
 		'assignmentId',
+		'requesterUserId',
+		'roomToken',
+		'threadId',
+		'teamAgentSeenRoomToken',
+		'teamAgentSeenCommentId',
+		'agencyConfirmationRoomToken',
+		'agencyConfirmationCommentId',
+		'teamAgentReplyRoomToken',
+		'teamAgentReplyMessageId',
 		'isPinned',
 		'isArchived',
 	];
@@ -116,6 +207,15 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('isSummaryUpToDate', Types::SMALLINT);
 		$this->addType('isRemembered', Types::SMALLINT);
 		$this->addType('assignmentId', Types::BIGINT);
+		$this->addType('requesterUserId', Types::STRING);
+		$this->addType('roomToken', Types::STRING);
+		$this->addType('threadId', Types::BIGINT);
+		$this->addType('teamAgentSeenRoomToken', Types::STRING);
+		$this->addType('teamAgentSeenCommentId', Types::BIGINT);
+		$this->addType('agencyConfirmationRoomToken', Types::STRING);
+		$this->addType('agencyConfirmationCommentId', Types::BIGINT);
+		$this->addType('teamAgentReplyRoomToken', Types::STRING);
+		$this->addType('teamAgentReplyMessageId', Types::BIGINT);
 		$this->addType('isPinned', Types::SMALLINT);
 		$this->addType('isArchived', Types::SMALLINT);
 	}
@@ -133,6 +233,15 @@ class Session extends Entity implements \JsonSerializable {
 			'is_summary_up_to_date' => $this->getIsSummaryUpToDate(),
 			'is_remembered' => $this->getIsRemembered(),
 			'assignment_id' => $this->getAssignmentId(),
+			'requester_user_id' => $this->getRequesterUserId(),
+			'room_token' => $this->getRoomToken(),
+			'thread_id' => $this->getThreadId(),
+			'team_agent_seen_room_token' => $this->getTeamAgentSeenRoomToken(),
+			'team_agent_seen_comment_id' => $this->getTeamAgentSeenCommentId(),
+			'agency_confirmation_room_token' => $this->getAgencyConfirmationRoomToken(),
+			'agency_confirmation_comment_id' => $this->getAgencyConfirmationCommentId(),
+			'team_agent_reply_room_token' => $this->getTeamAgentReplyRoomToken(),
+			'team_agent_reply_message_id' => $this->getTeamAgentReplyMessageId(),
 			'is_pinned' => $this->getIsPinned(),
 			'is_archived' => $this->getIsArchived(),
 		];

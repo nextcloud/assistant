@@ -12,11 +12,13 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\ResponseDefinitions;
+use OCA\Assistant\Service\AgencyActionService;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
@@ -40,9 +42,9 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatMessage from ResponseDefinitions
  * @psalm-import-type AssistantChatAgencyMessage from ResponseDefinitions
  * @psalm-import-type AssistantChatSessionCheck from ResponseDefinitions
+ * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
-	private array $agencyActionData;
 
 	public function __construct(
 		string $appName,
@@ -58,140 +60,21 @@ class ChattyLLMController extends OCSController {
 		private ChatService $chatService,
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
+		private AgencyActionService $agencyActionService,
 	) {
 		parent::__construct($appName, $request);
-		$this->agencyActionData = [
-			// talk
-			'send_message_to_conversation' => [
-				'title' => $this->l10n->t('Send a message to a Talk conversation'),
-				'icon' => 'Send',
-			],
-			'create_public_conversation' => [
-				'title' => $this->l10n->t('Create a conversation'),
-				'icon' => 'ChatPlus',
-			],
-			// mail
-			'send_email' => [
-				'title' => $this->l10n->t('Send an email'),
-				'icon' => 'EmailPlus',
-			],
-			// calendar
-			'schedule_event' => [
-				'title' => $this->l10n->t('Schedule a calendar event'),
-				'icon' => 'CalendarPlus',
-			],
-			'add_task' => [
-				'title' => $this->l10n->t('Add a calendar task'),
-				'icon' => 'CalendarCheck',
-			],
-			// deck
-			'add_card' => [
-				'title' => $this->l10n->t('Create a Deck card'),
-				'icon' => 'CardPlus',
-			],
-			'upload_file' => [
-				'title' => $this->l10n->t('Upload file'),
-				'icon' => 'Upload',
-			],
-			'create_folder' => [
-				'title' => $this->l10n->t('Create folder'),
-				'icon' => 'FolderPlus',
-			],
-			'move_file' => [
-				'title' => $this->l10n->t('Move file'),
-				'icon' => 'FileMove',
-			],
-			'copy_file' => [
-				'title' => $this->l10n->t('Copy file'),
-				'icon' => 'FileCopy',
-			],
-			'delete_file' => [
-				'title' => $this->l10n->t('Delete file'),
-				'icon' => 'Delete',
-			],
-			'create_bookmark' => [
-				'title' => $this->l10n->t('Create bookmark'),
-				'icon' => 'BookmarkPlus',
-			],
-			'update_bookmark' => [
-				'title' => $this->l10n->t('Update bookmark'),
-				'icon' => 'BookmarkEdit',
-			],
-			'delete_bookmark' => [
-				'title' => $this->l10n->t('Delete bookmark'),
-				'icon' => 'BookmarkRemove',
-			],
-			'create_bookmark_folder' => [
-				'title' => $this->l10n->t('Create bookmark folder'),
-				'icon' => 'FolderPlus',
-			],
-			'create_circle' => [
-				'title' => $this->l10n->t('Create team'),
-				'icon' => 'AccountGroupPlus',
-			],
-			'add_member_to_circle' => [
-				'title' => $this->l10n->t('Add member to team'),
-				'icon' => 'AccountPlus',
-			],
-			'remove_member_from_circle' => [
-				'title' => $this->l10n->t('Remove member from team'),
-				'icon' => 'AccountRemove',
-			],
-			'update_circle' => [
-				'title' => $this->l10n->t('Update team'),
-				'icon' => 'AccountGroupEdit',
-			],
-			'delete_circle' => [
-				'title' => $this->l10n->t('Delete team'),
-				'icon' => 'AccountGroupRemove',
-			],
-			'share_with_circle' => [
-				'title' => $this->l10n->t('Share with team'),
-				'icon' => 'ShareVariant',
-			],
-			'create_form' => [
-				'title' => $this->l10n->t('Create form'),
-				'icon' => 'FormTextbox',
-			],
-			'add_question_to_form' => [
-				'title' => $this->l10n->t('Add question to form'),
-				'icon' => 'CommentPlus',
-			],
-			'delete_form' => [
-				'title' => $this->l10n->t('Delete form'),
-				'icon' => 'Delete',
-			],
-			'update_form_settings' => [
-				'title' => $this->l10n->t('Update form settings'),
-				'icon' => 'Cog',
-			],
-			'share_with_user' => [
-				'title' => $this->l10n->t('Share with user'),
-				'icon' => 'AccountShare',
-			],
-			'share_with_group' => [
-				'title' => $this->l10n->t('Share with group'),
-				'icon' => 'AccountGroup',
-			],
-			'update_share_permissions' => [
-				'title' => $this->l10n->t('Update share permissions'),
-				'icon' => 'LockOpen',
-			],
-			'delete_share' => [
-				'title' => $this->l10n->t('Delete share'),
-				'icon' => 'Delete',
-			],
-		];
 	}
 
 	private function improveAgencyActionNames(array $actions): array {
 		return array_map(function ($action) {
-			if (isset($action->name, $this->agencyActionData[$action->name])) {
-				if (isset($this->agencyActionData[$action->name]['icon'])) {
-					$action->icon = $this->agencyActionData[$action->name]['icon'];
+			if (isset($action->name)) {
+				$icon = $this->agencyActionService->getActionIcon($action->name);
+				$title = $this->agencyActionService->getActionTitle($action->name);
+				if ($icon !== null) {
+					$action->icon = $icon;
 				}
-				if (isset($this->agencyActionData[$action->name]['title'])) {
-					$action->name = $this->agencyActionData[$action->name]['title'];
+				if ($title !== null) {
+					$action->name = $title;
 				}
 			}
 			return $action;
@@ -223,6 +106,40 @@ class ChattyLLMController extends OCSController {
 			$this->logger->warning('Failed to create a chat session', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to create a chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('Unauthorized')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
+	 * Create chat session from a message
+	 *
+	 * Create a new chat session that starts with a copy of an assistant message of another session
+	 *
+	 * @param int $sessionId The ID of the session that contains the message
+	 * @param int $messageId The ID of the assistant message
+	 * @return JSONResponse<Http::STATUS_OK, array{session: AssistantChatSession}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: Chat session has been successfully created
+	 * 400: The message is not an assistant message
+	 * 401: User is either not logged in or not found
+	 * 404: The session or the message was not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function newSessionFromMessage(int $sessionId, int $messageId): JSONResponse {
+		try {
+			$session = $this->chatService->createSessionFromMessage($this->userId, $sessionId, $messageId);
+			return new JSONResponse([
+				'session' => $session->jsonSerialize(),
+			]);
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to create a chat session from a message', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to create a chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('Unauthorized')], Http::STATUS_UNAUTHORIZED);
 		}
 	}
@@ -366,6 +283,39 @@ class ChattyLLMController extends OCSController {
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to get chat sessions', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to get chat sessions')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
+	 * Search chat messages
+	 *
+	 * Count the messages of each of the current user's chat sessions matching the search query, and get the newest matching message
+	 *
+	 * @param string $query Text to search for in the message contents (case-insensitive)
+	 * @param bool $isAssignment Whether to search only the sessions for assignments (true) or not (false) defaults to false
+	 * @return JSONResponse<Http::STATUS_OK, list<AssistantChatSearchMatch>, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 *
+	 * 200: The sessions with matching messages and their number of matches have been obtained successfully
+	 * 400: The search query is too short
+	 * 401: Not logged in
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function searchMessages(string $query, bool $isAssignment = false): JSONResponse {
+		try {
+			$sessionMatches = $this->chatService->searchMessages($this->userId, $query, $isAssignment);
+			$matches = [];
+			foreach ($sessionMatches as $sessionId => $sessionMatch) {
+				$matches[] = ['session_id' => $sessionId, 'count' => $sessionMatch['count'], 'last_match_id' => $sessionMatch['last_match_id']];
+			}
+			return new JSONResponse($matches);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to search chat messages', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to search chat messages')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
 		}
@@ -542,14 +492,46 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
+	 * Cancel a scheduled task run
+	 *
+	 * End a scheduled task run that waits for its actions to be confirmed, instead of asking the agent to go on without them
+	 *
+	 * @param int $sessionId The session ID of the scheduled task
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatMessage, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: The run has been cancelled, the message telling so is returned
+	 * 401: Not logged in
+	 * 404: Session was not found
+	 * 400: The session is no scheduled task, has no run waiting for a confirmation or is generating a message
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function cancelAssignmentRun(int $sessionId): JSONResponse {
+		try {
+			$message = $this->chatService->cancelAssignmentRun($this->userId, $sessionId);
+			return new JSONResponse($message->jsonSerialize());
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to cancel the scheduled task run', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to cancel the scheduled task run')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
 	 * Regenerate response for a message
 	 *
 	 * Delete the message with the given message ID and all following ones,
-	 * then schedule a task to generate a new message for the session
+	 * then schedule a task to generate a new message for the session.
+	 * The runs of a scheduled task cannot be regenerated.
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
-	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>|JSONResponse<Http::STATUS_BAD_REQUEST, array{error: string, userFacingErrorMessage: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
 	 * @throws MultipleObjectsReturnedException
@@ -558,14 +540,13 @@ class ChattyLLMController extends OCSController {
 	 * 200: The task has been successfully scheduled
 	 * 401: Not logged in
 	 * 404: Session was not found
-	 * 400: Task was not scheduled
+	 * 400: The message cannot be regenerated, e.g. because the session belongs to a scheduled task, or the task was not scheduled, the message is not deleted then
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
 	public function regenerateForSession(int $sessionId, int $messageId): JSONResponse {
 		try {
-			$this->chatService->deleteSessionMessage($this->userId, $sessionId, $messageId);
-			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, 0);
+			$taskId = $this->chatService->regenerateMessage($this->userId, $sessionId, $messageId);
 			return new JSONResponse(['taskId' => $taskId]);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);
@@ -574,6 +555,8 @@ class ChattyLLMController extends OCSController {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
 			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		} catch (RegenerationRefusedException $e) {
+			return new JSONResponse(['error' => $e->getMessage(), 'userFacingErrorMessage' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (BadRequestException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}

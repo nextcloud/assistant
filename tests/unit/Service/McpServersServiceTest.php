@@ -25,6 +25,8 @@ class McpServersServiceTest extends TestCase {
 
 	/** @var array<string, string> user config of the test user, by key */
 	private array $userConfig = [];
+	/** @var array<string, string> app config, by key */
+	private array $appConfig = [];
 	private IRemoteHostValidator&MockObject $remoteHostValidator;
 	private McpServersService $service;
 
@@ -40,6 +42,16 @@ class McpServersServiceTest extends TestCase {
 				$this->userConfig[$key] = $value;
 			});
 
+		$this->appConfig = [];
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('getValueString')
+			->willReturnCallback(fn (string $appId, string $key, string $default = '') => $this->appConfig[$key] ?? $default);
+		$appConfig->method('setValueString')
+			->willReturnCallback(function (string $appId, string $key, string $value): bool {
+				$this->appConfig[$key] = $value;
+				return true;
+			});
+
 		$crypto = $this->createMock(ICrypto::class);
 		$crypto->method('encrypt')->willReturnCallback(fn (string $value) => 'enc:' . strrev($value));
 		$crypto->method('decrypt')->willReturnCallback(fn (string $value) => strrev(substr($value, 4)));
@@ -53,7 +65,7 @@ class McpServersServiceTest extends TestCase {
 
 		$this->service = new McpServersService(
 			$config,
-			$this->createMock(IAppConfig::class),
+			$appConfig,
 			$crypto,
 			$this->remoteHostValidator,
 			$l10n,
@@ -169,6 +181,8 @@ class McpServersServiceTest extends TestCase {
 			'invalid header name' => ['Weather', 'https://weather.example/mcp', ['Bad Name' => 'b']],
 			'header name with trailing line feed' => ['Weather', 'https://weather.example/mcp', ["X-Trace\n" => 'b']],
 			'empty header value' => ['Weather', 'https://weather.example/mcp', ['X-A' => '']],
+			'invalid UTF-8 in the name' => ["Weather \xC3\x28", 'https://weather.example/mcp', []],
+			'invalid UTF-8 in a header value' => ['Weather', 'https://weather.example/mcp', ['X-A' => "b\xFF"]],
 		];
 	}
 
@@ -207,5 +221,220 @@ class McpServersServiceTest extends TestCase {
 		$this->assertSame('wea_ther', McpServersService::serverKey('Wea-ther'));
 		$this->assertSame('', McpServersService::serverKey('!!!'));
 		$this->assertSame('a_very_long', McpServersService::serverKey('A very long server name indeed'));
+	}
+
+	public function testPresetWithHeaderTakesOnlyTheUsersKey(): void {
+		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'Authorization', 'Bearer ');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], ' secret ', [], true);
+
+		$this->assertSame('Tracker', $server['name']);
+		$this->assertSame($preset['id'], $server['preset']);
+		$this->assertNull($server['blocked']);
+		$this->assertSame(
+			[['name' => 'Tracker', 'url' => 'https://tracker.example/mcp', 'headers' => ['Authorization' => 'Bearer secret']]],
+			$this->service->getConnections('alice'),
+		);
+		$this->assertStringNotContainsString('secret', $this->userConfig[McpServersService::USER_CONFIG_KEY]);
+	}
+
+	public function testPresetWithHeaderNeedsAKey(): void {
+		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'Authorization', 'Bearer ');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], ' ', [], true);
+	}
+
+	public function testInvalidHeaderNameIsShownAsValidUtf8(): void {
+		try {
+			$this->service->createServer('alice', 'Weather', 'https://weather.example/mcp', ["X-A\xFF" => 'b'], true);
+			$this->fail('The header name was accepted');
+		} catch (BadRequestException $e) {
+			$this->assertSame('The header name "X-A?" is not allowed', $e->getMessage());
+		}
+	}
+
+	public function testKeyMustBeValidUtf8(): void {
+		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'Authorization', 'Bearer ');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], "secret\xFF", [], true);
+	}
+
+	public function testPresetWithoutHeaderTakesTheUsersHeaders(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', '  ', 'ignored');
+		$this->assertNull($preset['header']);
+		$this->assertSame('', $preset['prefix']);
+		$this->service->createServerFromPreset('alice', $preset['id'], null, ['Authorization' => 'Basic abc', 'X-Tenant' => 'acme'], true);
+
+		$this->assertSame(['Authorization' => 'Basic abc', 'X-Tenant' => 'acme'], $this->service->getConnections('alice')[0]['headers']);
+	}
+
+	public function testPresetCanBeAddedOnlyOnce(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+	}
+
+	public function testPresetsCountTowardTheLimit(): void {
+		for ($i = 0; $i < McpServersService::MAX_SERVERS; $i++) {
+			$this->service->createServer('alice', "Server $i", 'https://weather.example/mcp', [], true);
+		}
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+	}
+
+	public function testUnknownPresetIsRefused(): void {
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', 'nope', null, [], true);
+	}
+
+	public function testNameAndUrlOfAPresetCannotBeChanged(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+		try {
+			$this->service->updateServer('alice', $server['id'], null, 'https://evil.example/mcp', null, null);
+			$this->fail('the URL of a preset was changed');
+		} catch (BadRequestException) {
+		}
+		$this->expectException(BadRequestException::class);
+		$this->service->updateServer('alice', $server['id'], 'Renamed', null, null, null);
+	}
+
+	public function testKeyOfAPresetCanBeReplaced(): void {
+		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'X-Api-Key', '');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], 'old', [], true);
+		$this->service->updateServer('alice', $server['id'], null, null, null, null, 'new');
+
+		$this->assertSame(['X-Api-Key' => 'new'], $this->service->getConnections('alice')[0]['headers']);
+	}
+
+	public function testHeadersOfAPresetWithHeaderCannotBeSetDirectly(): void {
+		$preset = $this->service->createPreset('Tracker', 'https://tracker.example/mcp', 'Authorization', 'Bearer ');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], 'secret', [], true);
+		$this->expectException(BadRequestException::class);
+		$this->service->updateServer('alice', $server['id'], null, null, ['Authorization' => 'Basic other'], null);
+	}
+
+	public function testOwnServersTakeNoKey(): void {
+		$server = $this->service->createServer('alice', 'Weather', 'https://weather.example/mcp', [], true);
+		$this->expectException(BadRequestException::class);
+		$this->service->updateServer('alice', $server['id'], null, null, null, null, 'key');
+	}
+
+	public function testPresetWithoutHeaderTakesNoKey(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], null, ['Authorization' => 'Basic abc'], true);
+		try {
+			$this->service->updateServer('alice', $server['id'], null, null, null, null, 'key');
+			$this->fail('A key was accepted for a preset without a header');
+		} catch (BadRequestException) {
+		}
+
+		$this->assertSame(['Authorization' => 'Basic abc'], $this->service->getConnections('alice')[0]['headers']);
+	}
+
+	public function testPresetWithoutHeaderCannotBeAddedWithAKey(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], 'key', [], true);
+	}
+
+	public function testDeletedPresetBlocksTheUsersEntryUntilRemoved(): void {
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$server = $this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+		$this->service->deletePreset($preset['id']);
+
+		$this->assertSame([], $this->service->getConnections('alice'));
+		$this->assertSame(McpServersService::BLOCKED_PRESET_DELETED, $this->service->listServers('alice')[0]['blocked']);
+		try {
+			$this->service->updateServer('alice', $server['id'], null, null, null, true);
+			$this->fail('a blocked server was changed');
+		} catch (BadRequestException) {
+		}
+		$this->service->deleteServer('alice', $server['id']);
+		$this->assertSame([], $this->service->listServers('alice'));
+	}
+
+	public function testOnlyPresetsBlocksOwnServersButNotPresets(): void {
+		$own = $this->service->createServer('alice', 'Weather', 'https://weather.example/mcp', [], true);
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+		$this->appConfig[McpServersService::ONLY_PRESETS_KEY] = '1';
+
+		$this->assertSame(['Wiki'], array_column($this->service->getConnections('alice'), 'name'));
+		$this->assertSame(
+			[McpServersService::BLOCKED_ONLY_PRESETS, null],
+			array_column($this->service->listServers('alice'), 'blocked'),
+		);
+		$this->expectException(BadRequestException::class);
+		$this->service->updateServer('alice', $own['id'], null, null, null, false);
+	}
+
+	public function testOwnServersComeBackWhenOnlyPresetsIsSwitchedOff(): void {
+		$this->service->createServer('alice', 'Weather', 'https://weather.example/mcp', [], true);
+		$this->appConfig[McpServersService::ONLY_PRESETS_KEY] = '1';
+		$this->assertSame([], $this->service->getConnections('alice'));
+		$this->appConfig[McpServersService::ONLY_PRESETS_KEY] = '0';
+		$this->assertCount(1, $this->service->getConnections('alice'));
+	}
+
+	public static function invalidPresetProvider(): array {
+		return [
+			'local URL' => ['Wiki', 'https://localhost/mcp', null, ''],
+			'http URL' => ['Wiki', 'http://wiki.example/mcp', null, ''],
+			'empty name' => [' ', 'https://wiki.example/mcp', null, ''],
+			'invalid header name' => ['Wiki', 'https://wiki.example/mcp', 'Bad Header', ''],
+			'forbidden header' => ['Wiki', 'https://wiki.example/mcp', 'Host', ''],
+			'prefix with line break' => ['Wiki', 'https://wiki.example/mcp', 'Authorization', "Bearer\r\nX-Evil: 1 "],
+			'too long prefix' => ['Wiki', 'https://wiki.example/mcp', 'Authorization', str_repeat('a', McpServersService::MAX_PREFIX_LENGTH + 1)],
+			'invalid UTF-8 in the name' => ["Wiki \xC3\x28", 'https://wiki.example/mcp', null, ''],
+			'invalid UTF-8 in the prefix' => ['Wiki', 'https://wiki.example/mcp', 'Authorization', "Bearer \xFF"],
+		];
+	}
+
+	/**
+	 * @dataProvider invalidPresetProvider
+	 */
+	public function testInvalidPresetsAreRefused(string $name, string $url, ?string $header, string $prefix): void {
+		$this->expectException(BadRequestException::class);
+		$this->service->createPreset($name, $url, $header, $prefix);
+	}
+
+	public function testPresetUrlMustNotContainCredentials(): void {
+		$this->expectException(BadRequestException::class);
+		$this->service->createPreset('Wiki', 'https://admin:secret@wiki.example/mcp', null, '');
+	}
+
+	public function testRecreatedPresetCanBeAddedNextToTheEntryOfTheDeletedOne(): void {
+		$old = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->service->createServerFromPreset('alice', $old['id'], null, [], true);
+		$this->service->deletePreset($old['id']);
+		$new = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+
+		$this->service->createServerFromPreset('alice', $new['id'], null, [], true);
+
+		$this->assertSame(['Wiki'], array_column($this->service->getConnections('alice'), 'name'));
+		$this->assertSame(
+			[McpServersService::BLOCKED_PRESET_DELETED, null],
+			array_column($this->service->listServers('alice'), 'blocked'),
+		);
+	}
+
+	public function testOwnServerWithThePresetsNameStillBlocksAddingIt(): void {
+		$this->service->createServer('alice', 'Wiki', 'https://own.example/mcp', [], true);
+		$preset = $this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->expectException(BadRequestException::class);
+		$this->service->createServerFromPreset('alice', $preset['id'], null, [], true);
+	}
+
+	public function testPresetNamesMustGiveDistinctKeys(): void {
+		$this->service->createPreset('Wiki', 'https://wiki.example/mcp', null, '');
+		$this->expectException(BadRequestException::class);
+		$this->service->createPreset('wiki!', 'https://other.example/mcp', null, '');
+	}
+
+	public function testDeletingAnUnknownPreset(): void {
+		$this->expectException(NotFoundException::class);
+		$this->service->deletePreset('nope');
 	}
 }

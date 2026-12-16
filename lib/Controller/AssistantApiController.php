@@ -277,7 +277,7 @@ class AssistantApiController extends OCSController {
 	 * Get information about a file of the current user
 	 *
 	 * @param int $fileId The file ID for which the info is requested
-	 * @return DataResponse<Http::STATUS_OK, array{name: string, path: string, owner: string, size: int}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{name: string, path: string, owner: string, size: int, mimetype: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
 	 *
 	 * 200: The file info is returned
 	 * 404: The file was not found

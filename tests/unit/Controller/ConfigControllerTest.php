@@ -206,4 +206,14 @@ class ConfigControllerTest extends TestCase {
 		])->getStatus());
 		self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->getConfigValue(McpServersService::USER_CONFIG_KEY)->getStatus());
 	}
+
+	public function testMcpServerPresetsCannotBeSetAsPlainAdminConfig(): void {
+		$this->appConfig->expects(self::never())->method('setValueString');
+
+		self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->setAdminConfig([
+			'mcp_only_presets' => '1',
+			McpServersService::PRESETS_KEY => '[{"url": "https://127.0.0.1"}]',
+		])->getStatus());
+		self::assertCount(0, $this->auditEvents);
+	}
 }

@@ -1,16 +1,19 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2025 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import { registerFileAction, Permission, FileType } from '@nextcloud/files'
 import { loadState } from '@nextcloud/initial-state'
+import axios from '@nextcloud/axios'
+import { generateOcsUrl } from '@nextcloud/router'
 
 import CreationSvgIcon from '@mdi/svg/svg/creation.svg?raw'
 import SummarizeSymbol from '@material-symbols/svg-700/outlined/summarize.svg?raw'
 import TTSSymbol from '@material-symbols/svg-700/outlined/text_to_speech.svg?raw'
 import STTSymbol from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
-import { VALID_AUDIO_MIME_TYPES, VALID_TEXT_MIME_TYPES, VALID_VIDEO_MIME_TYPES } from '../constants.js'
+import { VALID_AUDIO_AND_VIDEO_MIME_TYPES, VALID_TEXT_MIME_TYPES } from '../constants.js'
+import { isMimeTypeAccepted } from '../utils.js'
 
 const actionIgnoreLists = [
 	'trashbin',
@@ -28,7 +31,7 @@ function registerGroupAction(mimeTypes) {
 				&& nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
-				&& nodes.every(({ mime }) => mimeTypes.includes(mime))
+				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, mimeTypes))
 		},
 		iconSvgInline: () => CreationSvgIcon,
 		order: 0,
@@ -57,8 +60,6 @@ function registerSummarizeAction() {
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2text:summary', { fileId: node.fileid })
 			try {
@@ -96,8 +97,6 @@ function registerTtsAction() {
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:text2speech', { fileId: node.fileid })
 			try {
@@ -105,7 +104,7 @@ function registerTtsAction() {
 				showSuccess(
 					t('assistant', 'Text-to-Speech AI task submitted.') + '\n'
 					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Generate speech" menu.'),
+					+ t('assistant', 'It can also be checked in the Assistant in the "Work with media -> Generate speech" menu.'),
 				)
 			} catch (error) {
 				console.error(error)
@@ -122,21 +121,19 @@ function registerSttAction() {
 		id: 'assistant-stt',
 		parent: 'assistant-group',
 		displayName: ({ nodes }) => {
-			return t('assistant', 'Transcribe audio using AI')
+			return t('assistant', 'Transcribe media using AI')
 		},
 		enabled({ nodes, view }) {
 			return !actionIgnoreLists.includes(view.id)
 				&& nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
-				&& nodes.every(({ mime }) => VALID_AUDIO_MIME_TYPES.includes(mime))
+				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, VALID_AUDIO_AND_VIDEO_MIME_TYPES))
 		},
 		iconSvgInline: () => STTSymbol,
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text', { fileId: node.fileid })
 			try {
@@ -144,7 +141,7 @@ function registerSttAction() {
 				showSuccess(
 					t('assistant', 'Transcription AI task submitted.') + '\n'
 					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Transcribe audio" menu.'),
+					+ t('assistant', 'It can also be checked in the Assistant in the "Work with media -> Transcribe media" menu.'),
 				)
 			} catch (error) {
 				console.error(error)
@@ -168,14 +165,12 @@ function registerSttSubtitlesAction() {
 				&& nodes.length === 1
 				&& !nodes.some(({ permissions }) => (permissions & Permission.READ) === 0)
 				&& nodes.every(({ type }) => type === FileType.File)
-				&& nodes.every(({ mime }) => VALID_AUDIO_MIME_TYPES.includes(mime) || VALID_VIDEO_MIME_TYPES.includes(mime))
+				&& nodes.every(({ mime }) => isMimeTypeAccepted(mime, VALID_AUDIO_AND_VIDEO_MIME_TYPES))
 		},
 		iconSvgInline: () => STTSymbol,
 		order: 0,
 		async exec({ nodes }) {
 			const node = nodes[0]
-			const { default: axios } = await import('@nextcloud/axios')
-			const { generateOcsUrl } = await import('@nextcloud/router')
 			const { showError, showSuccess } = await import('@nextcloud/dialogs')
 			const url = generateOcsUrl('/apps/assistant/api/v1/file-action/{fileId}/core:audio2text:subtitles', { fileId: node.fileid })
 			try {
@@ -183,7 +178,7 @@ function registerSttSubtitlesAction() {
 				showSuccess(
 					t('assistant', 'AI subtitles task submitted.') + '\n'
 					+ t('assistant', 'You will be notified when it is ready.') + '\n'
-					+ t('assistant', 'It can also be checked in the Assistant in the "Work with audio -> Generate subtitles" menu.'),
+					+ t('assistant', 'It can also be checked in the Assistant in the "Work with media -> Generate subtitles" menu.'),
 				)
 			} catch (error) {
 				console.error(error)
@@ -198,21 +193,24 @@ function registerSttSubtitlesAction() {
 const assistantEnabled = loadState('assistant', 'assistant-enabled', false)
 const summarizeAvailable = loadState('assistant', 'summarize-available', false)
 const sttAvailable = loadState('assistant', 'stt-available', false)
+const sttSubtitlesAvailable = loadState('assistant', 'stt-subtitles-available', false)
 const ttsAvailable = loadState('assistant', 'tts-available', false)
 
 if (assistantEnabled) {
-	if (summarizeAvailable || sttAvailable || ttsAvailable) {
+	if (summarizeAvailable || sttAvailable || sttSubtitlesAvailable || ttsAvailable) {
 		const groupMimeTypes = []
 		if (summarizeAvailable || ttsAvailable) {
 			groupMimeTypes.push(...VALID_TEXT_MIME_TYPES)
 		}
-		if (sttAvailable) {
-			groupMimeTypes.push(...VALID_AUDIO_MIME_TYPES)
+		if (sttAvailable || sttSubtitlesAvailable) {
+			groupMimeTypes.push(...VALID_AUDIO_AND_VIDEO_MIME_TYPES)
 		}
 		registerGroupAction(groupMimeTypes)
 	}
 	if (sttAvailable) {
 		registerSttAction()
+	}
+	if (sttSubtitlesAvailable) {
 		registerSttSubtitlesAction()
 	}
 	if (summarizeAvailable) {

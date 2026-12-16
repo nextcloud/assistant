@@ -1,10 +1,12 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
 import { generateOcsUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
+
+import { PLAYLIST_MIME_TYPES } from './constants.js'
 
 const uploadEndpointUrl = generateOcsUrl('/apps/assistant/api/v1/input-file')
 
@@ -28,6 +30,55 @@ export function parseSpecialSymbols(text) {
 		.replace(/^\s+|\s+$/g, '') // remove trailing and leading whitespaces
 		.replace(/\r\n|\n|\r/gm, '\n') // remove line breaks
 	return text
+}
+
+/**
+ * Turn the HTML of an NcRichContenteditable into the text it shows.
+ * NcRichContenteditable's own parseContent decodes &nbsp; and &amp; only, so a typed < or >
+ * would reach the task as &lt; or &gt;. Here the tags are removed first and every entity is
+ * decoded once afterwards, so a typed "<" and a typed "&lt;" stay distinct.
+ * FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
+ * Remove together with the "&" escape in TextInput's editorValue once fixed.
+ *
+ * @param {string} html The innerHTML of the contenteditable element
+ * @return {string}
+ */
+export function richEditorHtmlToText(html) {
+	const withoutTags = html
+		.replace(/<br>/gmi, '\n')
+		.replace(/<\/div>/gmi, '\n')
+		// Stops at the first ">", which is enough here: the editor only takes plain text (plaintext-only,
+		// or pasting (not dropping) as text where that is unsupported) and gets no user data for mention
+		// bubbles, so no markup with attributes reaches it
+		.replace(/<[^>]*>/gm, '')
+	const textarea = document.createElement('textarea')
+	textarea.innerHTML = withoutTags
+	return textarea.value
+		.replace(/\u00a0/gm, ' ')
+		.replace(/^\n$/, '')
+}
+
+/**
+ * Playlists are text files, so a wildcard like 'audio/*' does not cover them.
+ *
+ * @param {string} mime The MIME type to check
+ * @param {string[]} acceptedTypes Accepted MIME types, which may use a wildcard subtype like 'video/*'
+ */
+export function isMimeTypeAccepted(mime, acceptedTypes) {
+	return acceptedTypes.some((accepted) => accepted === mime
+		|| (accepted.endsWith('/*') && mime.startsWith(accepted.slice(0, -1)) && !PLAYLIST_MIME_TYPES.includes(mime)))
+}
+
+/**
+ * Files without a known type are accepted. Some browsers report the generic
+ * 'application/octet-stream' for files they do not recognize, so it counts as unknown.
+ *
+ * @param {string[]} mimeTypes The MIME types of the files the user picked
+ * @param {string[]|undefined} acceptedTypes Accepted MIME types, everything is accepted if empty
+ */
+export function areInputFileTypesAccepted(mimeTypes, acceptedTypes) {
+	return !acceptedTypes?.length
+		|| mimeTypes.every((mime) => !mime || mime === 'application/octet-stream' || isMimeTypeAccepted(mime, acceptedTypes))
 }
 
 export function uploadInputFile(file) {

@@ -5,6 +5,10 @@
 <template>
 	<div class="container" @keydown="onKeydownCancelGeneration">
 		<NcAppNavigation>
+			<template #search>
+				<NcAppNavigationSearch v-model="searchQuery"
+					:label="t('assistant', 'Search messages…')" />
+			</template>
 			<NcAppNavigationList>
 				<NcAppNavigationNew v-if="!isAssignment && !deletionMode"
 					:text="t('assistant', 'New conversation')"
@@ -14,7 +18,7 @@
 						<PlusIcon :size="20" />
 					</template>
 				</NcAppNavigationNew>
-				<NcButton v-if="!isAssignment && !deletionMode && (sessions?.length ?? 0) > 0"
+				<NcButton v-if="!isAssignment && !deletionMode && (displayedSessions?.length ?? 0) > 0"
 					class="deletion-mode-button"
 					variant="secondary"
 					@click="enterDeletionMode()">
@@ -48,11 +52,25 @@
 						{{ deleteSelectedLabel }}
 					</NcButton>
 				</div>
+				<p v-if="searchQueryTooShort" class="search-status">
+					{{ searchQueryTooShortHint }}
+				</p>
+				<p v-else-if="searchLoading && searchResults !== null" class="search-status">
+					<NcLoadingIcon :size="16" />
+					{{ t('assistant', 'Updating results…') }}
+				</p>
 				<div v-if="sessions == null" class="unloaded-sessions">
 					<NcLoadingIcon :size="30" />
 					{{ isAssignment ? t('assistant', 'Loading scheduled tasks…') : t('assistant', 'Loading conversations…') }}
 				</div>
-				<div v-else-if="sessions != null && sessions.length === 0" class="unloaded-sessions">
+				<div v-else-if="isSearching && searchResults === null" class="unloaded-sessions">
+					<NcLoadingIcon :size="30" />
+					{{ t('assistant', 'Searching messages…') }}
+				</div>
+				<div v-else-if="isSearching && displayedSessions.length === 0" class="unloaded-sessions">
+					{{ isAssignment ? t('assistant', 'No scheduled tasks with matching messages') : t('assistant', 'No conversations with matching messages') }}
+				</div>
+				<div v-else-if="sessions.length === 0" class="unloaded-sessions">
 					{{ isAssignment ? t('assistant', 'No scheduled tasks yet') : t('assistant', 'No conversations yet') }}
 				</div>
 				<template v-else>
@@ -63,6 +81,7 @@
 							:session="session"
 							:name="getSessionTitle(session)"
 							:active="isSessionItemActive(session)"
+							:match-count="isSearching ? searchMatchCounts[session.id] : null"
 							:organizable="!isAssignment"
 							:deleting="loading.sessionsDelete"
 							@click="onSessionItemClick(session)"
@@ -86,6 +105,7 @@
 							:session="session"
 							:name="getSessionTitle(session)"
 							:active="isSessionItemActive(session)"
+							:match-count="isSearching ? searchMatchCounts[session.id] : null"
 							:deleting="loading.sessionsDelete"
 							@click="onSessionItemClick(session)"
 							@update="updateSessionOrganization(session, $event)"
@@ -231,13 +251,9 @@
 						</NcButton>
 					</template>
 				</NoSession>
-				<NoSession v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
-					:name="t('assistant', 'Hello there! What can I help you with today?')"
-					:description="t('assistant', 'Try sending a message to spark a conversation.')">
-					<template #icon>
-						<AssistantIcon />
-					</template>
-				</NoSession>
+				<WelcomeScreen v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
+					:agency-available="agencyAvailable"
+					@select="onSuggestionSelect" />
 				<div v-else
 					class="session-area__chat-area__active-session"
 					:style="{ height: (loading.initialMessages || loading.newSession) ? '100%' : 'auto' }">
@@ -259,9 +275,13 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:can-regenerate="!isAssignment"
+						:show-chat-about="isAssignment"
+						:chat-about-message-id="chatAboutMessageId"
+						@chat-about="onChatAboutRun"
 						@regenerate="runRegenerationTask"
 						@delete="deleteMessage" />
-					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human'" class="session-area__chat-area__active-session__utility-button">
+					<div v-if="messages != null && messages.length > 0 && !loading.llmGeneration && !loading.newHumanMessage && messages[messages.length - 1]?.role === 'human' && !active?.sessionAgencyPendingActions" class="session-area__chat-area__active-session__utility-button">
 						<NcButton
 							:aria-label="t('assistant', 'Retry response generation')"
 							:disabled="loading.initialMessages || loading.llmGeneration"
@@ -274,21 +294,13 @@
 			</div>
 			<AgencyConfirmation v-if="active?.sessionAgencyPendingActions && active?.agencyAnswered === false"
 				:actions="active?.sessionAgencyPendingActions"
+				:is-assignment="isAssignment"
 				class="session-area__agency-confirmation"
 				@confirm="onAgencyAnswer(true)"
 				@reject="onAgencyAnswer(false)" />
 			<p class="session-area__disclaimer">
 				{{ t('assistant', 'Output shown here is generated by AI. Make sure to always double-check.') }}
 			</p>
-			<div v-if="agencyAvailable && (messages == null || messages.length === 0) && !isAssignment" class="session-area__agency-suggestions">
-				<NcButton v-for="suggestion in agencySuggestions"
-					:key="suggestion.message"
-					class="session-area__agency-suggestion"
-					:aria-label="suggestion.aria"
-					variant="tertiary"
-					:text="suggestion.message"
-					@click="chatContent = suggestion.message" />
-			</div>
 			<p v-if="chatContent?.length > 64_000"
 				class="session-area__disclaimer">
 				{{ t('assistant', 'Messages should not be longer than {maxLength} characters (currently {length}).', { maxLength: 64_000, length: chatContent.length }) }}
@@ -339,8 +351,6 @@ import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 
-import AssistantIcon from '../icons/AssistantIcon.vue'
-
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcActions from '@nextcloud/vue/components/NcActions'
@@ -350,6 +360,7 @@ import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCap
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcAppNavigationList from '@nextcloud/vue/components/NcAppNavigationList'
 import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
+import NcAppNavigationSearch from '@nextcloud/vue/components/NcAppNavigationSearch'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -361,6 +372,7 @@ import ConversationListItem from './ConversationListItem.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
+import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
@@ -390,6 +402,11 @@ import { requestBrowserNotificationPermission } from '../../utils.js'
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
+const SEARCH_DEBOUNCE_DELAY = 300
+// same as ChatService::MIN_SEARCH_QUERY_LENGTH
+const SEARCH_MIN_QUERY_LENGTH = 3
+// see ::highlight() at the bottom of this file
+const SEARCH_HIGHLIGHT_NAME = 'assistant-chat-search'
 const Roles = {
 	HUMAN: 'human',
 	ASSISTANT: 'assistant',
@@ -410,8 +427,6 @@ export default {
 		LightbulbOutlineIcon,
 		TimerOutlineIcon,
 
-		AssistantIcon,
-
 		NcActionButton,
 		NcCheckboxRadioSwitch,
 		NcActions,
@@ -421,6 +436,7 @@ export default {
 		NcAppNavigationItem,
 		NcAppNavigationList,
 		NcAppNavigationNew,
+		NcAppNavigationSearch,
 		NcButton,
 		NcCounterBubble,
 		NcIconSvgWrapper,
@@ -432,6 +448,7 @@ export default {
 		EditableTextField,
 		InputArea,
 		NoSession,
+		WelcomeScreen,
 	},
 
 	mixins: [navAutoCollapse],
@@ -463,9 +480,23 @@ export default {
 			selectedSessionIds: [],
 			// whether the archived conversations are shown in the list
 			archiveOpen: false,
+			// the state to restore when the search ends
+			archiveOpenBeforeSearch: false,
 			archiveSymbol: ArchiveSymbol,
 			chatContent: '',
+			// session to open once the chat replaces the scheduled tasks view
+			pendingChatSessionId: null,
+			chatAboutMessageId: null,
 			sessions: null,
+			searchQuery: '',
+			// [{ session_id: number, count: number }] for the sessions with messages matching searchedQuery, null before the first results
+			searchResults: null,
+			// the previous results stay displayed while a refined search is loading
+			searchLoading: false,
+			// the query of the last search request, the input can change while it is loading
+			searchedQuery: '',
+			searchDebounceTimeout: null,
+			searchAxiosController: null,
 			assignmentDetails: null,
 			pollCheckSessionTimeout: null,
 			pollPositionTaskId: null,
@@ -521,53 +552,6 @@ export default {
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
-			agencySuggestions: [
-				{
-					aria: t('assistant', 'Ask assistant, what\'s the weather today'),
-					message: t('assistant', 'What\'s the weather today?'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant, to create a share link for a file'),
-					message: t('assistant', 'Can you create a share link for me?'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant, to create a scheduled task to send me the weather every morning'),
-					message: t('assistant', 'Create a scheduled task to send me the weather every morning '),
-				},
-				{
-					aria: t('assistant', 'Ask assistant, which actions it can do for you'),
-					message: t('assistant', 'Which actions can you do for me?'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant for route from Munich to Berlin using public transport'),
-					message: t('assistant', 'Can you give me a route from Munich to Berlin using public transport?'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant to transcribe a media file for you'),
-					message: t('assistant', 'Transcribe a media file for me'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant to schedule an event for a Design meeting whenever you\'re free tomorrow'),
-					message: t('assistant', 'Schedule an event for a Design meeting whenever I\'m free tomorrow'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant to create a deck card in my Project board in the todo stack for creating the presentation'),
-					message: t('assistant', 'Create a deck card in my Project board in the todo stack for creating the presentation'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant to generate a slide deck about the features of Nextcloud'),
-					message: t('assistant', 'Generate a slide deck about the features of Nextcloud'),
-				},
-				{
-					aria: t('assistant', 'Ask assistant to generate an image of a puppy with a Nextcloud hat'),
-					message: t('assistant', 'Generate an image of a puppy with a Nextcloud hat'),
-				},
-			].sort(() => Math.round(Math.random() - 1)).slice(0, 2).concat(
-				{
-					aria: t('assistant', 'Ask assistant, which actions it can do for you'),
-					message: t('assistant', 'Which actions can you do for me?'),
-				},
-			),
 		}
 	},
 
@@ -590,10 +574,51 @@ export default {
 				const session = this.sessions.find(s => s.id === this.sessionIdsToDelete[0])
 				if (session) {
 					const sessionTitle = this.getSessionTitle(session)?.trim()
+					if (this.isAssignment) {
+						return t('assistant', 'Are you sure you want to delete the scheduled task "{sessionTitle}"? It will stop running and the results of its runs will be deleted.', { sessionTitle })
+					}
 					return t('assistant', 'Are you sure you want to delete "{sessionTitle}"?', { sessionTitle })
 				}
 			}
 			return n('assistant', 'Are you sure you want to delete %n conversation?', 'Are you sure you want to delete %n conversations?', this.sessionIdsToDelete.length)
+		},
+		trimmedSearchQuery() {
+			return this.searchQuery.trim()
+		},
+		isSearching() {
+			// counted in code points like mb_strlen() on the server
+			return [...this.trimmedSearchQuery].length >= SEARCH_MIN_QUERY_LENGTH
+		},
+		searchQueryTooShort() {
+			return this.trimmedSearchQuery !== '' && !this.isSearching
+		},
+		searchQueryTooShortHint() {
+			return n('assistant', 'Type at least %n character to search', 'Type at least %n characters to search', SEARCH_MIN_QUERY_LENGTH)
+		},
+		// session id => number of matching messages
+		searchMatchCounts() {
+			const counts = {}
+			for (const match of this.searchResults ?? []) {
+				counts[match.session_id] = match.count
+			}
+			return counts
+		},
+		// session id => id of the newest matching message
+		searchLastMatchIds() {
+			const ids = {}
+			for (const match of this.searchResults ?? []) {
+				ids[match.session_id] = match.last_match_id
+			}
+			return ids
+		},
+		displayedSessions() {
+			if (this.sessions === null || !this.isSearching) {
+				return this.sessions
+			}
+			return this.sessions.filter(session => this.searchMatchCounts[session.id] !== undefined)
+		},
+		highlightText() {
+			return this.isSearching && this.searchResults !== null ? this.searchedQuery : ''
 		},
 		deleteSelectedLabel() {
 			return n('assistant', 'Delete %n conversation', 'Delete %n conversations', this.selectedSessionIds.length)
@@ -607,16 +632,16 @@ export default {
 		},
 		/**
 		 * The sessions shown in the main list, pinned ones first, the others grouped by date.
-		 * Scheduled tasks are not grouped.
+		 * Scheduled tasks are not grouped. During a search, only the sessions with matching messages are included.
 		 *
 		 * @return {Array<{ id: string, name: string|null, sessions: Array }>}
 		 */
 		sessionGroups() {
-			if (this.sessions === null) {
+			if (this.displayedSessions === null) {
 				return []
 			}
 			if (this.isAssignment) {
-				return [{ id: 'all', name: null, sessions: this.sessions }]
+				return [{ id: 'all', name: null, sessions: this.displayedSessions }]
 			}
 			const startOfToday = moment().startOf('day')
 			const pinnedGroup = { id: 'pinned', name: t('assistant', 'Pinned'), sessions: [] }
@@ -627,7 +652,7 @@ export default {
 				{ id: 'month', name: t('assistant', 'Previous 30 days'), since: startOfToday.clone().subtract(30, 'days').unix() },
 				{ id: 'older', name: t('assistant', 'Older'), since: -Infinity },
 			].map(group => ({ ...group, sessions: [] }))
-			for (const session of this.sessions) {
+			for (const session of this.displayedSessions) {
 				if (session.is_archived) {
 					continue
 				}
@@ -641,10 +666,10 @@ export default {
 			return [pinnedGroup, ...dateGroups].filter(group => group.sessions.length > 0)
 		},
 		archivedSessions() {
-			if (this.sessions === null || this.isAssignment) {
+			if (this.displayedSessions === null || this.isAssignment) {
 				return []
 			}
-			return this.sessions.filter(session => session.is_archived)
+			return this.displayedSessions.filter(session => session.is_archived)
 		},
 		// the sessions that "Select all" selects: the ones shown in the list
 		selectableSessionIds() {
@@ -718,16 +743,44 @@ export default {
 				return
 			}
 
+			const session = this.active
 			await this.fetchMessages()
-			this.scrollToLastMessage()
+			// another session was opened, or this one was closed, while the messages were loading
+			if (this.active !== session) {
+				return
+			}
+			const lastMatchId = this.isSearching ? this.searchLastMatchIds[this.active.id] : undefined
+			if (lastMatchId === undefined) {
+				this.scrollToLastMessage()
+			} else {
+				await this.scrollToMessage(lastMatchId)
+			}
 
 			// start polling in case a message is currently being generated
 			this.checkSession(this.active.id, this.isAssignment)
 		},
+		searchQuery() {
+			this.scheduleSearch()
+		},
+		highlightText() {
+			this.updateSearchHighlight()
+		},
+		isSearching(searching) {
+			// show the matching archived conversations too
+			if (searching) {
+				this.archiveOpenBeforeSearch = this.archiveOpen
+				this.archiveOpen = true
+			} else {
+				this.archiveOpen = this.archiveOpenBeforeSearch
+			}
+		},
 		async isAssignment() {
+			this.searchQuery = ''
 			this.active = null
 			clearTimeout(this.pollCheckSessionTimeout)
-			await this.fetchSessionsAndRestoreLast()
+			const sessionId = this.isAssignment ? null : this.pendingChatSessionId
+			this.pendingChatSessionId = null
+			await this.fetchSessionsAndRestoreLast(sessionId)
 		},
 		archiveOpen(open) {
 			// hidden conversations must not be deleted with the selection
@@ -745,6 +798,11 @@ export default {
 		},
 	},
 
+	created() {
+		// not reactive, see updateSearchHighlight
+		this.highlightObserver = null
+	},
+
 	beforeUnmount() {
 		// @nextcloud/notify_push provides no way to unregister a listener: the
 		// push handlers below become no-ops instead of touching a dead component
@@ -760,6 +818,12 @@ export default {
 		if (this.pollCheckSessionTimeout) {
 			clearTimeout(this.pollCheckSessionTimeout)
 		}
+		clearTimeout(this.searchDebounceTimeout)
+		this.searchAxiosController?.abort()
+		this.highlightObserver?.disconnect()
+		if (typeof CSS !== 'undefined' && CSS.highlights) {
+			CSS.highlights.delete(SEARCH_HIGHLIGHT_NAME)
+		}
 	},
 
 	async mounted() {
@@ -768,6 +832,13 @@ export default {
 	},
 
 	methods: {
+		onSuggestionSelect(message) {
+			this.chatContent = message
+			this.$nextTick(() => {
+				this.$refs.inputComponent?.focus()
+			})
+		},
+
 		async openAgentFolder(folder) {
 			// open the window synchronously so popup blockers don't interfere
 			const win = window.open('', '_blank')
@@ -797,6 +868,8 @@ export default {
 				if (this.pollCheckSessionTimeout) {
 					clearTimeout(this.pollCheckSessionTimeout)
 				}
+				const session = this.active
+				const agencyAnswerSeq = session.agencyAnswerSeq
 				const checkSessionResponse = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
 				const checkSessionResponseData = checkSessionResponse.data
 				if (checkSessionResponseData?.sessionTitle && checkSessionResponseData?.sessionTitle !== this.active.title) {
@@ -806,8 +879,13 @@ export default {
 				console.debug('check session response:', checkSessionResponseData)
 				this.active.is_remembered = checkSessionResponseData?.is_remembered
 				// update the pending actions when switching conversations
-				this.active.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
-				this.active.agencyAnswered = false
+				// until an answer to a card is handled, the stored actions are the ones it answered,
+				// also in a response to a check that started before the answer
+				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
+					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
+					// while an answer is generated, the card waits for it
+					session.agencyAnswered = checkSessionResponseData.messageTaskId !== null
+				}
 				if (checkSessionResponseData.messageTaskId !== null) {
 					try {
 						this.loading.llmGeneration = true
@@ -839,6 +917,8 @@ export default {
 							this.focusOnInputField()
 						}
 					} catch (error) {
+						// a run that did not answer still waits for its actions to be confirmed
+						this.offerAgencyActionsAgain(sessionId)
 						if (error instanceof TaskPollCancelledError) {
 							return
 						}
@@ -904,6 +984,34 @@ export default {
 				document.querySelector('#message' + lastIdx)?.scrollIntoView()
 				document.querySelector('#message-streaming')?.scrollIntoView()
 				document.querySelector('#message-placeholder')?.scrollIntoView()
+			})
+			this.focusOnInputField()
+		},
+		/**
+		 * Load older messages until the given one is loaded, then scroll to it.
+		 * Scrolls to the last message if it cannot be loaded.
+		 *
+		 * @param {number} messageId The message to show
+		 */
+		async scrollToMessage(messageId) {
+			const sessionId = this.active.id
+			const isLoaded = () => this.messages?.some(message => message.id === messageId)
+			while (!isLoaded() && !this.allMessagesLoaded && this.active?.id === sessionId) {
+				this.msgCursor += this.msgLimit
+				if (!await this.fetchMessages(true)) {
+					break
+				}
+			}
+			if (this.active?.id !== sessionId) {
+				return
+			}
+			if (!isLoaded()) {
+				this.scrollToLastMessage()
+				return
+			}
+			this.$nextTick(() => {
+				const index = this.messages.findIndex(message => message.id === messageId)
+				document.querySelector('#message' + index)?.scrollIntoView({ block: 'center' })
 			})
 			this.focusOnInputField()
 		},
@@ -1046,7 +1154,7 @@ export default {
 			// sending a message if there are pending actions means the user rejected the actions
 			// so we can consider the agency confirmation answered
 			if (this.active.sessionAgencyPendingActions) {
-				this.active.agencyAnswered = true
+				this.markAgencyAnswered()
 			}
 
 			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
@@ -1069,7 +1177,7 @@ export default {
 			// sending a message if there are pending actions means the user rejected the actions
 			// so we can consider the agency confirmation answered
 			if (this.active.sessionAgencyPendingActions) {
-				this.active.agencyAnswered = true
+				this.markAgencyAnswered()
 			}
 
 			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
@@ -1284,6 +1392,7 @@ export default {
 			if (this.allSessionsSelected) {
 				this.selectedSessionIds = []
 			} else {
+				// only the displayed sessions: the ones hidden by the search or in the closed archive should not be deleted unnoticed
 				this.selectedSessionIds = [...this.selectableSessionIds]
 			}
 		},
@@ -1318,6 +1427,93 @@ export default {
 			} finally {
 				this.loading.sessionsDelete = false
 				this.sessionIdsToDelete = null
+			}
+		},
+
+		scheduleSearch() {
+			clearTimeout(this.searchDebounceTimeout)
+			this.searchAxiosController?.abort()
+			this.searchAxiosController = null
+			// sessions hidden by the new search must not stay selected for deletion
+			this.selectedSessionIds = []
+			if (!this.isSearching) {
+				this.searchResults = null
+				this.searchedQuery = ''
+				this.searchLoading = false
+				return
+			}
+			this.searchLoading = true
+			this.searchDebounceTimeout = setTimeout(this.searchMessages, SEARCH_DEBOUNCE_DELAY)
+		},
+
+		// The matches are highlighted with the CSS Custom Highlight API: the messages are rendered as markdown
+		// by NcRichText, so wrapping the matches in <mark> elements would mean modifying DOM nodes owned by Vue.
+		// Browsers without the API display the messages without highlighting.
+		updateSearchHighlight() {
+			if (typeof CSS === 'undefined' || !CSS.highlights) {
+				return
+			}
+			this.highlightObserver?.disconnect()
+			this.highlightObserver = null
+			CSS.highlights.delete(SEARCH_HIGHLIGHT_NAME)
+			const chatArea = this.$refs.chatArea
+			const query = this.highlightText.toLowerCase()
+			if (query === '' || !chatArea) {
+				return
+			}
+
+			const highlight = () => {
+				const ranges = []
+				for (const content of chatArea.querySelectorAll('.message__content')) {
+					// a match spanning several text nodes (like "foo bar" in "foo **bar**") is not found
+					const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+					for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+						const text = node.data.toLowerCase()
+						// lowercasing some characters changes the text length, the offsets would be wrong
+						if (text.length !== node.data.length) {
+							continue
+						}
+						for (let index = text.indexOf(query); index !== -1; index = text.indexOf(query, index + query.length)) {
+							const range = new Range()
+							range.setStart(node, index)
+							range.setEnd(node, index + query.length)
+							ranges.push(range)
+						}
+					}
+				}
+				CSS.highlights.set(SEARCH_HIGHLIGHT_NAME, new Highlight(...ranges))
+			}
+			highlight()
+			// re-highlight when the displayed messages change: other session, older messages loaded, streaming,
+			// NcRichText rendering asynchronously...
+			this.highlightObserver = new MutationObserver(highlight)
+			this.highlightObserver.observe(chatArea, { childList: true, subtree: true, characterData: true })
+		},
+
+		async searchMessages() {
+			const query = this.trimmedSearchQuery
+			const controller = new AbortController()
+			this.searchAxiosController = controller
+			try {
+				const response = await axios.get(getChatURL('/search'), {
+					params: { query, isAssignment: this.isAssignment },
+					signal: controller.signal,
+				})
+				this.searchedQuery = query
+				this.searchResults = response.data
+			} catch (error) {
+				if (isCancel(error)) {
+					return
+				}
+				console.error('searchMessages error:', error)
+				this.searchedQuery = query
+				this.searchResults = []
+				showError(error?.response?.data?.error ?? t('assistant', 'Error searching messages'))
+			} finally {
+				if (this.searchAxiosController === controller) {
+					this.searchAxiosController = null
+					this.searchLoading = false
+				}
 			}
 		},
 
@@ -1440,10 +1636,14 @@ export default {
 			}
 		},
 
+		/**
+		 * @param {boolean} older Whether to load the next page of older messages instead of the first page
+		 * @return {Promise<boolean>} Whether the messages were loaded, false if the request failed or got cancelled
+		 */
 		async fetchMessages(older = false) {
 			if (this.active === null) {
 				console.debug('no active session')
-				return
+				return false
 			}
 
 			try {
@@ -1485,10 +1685,11 @@ export default {
 				this.loading.olderMessages = false
 				this.loading.initialMessages = false
 				this.messagesAxiosController = null
+				return true
 			} catch (error) {
 				if (isCancel(error)) {
 					console.debug('fetchMessages cancelled')
-					return
+					return false
 				}
 
 				this.loading.initialMessages = false
@@ -1497,6 +1698,7 @@ export default {
 				this.messagesAxiosController = null
 				console.error('fetchMessages error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error fetching messages'))
+				return false
 			}
 		},
 
@@ -1536,6 +1738,8 @@ export default {
 				await this.runGenerationTask(sessionId, agencyConfirm, generateTitle)
 			} catch (error) {
 				this.loading.newHumanMessage = false
+				// the message, and so an answer to a confirmation card, was not sent
+				this.offerAgencyActionsAgain(sessionId)
 				console.error('newMessage error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new message'))
 			}
@@ -1558,6 +1762,8 @@ export default {
 
 				this.sessions.unshift(session)
 				this.active = session
+				// a new conversation has no messages, so an active search would hide it from the list
+				this.searchQuery = ''
 				// newSession loading is reset in the active watcher
 			} catch (error) {
 				this.loading.newSession = false
@@ -1609,6 +1815,20 @@ export default {
 					this.focusOnInputField()
 				}
 			} catch (error) {
+				const code = error?.response?.data?.error
+				if (code === 'no_pending_actions') {
+					// confirmed or cancelled elsewhere in the meantime
+					this.dropAgencyActions(sessionId)
+					return
+				}
+				if (code === 'session_already_thinking') {
+					// e.g. a card answered in another tab: the answer to it is being generated there,
+					// a later session check shows the card again if that fails
+					showError(t('assistant', 'The Assistant is still working on this conversation.'))
+					return
+				}
+				// a run that did not answer still waits for its actions to be confirmed
+				this.offerAgencyActionsAgain(sessionId)
 				if (error instanceof TaskPollCancelledError) {
 					return
 				}
@@ -1679,10 +1899,11 @@ export default {
 				}
 				console.error('scheduleRegenerationTask error:', error)
 				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error regenerating a response'))
-				// whatever made the regenerate request fail, the backend
-				// deletes the message before scheduling, drop it instead of
-				// showing a ghost
-				this.messages = this.messages.filter((message) => message.id !== messageId)
+				// a failed regenerate request deletes nothing, once the task is
+				// scheduled the message is gone: drop it instead of showing a ghost
+				if (taskId !== null) {
+					this.messages = this.messages.filter((message) => message.id !== messageId)
+				}
 			} finally {
 				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
 					cancelTaskPositionPolling()
@@ -1858,8 +2079,7 @@ export default {
 							// update content of previous message if we receive an audio message from the assistant
 							// or if the last human message had an audio attachment
 							if (this.doesLastHumanMessageHaveAudio()
-								|| (responseData.role === Roles.ASSISTANT && responseData.attachments.find(a => a.type === SHAPE_TYPE_NAMES.Audio))
-							) {
+								|| (responseData.role === Roles.ASSISTANT && responseData.attachments.find(a => a.type === SHAPE_TYPE_NAMES.Audio))) {
 								this.updateLastHumanMessageContent()
 							}
 							if (this.autoplayAudioChat) {
@@ -2116,20 +2336,90 @@ export default {
 		},
 
 		async onAgencyAnswer(confirm) {
-			this.active.agencyAnswered = true
-			// send accept/reject message
-			const role = Roles.HUMAN
-			const content = ''
-			const timestamp = +new Date() / 1000 | 0
+			const session = this.active
+			this.markAgencyAnswered()
+			session.agencyAnswerInFlight = true
+			try {
+				if (!confirm && this.isAssignment) {
+					await this.cancelAssignmentRun(this.active.id)
+					return
+				}
+				// send accept/reject message
+				const role = Roles.HUMAN
+				const content = ''
+				const timestamp = +new Date() / 1000 | 0
 
-			if (this.active === null) {
-				await this.newSession()
+				if (this.active === null) {
+					await this.newSession()
+				}
+
+				// this.messages.push({ role, content, timestamp })
+				this.chatContent = ''
+				this.scrollToLastMessage()
+				await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
+			} finally {
+				session.agencyAnswerInFlight = false
+				// a check started while the answer was handled read the actions it answered
+				session.agencyAnswerSeq = (session.agencyAnswerSeq ?? 0) + 1
 			}
+		},
 
-			// this.messages.push({ role, content, timestamp })
-			this.chatContent = ''
-			this.scrollToLastMessage()
-			await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
+		markAgencyAnswered() {
+			this.active.agencyAnswered = true
+			// counts the answers to cards of this session: a check started before one reads the actions it answered
+			this.active.agencyAnswerSeq = (this.active.agencyAnswerSeq ?? 0) + 1
+		},
+
+		// the session object, also when another session is shown meanwhile;
+		// the shown one first, as reloading the session list replaces the objects in it
+		sessionById(sessionId) {
+			if (this.active?.id === sessionId) {
+				return this.active
+			}
+			return this.sessions?.find((session) => session.id === sessionId) ?? null
+		},
+
+		offerAgencyActionsAgain(sessionId) {
+			const session = this.sessionById(sessionId)
+			if (session) {
+				session.agencyAnswered = false
+			}
+		},
+
+		dropAgencyActions(sessionId) {
+			const session = this.sessionById(sessionId)
+			if (session) {
+				session.sessionAgencyPendingActions = null
+			}
+			// a session that is not shown has no card that could have been meant
+			if (this.active?.id === sessionId) {
+				showError(t('assistant', 'There is nothing to confirm any more.'))
+			}
+		},
+
+		async cancelAssignmentRun(sessionId) {
+			try {
+				const response = await axios.post(getChatURL(`/sessions/${sessionId}/cancel_run`))
+				if (this.active?.id !== sessionId) {
+					return
+				}
+				this.active.sessionAgencyPendingActions = null
+				this.messages.push(response.data)
+				this.scrollToLastMessage()
+			} catch (error) {
+				console.error('cancelAssignmentRun error:', error)
+				const code = error?.response?.data?.error
+				if (code === 'no_pending_actions') {
+					// confirmed or cancelled elsewhere in the meantime
+					this.dropAgencyActions(sessionId)
+				} else if (code === 'session_already_thinking') {
+					// the run goes on, answered elsewhere: a later session check shows the card again if that fails
+					showError(t('assistant', 'This run cannot be cancelled while the Assistant is working on it.'))
+				} else {
+					showError(t('assistant', 'Error cancelling this run'))
+					this.offerAgencyActionsAgain(sessionId)
+				}
+			}
 		},
 
 		async saveLastSelectedTaskType(taskType) {
@@ -2144,6 +2434,34 @@ export default {
 
 		openChatToCreateAssignment() {
 			this.$emit('open-chat')
+		},
+
+		/**
+		 * Open a new chat that starts with the output of a scheduled task run
+		 *
+		 * @param {object} message The assistant message of the scheduled task run
+		 */
+		async onChatAboutRun(message) {
+			if (this.chatAboutMessageId !== null) {
+				return
+			}
+			this.chatAboutMessageId = message.id
+			try {
+				const response = await axios.post(getChatURL(`/sessions/${message.session_id}/messages/${message.id}/new_session`))
+				const sessionId = response.data.session.id
+				if (this.isAssignment) {
+					this.pendingChatSessionId = sessionId
+					this.$emit('open-chat')
+				} else {
+					this.active = null
+					await this.fetchSessionsAndRestoreLast(sessionId)
+				}
+			} catch (error) {
+				console.error('onChatAboutRun error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new conversation'))
+			} finally {
+				this.chatAboutMessageId = null
+			}
 		},
 	},
 }
@@ -2161,6 +2479,14 @@ export default {
 
 	:deep(.app-navigation-new) {
 		padding: 0;
+	}
+
+	.search-status {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 4px 8px;
+		color: var(--color-text-maxcontrast);
 	}
 
 	.unloaded-sessions {
@@ -2429,18 +2755,14 @@ export default {
 			flex-shrink: 0;
 		}
 
-		&__agency-suggestions {
-			display: flex;
-			flex-direction: row;
-			align-items: start;
-			gap: 10px;
-			flex-wrap: wrap;
-			justify-content: start;
-			padding: 0 1em;
-		}
-		&__agency-suggestion {
-			flex-shrink: 0;
-		}
 	}
+}
+</style>
+
+<style lang="scss">
+// not scoped: Vue would add an attribute selector to the pseudo-element
+::highlight(assistant-chat-search) {
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
 }
 </style>

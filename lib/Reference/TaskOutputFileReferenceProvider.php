@@ -8,6 +8,8 @@
 namespace OCA\Assistant\Reference;
 
 use OCA\Assistant\AppInfo\Application;
+use OCA\Assistant\Service\AssistantService;
+use OCP\App\IAppManager;
 use OCP\Collaboration\Reference\IReference;
 use OCP\Collaboration\Reference\IReferenceManager;
 use OCP\Collaboration\Reference\IReferenceProvider;
@@ -25,7 +27,9 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 		private LinkReferenceProvider $linkReferenceProvider,
 		private IURLGenerator $urlGenerator,
 		private TaskProcessingManager $taskProcessingManager,
+		private AssistantService $assistantService,
 		private ?string $userId,
+		private IAppManager $appManager,
 	) {
 	}
 
@@ -33,6 +37,11 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 	 * @inheritDoc
 	 */
 	public function matchReference(string $referenceText): bool {
+		// the app may be restricted to some groups, in that case
+		// let the generic link reference provider handle this URL
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
+			return false;
+		}
 		return $this->getLinkInfo($referenceText) !== null;
 	}
 
@@ -50,7 +59,7 @@ class TaskOutputFileReferenceProvider implements IReferenceProvider {
 				}
 
 				$linkInfo['taskTypeId'] = $task->getTaskTypeId();
-				$linkInfo['taskTypeName'] = $this->taskProcessingManager->getAvailableTaskTypes()[$task->getTaskTypeId()]['name'] ?? null;
+				$linkInfo['taskTypeName'] = $this->assistantService->getTaskTypeName($task->getTaskTypeId());
 				$reference = new Reference($referenceText);
 				$reference->setRichObject(
 					self::RICH_OBJECT_TYPE,

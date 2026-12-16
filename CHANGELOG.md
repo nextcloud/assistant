@@ -10,6 +10,30 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+## 4.3.0 - 2026-12-15
+
+### Added
+- Search chat messages from the sidebar and jump to the newest matching message when opening a result @danafon [#744](https://github.com/nextcloud/assistant/pull/744)
+- Return the title and session id of an assignment and allow renaming it @vyacheslavhulyaev-glitch [#751](https://github.com/nextcloud/assistant/pull/751)
+- Add a 'notify' user option for assignments @marcelklehr [#763](https://github.com/nextcloud/assistant/pull/763)
+- Add admin MCP server presets and an only-presets mode, with a UI to manage them @vyacheslavhulyaev-glitch [#765](https://github.com/nextcloud/assistant/pull/765)
+- Accept video files for transcription and subtitles @danafon [#766](https://github.com/nextcloud/assistant/pull/766)
+- Add a "Chat about this" button to scheduled task runs, which starts a chat with the run's output and files @danafon [#768](https://github.com/nextcloud/assistant/pull/768)
+- Add a chat welcome screen with greeting and suggestion cards @karlitschek @julien-nc [#769](https://github.com/nextcloud/assistant/pull/769)
+- Show the MCP URL in the personal settings @marcelklehr [#798](https://github.com/nextcloud/assistant/pull/798)
+- Show on a confirmed agent action card what it sends or sets and the items it changes @danafon [#801](https://github.com/nextcloud/assistant/pull/801)
+
+### Changed
+- Use vite 8, update npm packages and get a much faster build @julien-nc [#846](https://github.com/nextcloud/assistant/pull/846)
+
+### Fixed
+- Delete scheduled tasks and their sessions together @funana777 [#752](https://github.com/nextcloud/assistant/pull/752)
+- Send typed < and > in a task field as typed instead of turning them into HTML @borkan82 [#797](https://github.com/nextcloud/assistant/pull/797)
+- Let a scheduled task run be cancelled, keep answered confirmations answered and start retried scheduled runs fresh @danafon [#800](https://github.com/nextcloud/assistant/pull/800)
+- Respect the app group restriction everywhere: only advertise capabilities, load scripts and dispatch reference events for users the app is enabled for @julien-nc [#848](https://github.com/nextcloud/assistant/pull/848)
+- Respect the download permission of shared files and pick the mount that shows their content @vyacheslavhulyaev-glitch [#849](https://github.com/nextcloud/assistant/pull/849)
+- Respect the download permission of shared skill files and list skills without caching their visibility @vyacheslavhulyaev-glitch [#855](https://github.com/nextcloud/assistant/pull/855)
+
 ## 4.2.0 - 2026-11-26
 
 ### Added
