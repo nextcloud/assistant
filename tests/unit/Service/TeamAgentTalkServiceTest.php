@@ -1010,9 +1010,66 @@ class TeamAgentTalkServiceTest extends TestCase {
 		);
 	}
 
-	private function invokeRoomPointerContent(IComment $answerComment): string {
+	/**
+	 * A file share answer carries no thread metadata: when it was posted in
+	 * the session thread, the pointer link selects the thread through the
+	 * comment's parent anchor.
+	 */
+	public function testRoomPointerContentWithShareInThread(): void {
+		$link = 'https://nextcloud.local/call/room-token?threadId=99';
+		$this->urlGenerator->expects($this->once())
+			->method('linkToRouteAbsolute')
+			->with('spreed.Page.showCall', [
+				'token' => self::ROOM_TOKEN,
+				'_fragment' => 'message_' . self::COMMENT_ID,
+				'threadId' => 99,
+			])
+			->willReturn($link);
+
+		$answerComment = $this->getComment();
+		$answerComment->method('getMetaData')->willReturn([]);
+		$answerComment->method('getTopmostParentId')->willReturn('99');
+
+		$content = $this->invokeRoomPointerContent($answerComment);
+
+		$this->assertSame(
+			'@"' . self::HUMAN_USER_ID . '" I answered to you in [our private conversation](' . $link . ')',
+			$content
+		);
+	}
+
+	/**
+	 * A file share answer that is the root of the session thread carries no
+	 * thread metadata either: the pointer link selects the thread the
+	 * session remembers, so the files that joined it are not hidden.
+	 */
+	public function testRoomPointerContentWithShareThreadRoot(): void {
+		$link = 'https://nextcloud.local/call/room-token?threadId=' . self::COMMENT_ID;
+		$this->urlGenerator->expects($this->once())
+			->method('linkToRouteAbsolute')
+			->with('spreed.Page.showCall', [
+				'token' => self::ROOM_TOKEN,
+				'_fragment' => 'message_' . self::COMMENT_ID,
+				'threadId' => self::COMMENT_ID,
+			])
+			->willReturn($link);
+
+		$answerComment = $this->getComment();
+		$answerComment->method('getMetaData')->willReturn([]);
+		$answerComment->method('getTopmostParentId')->willReturn('0');
+		$this->session->setThreadId(self::COMMENT_ID);
+
+		$content = $this->invokeRoomPointerContent($answerComment, $this->session);
+
+		$this->assertSame(
+			'@"' . self::HUMAN_USER_ID . '" I answered to you in [our private conversation](' . $link . ')',
+			$content
+		);
+	}
+
+	private function invokeRoomPointerContent(IComment $answerComment, ?Session $session = null): string {
 		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getRoomPointerContent');
-		return $method->invoke($this->service, $this->getRoom(), $answerComment, self::HUMAN_USER_ID);
+		return $method->invoke($this->service, $this->getRoom(), $answerComment, self::HUMAN_USER_ID, $session);
 	}
 
 	private function runWithAttachmentFolderRoute(callable $callback) {
