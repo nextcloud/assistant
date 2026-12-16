@@ -1673,7 +1673,7 @@ class TeamAgentTalkService {
 			$explanationComment = $this->getGenerationExplanationComment($session);
 			if ($explanationComment !== null
 				&& $explanationComment->getMessage() === $this->getGenerationExplanationContent($requesterUserId)) {
-				$pointerComment = $this->editGenerationExplanation($session, $explanationRoom, $explanationComment, $this->getRoomPointerContent($oneToOneRoom, $answerComment, $requesterUserId));
+				$pointerComment = $this->editGenerationExplanation($session, $explanationRoom, $explanationComment, $this->getRoomPointerContent($oneToOneRoom, $answerComment, $requesterUserId, $session));
 				if ($pointerComment !== null) {
 					$this->notifyEditedTeamAgentMessage($explanationRoom, $pointerComment);
 					return;
@@ -1688,7 +1688,7 @@ class TeamAgentTalkService {
 
 		// no pending explanation, it was already turned into a notice, or the
 		// edit failed: the pointer is posted as a new message
-		$this->postRoomPointer($seenRoom, $mentionComment, $oneToOneRoom, $answerComment, $session->getUserId());
+		$this->postRoomPointer($seenRoom, $mentionComment, $oneToOneRoom, $answerComment, $session->getUserId(), $session);
 	}
 
 	/**
@@ -1696,8 +1696,17 @@ class TeamAgentTalkService {
 	 * inside the sentence, to the message posted in the private 1-1
 	 * conversation with the team agent.
 	 */
-	private function getRoomPointerContent(\OCA\Talk\Room $oneToOneRoom, IComment $answerComment, string $requesterUserId): string {
+	private function getRoomPointerContent(\OCA\Talk\Room $oneToOneRoom, IComment $answerComment, string $requesterUserId, ?Session $session = null): string {
 		$threadId = (int)($answerComment->getMetaData()[\OCA\Talk\Model\Message::METADATA_THREAD_ID] ?? 0);
+		if ($threadId === 0) {
+			// file share messages carry no thread metadata: they are anchored
+			// to the thread they were posted in, or are the thread root
+			// themselves, which the session then remembers
+			$threadId = (int)$answerComment->getTopmostParentId();
+			if ($threadId === 0 && $session !== null && (int)$session->getThreadId() === (int)$answerComment->getId()) {
+				$threadId = (int)$session->getThreadId();
+			}
+		}
 		$urlParams = [
 			'token' => $oneToOneRoom->getToken(),
 			'_fragment' => 'message_' . $answerComment->getId(),
@@ -1726,6 +1735,7 @@ class TeamAgentTalkService {
 		\OCA\Talk\Room $oneToOneRoom,
 		IComment $answerComment,
 		string $teamAgentUserId,
+		?Session $session = null,
 	): void {
 		if ($mentionComment->getObjectType() !== 'chat'
 			|| $mentionComment->getObjectId() !== (string)$originRoom->getId()
@@ -1733,7 +1743,7 @@ class TeamAgentTalkService {
 			return;
 		}
 
-		$content = $this->getRoomPointerContent($oneToOneRoom, $answerComment, $mentionComment->getActorId());
+		$content = $this->getRoomPointerContent($oneToOneRoom, $answerComment, $mentionComment->getActorId(), $session);
 
 		/** @var \OCA\Talk\Chat\ChatManager $chatManager */
 		$chatManager = Server::get(\OCA\Talk\Chat\ChatManager::class);
