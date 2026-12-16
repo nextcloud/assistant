@@ -5,7 +5,7 @@
 <template>
 	<div class="cc-input-form">
 		<NcNoteCard v-if="!indexingComplete" type="warning">
-			{{ t('assistant', 'Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet.') }}
+			{{ t('assistant', 'Ask your data has not finished indexing all your documents yet, so it may not be able to answer your questions yet.') }}
 		</NcNoteCard>
 		<TextInput
 			id="context_chat_input"

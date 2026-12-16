@@ -104,7 +104,7 @@ class AssistantService {
 			'add_question_to_form' => $this->l10n->t('Nextcloud Forms'),
 			'add_reaction' => $this->l10n->t('Nextcloud Talk'),
 			'add_task' => $this->l10n->t('Nextcloud Tasks'),
-			'ask_context_chat' => $this->l10n->t('Context Chat'),
+			'ask_context_chat' => $this->l10n->t('Ask your data'),
 			'assign_card_to_user' => $this->l10n->t('Nextcloud Deck'),
 			'close_poll' => $this->l10n->t('Nextcloud Talk'),
 			'complete_task' => $this->l10n->t('Complete calendar task'),
@@ -183,7 +183,7 @@ class AssistantService {
 			'list_collective_pages' => $this->l10n->t('Nextcloud Collectives'),
 			'list_collectives' => $this->l10n->t('Nextcloud Collectives'),
 			'list_columns' => $this->l10n->t('Nextcloud Tables'),
-			'list_context_chat_providers' => $this->l10n->t('Context Chat'),
+			'list_context_chat_providers' => $this->l10n->t('Ask your data'),
 			'list_decks' => $this->l10n->t('Nextcloud Deck'),
 			'list_forms' => $this->l10n->t('List forms'),
 			'list_mails' => $this->l10n->t('Nextcloud Mail'),
@@ -370,7 +370,7 @@ class AssistantService {
 			$categoryName = $this->l10n->t('Scheduled tasks');
 		} elseif (str_starts_with($typeId, 'context_chat')) {
 			$categoryId = 'context';
-			$categoryName = $this->l10n->t('Context Chat');
+			$categoryName = $this->l10n->t('Ask your data');
 		} elseif (str_contains($typeId, 'translate')) {
 			$categoryId = 'translate';
 			$categoryName = $this->l10n->t('Translate');
@@ -571,6 +571,8 @@ class AssistantService {
 		return match ($typeId) {
 			TextToText::ID => $this->l10n->t('Generate text'),
 			AudioToText::ID => $this->l10n->t('Transcribe media'),
+			'context_chat:context_chat' => $this->l10n->t('Ask your data'),
+			'context_chat:context_chat_search' => $this->l10n->t('Search your data'),
 			default => $this->taskProcessingManager->getAvailableTaskTypes()[$typeId]['name'] ?? null,
 		};
 	}
