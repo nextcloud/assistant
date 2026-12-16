@@ -849,6 +849,60 @@ class TeamAgentTalkServiceTest extends TestCase {
 	}
 
 	/**
+	 * A multimodal answer can generate several files: each of them is shared
+	 * to Talk, not only the first one, and the first posted share is the
+	 * reply pointer of the turn when there is no text answer.
+	 */
+	public function testEveryGeneratedFileIsSharedToTalk(): void {
+		[$userManager, $setupManager] = $this->createFilePostingMocks();
+		$service = $this->createFilePostingService($userManager, $setupManager);
+
+		$firstComment = $this->createMock(IComment::class);
+		$postedFileIds = [];
+		$service->expects($this->exactly(3))
+			->method('doPostTeamAgentTalkFileMessage')
+			->willReturnCallback(function ($room, $session, $threaded, $fileId) use (&$postedFileIds, $firstComment) {
+				$postedFileIds[] = $fileId;
+				return $fileId === 11 ? $firstComment : $this->createMock(IComment::class);
+			});
+
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'postGeneratedFileMessages');
+		$result = $method->invoke($service, $this->getRoom(), $this->session, true, [11, 22, 33]);
+
+		$this->assertSame([11, 22, 33], $postedFileIds);
+		$this->assertSame($firstComment, $result);
+	}
+
+	/**
+	 * When a file share fails, the remaining files are still posted, and the
+	 * first successful share is the reply pointer.
+	 */
+	public function testFailedGeneratedFileShareDoesNotSkipTheRest(): void {
+		[$userManager, $setupManager] = $this->createFilePostingMocks();
+		$service = $this->createFilePostingService($userManager, $setupManager);
+
+		$secondComment = $this->createMock(IComment::class);
+		$postedFileIds = [];
+		$service->expects($this->exactly(4))
+			->method('doPostTeamAgentTalkFileMessage')
+			->willReturnCallback(function ($room, $session, $threaded, $fileId) use (&$postedFileIds, $secondComment) {
+				$postedFileIds[] = $fileId;
+				if ($fileId === 11) {
+					throw new NotFoundException('Node does not exist');
+				}
+				return $fileId === 22 ? $secondComment : $this->createMock(IComment::class);
+			});
+		// the failed share retries once after a filesystem re-setup
+		$setupManager->expects($this->once())->method('tearDown');
+
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'postGeneratedFileMessages');
+		$result = $method->invoke($service, $this->getRoom(), $this->session, true, [11, 22, 33]);
+
+		$this->assertSame([11, 11, 22, 33], $postedFileIds);
+		$this->assertSame($secondComment, $result);
+	}
+
+	/**
 	 * Like in a background job, there is no request route beforehand: while
 	 * the team agent conversation folder is resolved, the request route is Talk's
 	 * attachment endpoint, for which Talk posts no generic file_shared message
