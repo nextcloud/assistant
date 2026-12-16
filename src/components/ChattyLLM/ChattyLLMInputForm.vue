@@ -83,6 +83,7 @@
 							:active="isSessionItemActive(session)"
 							:match-count="isSearching ? searchMatchCounts[session.id] : null"
 							:organizable="!isAssignment"
+							:updating="updatingSessionIds.includes(session.id)"
 							:deleting="loading.sessionsDelete"
 							@click="onSessionItemClick(session)"
 							@update="updateSessionOrganization(session, $event)"
@@ -106,6 +107,7 @@
 							:name="getSessionTitle(session)"
 							:active="isSessionItemActive(session)"
 							:match-count="isSearching ? searchMatchCounts[session.id] : null"
+							:updating="updatingSessionIds.includes(session.id)"
 							:deleting="loading.sessionsDelete"
 							@click="onSessionItemClick(session)"
 							@update="updateSessionOrganization(session, $event)"
@@ -478,6 +480,8 @@ export default {
 			deletionDialogKey: 0,
 			deletionMode: false,
 			selectedSessionIds: [],
+			// sessions with a running pin or archive request
+			updatingSessionIds: [],
 			// whether the archived conversations are shown in the list
 			archiveOpen: false,
 			// the state to restore when the search ends
@@ -782,12 +786,10 @@ export default {
 			this.pendingChatSessionId = null
 			await this.fetchSessionsAndRestoreLast(sessionId)
 		},
-		archiveOpen(open) {
-			// hidden conversations must not be deleted with the selection
-			if (!open && this.deletionMode) {
-				const archivedIds = this.archivedSessions.map(session => session.id)
-				this.selectedSessionIds = this.selectedSessionIds.filter(id => !archivedIds.includes(id))
-			}
+		selectableSessionIds(selectableIds) {
+			// conversations that are not shown anymore must not be deleted with the selection:
+			// the archive was closed, a conversation was archived...
+			this.selectedSessionIds = this.selectedSessionIds.filter(id => selectableIds.includes(id))
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -1055,6 +1057,11 @@ export default {
 		 * @param {{ is_pinned?: boolean, is_archived?: boolean }} values The new values
 		 */
 		async updateSessionOrganization(session, values) {
+			// one request at a time: a failed one must not revert the changes of a later one
+			if (this.updatingSessionIds.includes(session.id)) {
+				return
+			}
+			this.updatingSessionIds.push(session.id)
 			const previous = { is_pinned: session.is_pinned, is_archived: session.is_archived }
 			Object.assign(session, values)
 			// the backend unpins archived sessions too
@@ -1067,6 +1074,8 @@ export default {
 				console.error('updateSessionOrganization error:', error)
 				Object.assign(session, previous)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error updating the conversation'))
+			} finally {
+				this.updatingSessionIds = this.updatingSessionIds.filter(id => id !== session.id)
 			}
 		},
 

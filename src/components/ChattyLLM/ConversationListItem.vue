@@ -24,6 +24,7 @@
 				<template v-if="organizable">
 					<NcActionButton v-if="!session.is_archived"
 						close-after-click
+						:disabled="updating"
 						@click="$emit('update', { is_pinned: !session.is_pinned })">
 						<template #icon>
 							<NcIconSvgWrapper :svg="session.is_pinned ? keepOffSymbol : keepSymbol" />
@@ -31,6 +32,7 @@
 						{{ session.is_pinned ? t('assistant', 'Unpin') : t('assistant', 'Pin') }}
 					</NcActionButton>
 					<NcActionButton close-after-click
+						:disabled="updating"
 						@click="$emit('update', { is_archived: !session.is_archived })">
 						<template #icon>
 							<NcIconSvgWrapper :svg="session.is_archived ? unarchiveSymbol : archiveSymbol" />
@@ -100,6 +102,11 @@ export default {
 		organizable: {
 			type: Boolean,
 			default: true,
+		},
+		// whether a pin or archive request is running
+		updating: {
+			type: Boolean,
+			default: false,
 		},
 		deleting: {
 			type: Boolean,
