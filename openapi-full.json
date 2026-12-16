@@ -109,6 +109,7 @@
                     "timestamp",
                     "attachments",
                     "ocp_task_id",
+                    "replacement_task_id",
                     "sources",
                     "reasoning"
                 ],
@@ -153,6 +154,11 @@
                     "ocp_task_id": {
                         "type": "integer",
                         "format": "int64"
+                    },
+                    "replacement_task_id": {
+                        "type": "integer",
+                        "format": "int64",
+                        "nullable": true
                     },
                     "sources": {
                         "type": "string"
@@ -9084,7 +9090,7 @@
             "get": {
                 "operationId": "chattyllm-regenerate-for-session",
                 "summary": "Regenerate response for a message",
-                "description": "Delete the message with the given message ID and all following ones, then schedule a task to generate a new message for the session. The runs of a scheduled task cannot be regenerated.",
+                "description": "Schedule a task to generate a replacement for the message with the given message ID. The original message is kept until the replacement has been generated successfully.",
                 "tags": [
                     "chat_api"
                 ],

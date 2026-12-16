@@ -71,6 +71,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     timestamp: int,
  *     attachments: list<array{type: string, fileId: int}>,
  *     ocp_task_id: int,
+ *     replacement_task_id: ?int,
  *     sources: string,
  *     reasoning: ?string,
  * }

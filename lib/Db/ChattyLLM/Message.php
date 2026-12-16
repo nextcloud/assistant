@@ -23,6 +23,8 @@ use OCP\DB\Types;
  * @method \void setTimestamp(int $timestamp)
  * @method \int getOcpTaskId()
  * @method \void setOcpTaskId(int $ocpTaskId)
+ * @method \int|null getReplacementTaskId()
+ * @method \void setReplacementTaskId(?int $replacementTaskId)
  * @method \string|null getSources()
  * @method \void setSources(?string $sources)
  * @method \string|null getAttachments()
@@ -46,6 +48,8 @@ class Message extends Entity implements \JsonSerializable {
 	protected $timestamp;
 	/** @var int */
 	protected $ocpTaskId;
+	/** @var ?int */
+	protected $replacementTaskId;
 	/** @var ?string */
 	protected $sources;
 	/** @var ?string */
@@ -60,6 +64,7 @@ class Message extends Entity implements \JsonSerializable {
 		'content',
 		'timestamp',
 		'ocp_task_id',
+		'replacement_task_id',
 		'sources',
 		'attachments',
 		'reasoning',
@@ -71,6 +76,7 @@ class Message extends Entity implements \JsonSerializable {
 		'content',
 		'timestamp',
 		'ocpTaskId',
+		'replacementTaskId',
 		'sources',
 		'attachments',
 		'reasoning',
@@ -82,6 +88,7 @@ class Message extends Entity implements \JsonSerializable {
 		$this->addType('content', Types::STRING);
 		$this->addType('timestamp', Types::INTEGER);
 		$this->addType('ocpTaskId', Types::INTEGER);
+		$this->addType('replacementTaskId', Types::BIGINT);
 		$this->addType('sources', Types::STRING);
 		$this->addType('attachments', Types::STRING);
 		$this->addType('reasoning', Types::STRING);
@@ -96,6 +103,7 @@ class Message extends Entity implements \JsonSerializable {
 			'content' => $this->content,
 			'timestamp' => $this->timestamp,
 			'ocp_task_id' => $this->ocpTaskId,
+			'replacement_task_id' => $this->replacementTaskId,
 			'sources' => $this->sources,
 			'reasoning' => $this->reasoning,
 			'attachments' => $this->attachments === null
