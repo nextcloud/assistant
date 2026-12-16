@@ -11,6 +11,7 @@ namespace OCA\Assistant\Tests\Unit\Controller;
 
 use OCA\Assistant\Controller\ChattyLLMController;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgencyActionService;
@@ -49,6 +50,7 @@ class ChattyLLMControllerTest extends TestCase {
 			$this->createMock(IRequest::class),
 			$this->createMock(SessionMapper::class),
 			$this->createMock(MessageMapper::class),
+			$this->createMock(MessagePersistenceMapper::class),
 			$l10n,
 			$this->createMock(LoggerInterface::class),
 			$this->createMock(ITaskProcessingManager::class),
