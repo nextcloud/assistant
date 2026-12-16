@@ -11,6 +11,7 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Db\TeamAgentMapper;
@@ -56,6 +57,7 @@ class ChatService {
 		private readonly IL10N $l10n,
 		private readonly SessionMapper $sessionMapper,
 		private readonly MessageMapper $messageMapper,
+		private readonly MessagePersistenceMapper $messagePersistenceMapper,
 		private readonly AssignmentMapper $assignmentMapper,
 		private readonly IDBConnection $db,
 		private readonly SessionSummaryService $sessionSummaryService,
@@ -294,6 +296,7 @@ class ChatService {
 			$this->deleteAssignmentsOfSessions($userId, $ownedSessions);
 			$this->sessionMapper->deleteSessionsByUser($userId, $ownedSessionIds);
 			$this->messageMapper->deleteMessagesBySessions($ownedSessionIds);
+			$this->messagePersistenceMapper->deleteBySessionIds($ownedSessionIds);
 			$this->db->commit();
 		} catch (Exception|\RuntimeException $e) {
 			if ($this->db->inTransaction()) {
@@ -320,9 +323,12 @@ class ChatService {
 	public function deleteAllUserChatData(string $userId): void {
 		try {
 			$sessions = $this->sessionMapper->getAllUserSessions($userId);
+			$sessionIds = [];
 			foreach ($sessions as $session) {
+				$sessionIds[] = $session->getId();
 				$this->messageMapper->deleteMessagesBySession($session->getId());
 			}
+			$this->messagePersistenceMapper->deleteBySessionIds($sessionIds);
 			$this->sessionMapper->deleteAllSessionsForUser($userId);
 		} catch (Exception|\RuntimeException $e) {
 			throw new InternalException(previous: $e);
@@ -343,10 +349,13 @@ class ChatService {
 	public function deleteAllTeamAgentChatDataOfRequester(string $requesterUserId): void {
 		try {
 			$sessions = $this->sessionMapper->getTeamAgentSessionsByRequester($requesterUserId);
+			$sessionIds = [];
 			foreach ($sessions as $session) {
+				$sessionIds[] = $session->getId();
 				$this->cancelPendingGenerationTasks($session->getUserId(), (int)$session->getId());
 				$this->messageMapper->deleteMessagesBySession($session->getId());
 			}
+			$this->messagePersistenceMapper->deleteBySessionIds($sessionIds);
 			$this->sessionMapper->deleteAllSessionsForRequester($requesterUserId);
 		} catch (Exception|\RuntimeException $e) {
 			throw new InternalException(previous: $e);
@@ -661,8 +670,9 @@ class ChatService {
 	}
 
 	/**
-	 * Schedule the generation of a new answer to the user message before an assistant message, then delete it.
-	 * The message is only deleted once the generation is scheduled.
+	 * Schedule the generation of a new answer to the user message before an assistant message.
+	 * The original message is marked once the generation is scheduled and only deleted
+	 * after the replacement message has been stored successfully.
 	 *
 	 * Not for scheduled tasks: their runs act unattended, so generating an answer again would run the task
 	 * once more, or reject the actions a run waits to have confirmed.
@@ -697,9 +707,62 @@ class ChatService {
 		if ($message->getRole() !== Message::ROLE_ASSISTANT || !$hasUserMessage) {
 			throw new RegenerationRefusedException($this->l10n->t('This message cannot be regenerated'));
 		}
-		$taskId = $this->scheduleMessageGeneration($userId, $sessionId);
-		$this->deleteSessionMessage($userId, $sessionId, $messageId);
+
+		$taskId = $this->scheduleMessageGeneration($userId, $sessionId, excludeMessageId: $messageId);
+		// a task id of 0 is the fallback when the task did not get one;
+		// it would collide with the ocp_task_id default of non-generated messages
+		if ($taskId === 0) {
+			throw new InternalException($this->l10n->t('Failed to schedule the regeneration task'));
+		}
+
+		try {
+			$message->setReplacementTaskId($taskId);
+			$this->messageMapper->update($message);
+		} catch (\Throwable $e) {
+			try {
+				$this->taskProcessingManager->cancelTask($taskId);
+			} catch (\Throwable $cancelException) {
+				$this->logger->warning('Failed to cancel a regeneration task after its marker could not be written', [
+					'exception' => $cancelException,
+					'taskId' => $taskId,
+				]);
+			}
+			throw new InternalException(previous: $e);
+		}
+
+		$this->deleteMessageIfReplacementExists($sessionId, $messageId, $taskId);
 		return $taskId;
+	}
+
+	/**
+	 * A fast provider can store the replacement before the marker write finishes.
+	 * Delete the original if that already happened; otherwise the success listener will do it.
+	 * Failure here can only leave a duplicate, never lose the original message.
+	 */
+	private function deleteMessageIfReplacementExists(int $sessionId, int $messageId, int $taskId): void {
+		try {
+			$this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+		} catch (DoesNotExistException) {
+			return;
+		} catch (Exception $e) {
+			$this->logger->warning('Failed to check whether a regeneration replacement was already stored', [
+				'exception' => $e,
+				'sessionId' => $sessionId,
+				'taskId' => $taskId,
+			]);
+			return;
+		}
+
+		try {
+			$this->messageMapper->deleteMessageById($sessionId, $messageId);
+		} catch (Exception $e) {
+			$this->logger->warning('Failed to delete an already replaced chat message', [
+				'exception' => $e,
+				'sessionId' => $sessionId,
+				'messageId' => $messageId,
+				'taskId' => $taskId,
+			]);
+		}
 	}
 
 	/**
@@ -733,7 +796,7 @@ class ChatService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function scheduleMessageGeneration(?string $userId, int $sessionId, int $agencyConfirm = 0, ?string $originRoomInfo = null, bool $cancelRunningTask = false): int {
+	public function scheduleMessageGeneration(?string $userId, int $sessionId, int $agencyConfirm = 0, ?string $originRoomInfo = null, bool $cancelRunningTask = false, ?int $excludeMessageId = null): int {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -813,7 +876,7 @@ class ChatService {
 				$systemPrompt = $identityLine . "\n\n" . $systemPrompt;
 			}
 			try {
-				$history = $this->getRawLastMessages($sessionId);
+				$history = $this->getRawLastMessages($sessionId, $excludeMessageId);
 			} catch (Exception|AppConfigTypeConflictException $e) {
 				throw new InternalException(previous: $e);
 			}
@@ -1333,13 +1396,14 @@ class ChatService {
 	 * Get the last N messages (assistant and user messages, avoid initial system prompt) as an array
 	 *
 	 * @param integer $sessionId
+	 * @param int|null $excludeMessageId Exclude this message before applying the limit
 	 * @return array<Message>
 	 * @throws AppConfigTypeConflictException
 	 * @throws \OCP\DB\Exception
 	 */
-	private function getRawLastMessages(int $sessionId): array {
+	private function getRawLastMessages(int $sessionId, ?int $excludeMessageId = null): array {
 		$lastNMessages = (int)$this->appConfig->getValueString(Application::APP_ID, 'chat_last_n_messages', '10', lazy: true);
-		$messages = $this->messageMapper->getMessages($sessionId, 0, $lastNMessages);
+		$messages = $this->messageMapper->getMessages($sessionId, 0, $lastNMessages, '', $excludeMessageId);
 
 		if (!empty($messages) && $messages[0]->getRole() === Message::ROLE_SYSTEM) {
 			array_shift($messages);
@@ -1436,6 +1500,17 @@ class ChatService {
 	private function checkIfSessionIsThinking(?string $userId, int $sessionId): void {
 		foreach ($this->getSessionGenerationCustomIds($sessionId) as $customId) {
 			$this->checkIfTaskIsPending($userId, $customId);
+		}
+		// a successful task keeps its status while the listener stores its
+		// message: a fresh pending record means that persistence is still
+		// running, and a new generation would overwrite its regeneration marker
+		try {
+			$persistence = $this->messagePersistenceMapper->getActiveBySessionId($sessionId);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($persistence !== null) {
+			throw new BadRequestException('session_already_thinking');
 		}
 	}
 
