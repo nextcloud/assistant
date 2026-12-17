@@ -19,14 +19,36 @@ const MAX_DIFF_SIZE = 400 * 1000
 // is aborted and the raw replacement content is shown instead
 const DIFF_TIMEOUT_MS = 750
 
+// the note context_agent's update_page_content strips then re-appends on
+// save: the diff must compare against the stamped body, or the note shows as
+// removed while the saved page keeps it
+const PAGE_EDIT_NOTE = '> ℹ️ **This page was edited with the help of Nextcloud AI Assistant.**'
+
+// context_agent's _DISCLAIMER_RE: the note on a line of its own, tolerant of
+// a dropped emoji or variation selector and of backslash-escaped emphasis
+const PAGE_EDIT_NOTE_RE = /(\n*)^[ \t]*>[ \t]*(?:ℹ️?[ \t]*)?\\?\*\\?\*This page was edited with the help of Nextcloud AI Assistant\.?\\?\*\\?\*[ \t]*\r?$(\n*)/gm
+
+// context_agent's _close_gap: one blank line when the note sat between two
+// blocks, nothing when it sat at the very start or end
+const stripPageEditNote = (markdown) => markdown.replace(
+	PAGE_EDIT_NOTE_RE,
+	(match, before, after) => (before && after ? '\n\n' : ''),
+)
+
+// mirrors the tool's stamped = body + note (body rstripped, note-only when empty)
+const stampPageEditNote = (content) => {
+	const body = stripPageEditNote(content).trimEnd()
+	return body ? `${body}\n\n${PAGE_EDIT_NOTE}\n` : `${PAGE_EDIT_NOTE}\n`
+}
+
 const encodeDavPath = (path) => String(path).split('/').map(encodeURIComponent).join('/')
 
 // tool paths and Collectives' collectivePath are not guaranteed to start with /
 const userFileUrl = (path) => generateRemoteUrl('dav') + '/files/' + getCurrentUser().uid + '/' + encodeDavPath(path).replace(/^\/+/, '')
 
-async function readUserFile(path) {
+async function readUserFile(path, signal) {
 	try {
-		const { data } = await axios.get(userFileUrl(path), { responseType: 'text' })
+		const { data } = await axios.get(userFileUrl(path), { responseType: 'text', signal })
 		return data
 	} catch (error) {
 		// the target does not exist yet: everything in the content is added
@@ -37,14 +59,14 @@ async function readUserFile(path) {
 	}
 }
 
-async function readCollectivePage(collectiveId, pageId) {
+async function readCollectivePage(collectiveId, pageId, signal) {
 	const url = generateOcsUrl('apps/collectives/api/v1.0/collectives/{collectiveId}/pages/{pageId}', {
 		collectiveId,
 		pageId,
 	})
-	const { data } = await axios.get(url)
+	const { data } = await axios.get(url, { signal })
 	const page = data.ocs.data.page ?? data.ocs.data
-	return readUserFile([page.collectivePath, page.filePath, page.fileName].filter(Boolean).join('/'))
+	return readUserFile([page.collectivePath, page.filePath, page.fileName].filter(Boolean).join('/'), signal)
 }
 
 /**
@@ -54,7 +76,7 @@ async function readCollectivePage(collectiveId, pageId) {
  * action is not a whole-content replacement.
  *
  * @param {object} action a pending agency action
- * @return {null | { fetchOldContent: () => Promise<string>, newContent: string }}
+ * @return {null | { fetchOldContent: (signal?: AbortSignal) => Promise<string>, newContent: string }}
  */
 export function getContentReplacement(action) {
 	const args = action?.args ?? {}
@@ -63,14 +85,15 @@ export function getContentReplacement(action) {
 	}
 	if (action.tool_name === 'upload_file' && typeof args.path === 'string') {
 		return {
-			fetchOldContent: () => readUserFile(args.path),
+			fetchOldContent: (signal) => readUserFile(args.path, signal),
 			newContent: args.content,
 		}
 	}
 	if (action.tool_name === 'update_page_content' && Number.isInteger(args.collective_id) && Number.isInteger(args.page_id)) {
 		return {
-			fetchOldContent: () => readCollectivePage(args.collective_id, args.page_id),
-			newContent: args.content,
+			fetchOldContent: (signal) => readCollectivePage(args.collective_id, args.page_id, signal),
+			// the saved body is the tool's stamped content, not raw args.content
+			newContent: stampPageEditNote(args.content),
 		}
 	}
 	return null

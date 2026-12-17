@@ -261,6 +261,12 @@ export default {
 		},
 	},
 
+	emits: [
+		// whether a content the confirmation shows is still being fetched:
+		// a supported replacement under load must hold the approval back
+		'review-loading',
+	],
+
 	data: () => {
 		return {
 			detailsOpen: false,
@@ -353,6 +359,13 @@ export default {
 
 	beforeUnmount() {
 		this.resizeObserver?.disconnect()
+		this.diffAbortController?.abort()
+		if (this.diffLoading) {
+			// the load's rejection resolves after the unmount, so its
+			// review-loading event would never be delivered: release the
+			// approval hold synchronously
+			this.$emit('review-loading', false)
+		}
 	},
 
 	methods: {
@@ -390,14 +403,20 @@ export default {
 			if (this.contentReplacement === null) {
 				return
 			}
+			this.diffAbortController = new AbortController()
 			this.diffLoading = true
+			this.$emit('review-loading', true)
 			try {
-				const oldContent = await this.contentReplacement.fetchOldContent()
+				const oldContent = await this.contentReplacement.fetchOldContent(this.diffAbortController.signal)
 				this.diff = buildContentDiff(oldContent, this.contentReplacement.newContent)
 			} catch {
-				this.diffFailed = true
+				// an aborted read is the card unmounting, not a failed one
+				if (!this.diffAbortController.signal.aborted) {
+					this.diffFailed = true
+				}
 			} finally {
 				this.diffLoading = false
+				this.$emit('review-loading', false)
 			}
 		},
 	},
