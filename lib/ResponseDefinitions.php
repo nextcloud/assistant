@@ -130,6 +130,21 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     headers: array<string, string>,
  * }
+ *
+ * @psalm-type AssistantAgentScopeEntry = array{
+ *     app: string,
+ *     itemId: ?string,
+ * }
+ *
+ * @psalm-type AssistantAgentScopeListEntry = AssistantAgentScopeEntry&array{
+ *     name: ?string,
+ *     missing: bool,
+ * }
+ *
+ * @psalm-type AssistantPersonalAgent = array{
+ *     id: int,
+ *     isScopeSet: bool,
+ * }
  */
 class ResponseDefinitions {
 }

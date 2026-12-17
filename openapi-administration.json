@@ -89,6 +89,9 @@
                             },
                             "enabled": {
                                 "type": "boolean"
+                            },
+                            "agent_scope": {
+                                "type": "boolean"
                             }
                         }
                     },
