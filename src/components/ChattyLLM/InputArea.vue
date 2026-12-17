@@ -71,7 +71,8 @@
 			<NcRichContenteditable ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
-				:auto-complete="() => {}"
+				:auto-complete="onAutoComplete"
+				:user-data="fileMentionData"
 				:link-auto-complete="false"
 				:disabled="disabled"
 				:placeholder="placeholder"
@@ -141,6 +142,13 @@ import { loadState } from '@nextcloud/initial-state'
 import { MAX_ATTACHED_FILES, MAX_TEXT_INPUT_LENGTH } from '../../constants.js'
 import { uploadInputFile } from '../../utils.js'
 
+const FILE_MENTION_PREFIX = 'file-'
+const FILE_MENTION_SOURCE = 'assistant-files'
+const FILE_MENTION_REGEX = new RegExp(`@(${FILE_MENTION_PREFIX}\\d+)(?![\\w-])`, 'g')
+// folders are left out of the results, so more entries than shown are requested
+const FILE_MENTION_SEARCH_LIMIT = 20
+const FILE_MENTION_MENU_LIMIT = 10
+
 /*
 maxlength calculation (just a rough estimate):
 - 1600 characters
@@ -209,6 +217,7 @@ export default {
 	data() {
 		return {
 			placeholderText: t('assistant', 'Type a message…'),
+			placeholderWithMentionText: t('assistant', 'Type a message, @ to add a file…'),
 			thinkingText: t('assistant', 'Processing…'),
 			scheduledText: t('assistant', 'Waiting…'),
 			submitBtnAriaText: t('assistant', 'Submit'),
@@ -229,6 +238,9 @@ export default {
 			attachedFileIds: [],
 			audioChatAvailable: loadState('assistant', 'audio_chat_available', false),
 			multimodalChatAvailable: loadState('assistant', 'multimodal_chat_available', false),
+			// files offered or picked in the @ menu, by mention id
+			fileMentions: {},
+			fileSearchController: null,
 			picker: (callback) => getFilePickerBuilder(t('assistant', 'Choose a file'))
 				.setMultiSelect(true)
 				.allowDirectories(false)
@@ -247,7 +259,34 @@ export default {
 			return this.loading.llmGeneration || this.loading.olderMessages || this.loading.initialMessages || this.loading.newHumanMessage || this.loading.newSession
 		},
 		chatContentTooLong() {
-			return this.chatContent.length > MAX_TEXT_INPUT_LENGTH || this.attachedFileIds.length > MAX_ATTACHED_FILES
+			return this.chatContent.length > MAX_TEXT_INPUT_LENGTH || this.allAttachedFileIds.length > MAX_ATTACHED_FILES
+		},
+		/**
+		 * Data of the file mention bubbles, in the format of NcRichContenteditable's user data
+		 *
+		 * @return {object}
+		 */
+		fileMentionData() {
+			return Object.fromEntries(Object.entries(this.fileMentions).map(([id, file]) => [id, {
+				id,
+				label: file.name,
+				icon: 'input-area-file-mention-icon',
+				iconUrl: file.iconUrl,
+				source: FILE_MENTION_SOURCE,
+			}]))
+		},
+		/**
+		 * Ids of the files mentioned with @ in the message, in order of appearance
+		 *
+		 * @return {number[]}
+		 */
+		mentionedFileIds() {
+			return [...this.chatContent.matchAll(FILE_MENTION_REGEX)]
+				.map(match => this.fileMentions[match[1]]?.fileId)
+				.filter(fileId => fileId !== undefined)
+		},
+		allAttachedFileIds() {
+			return Array.from(new Set([...this.attachedFileIds, ...this.mentionedFileIds]))
 		},
 		placeholder() {
 			return this.loading.llmGeneration
@@ -257,7 +296,9 @@ export default {
 						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
 							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
 							: '')
-				: this.placeholderText
+				: this.multimodalChatAvailable
+					? this.placeholderWithMentionText
+					: this.placeholderText
 		},
 		notifyBtnTitle() {
 			return this.isNotifyEnabled
@@ -290,6 +331,7 @@ export default {
 
 	beforeUnmount() {
 		clearTimeout(this.notifyBannerTimer)
+		this.fileSearchController?.abort()
 	},
 
 	mounted() {
@@ -329,9 +371,67 @@ export default {
 		},
 		onSubmitText(e) {
 			if (!this.chatContentTooLong && !this.isUploading) {
-				this.$emit('submit', this.attachedFileIds)
+				const fileIds = this.allAttachedFileIds
+				if (this.mentionedFileIds.length > 0) {
+					// the mentioned files are sent as attachments, the message refers to them by name
+					this.$emit('update:chatContent', this.chatContent.replace(FILE_MENTION_REGEX, (match, id) => this.fileMentions[id]?.name ?? match))
+				}
+				this.$emit('submit', fileIds)
 				this.attachedFileIds = []
 			}
+		},
+		/**
+		 * Search the user's files for the @ menu of the message input
+		 *
+		 * @param {string} search The text typed after the @
+		 * @param {(entries: object[]) => void} callback Receives the menu entries
+		 */
+		onAutoComplete(search, callback) {
+			// files can only be sent along with a message if the chat accepts attachments
+			if (!this.multimodalChatAvailable) {
+				return
+			}
+			this.fileSearchController?.abort()
+			const controller = new AbortController()
+			this.fileSearchController = controller
+			// without a search term, the most recently modified files are shown
+			const params = search
+				? { term: search, limit: FILE_MENTION_SEARCH_LIMIT }
+				: { since: '1970-01-01T00:00:00Z', limit: FILE_MENTION_SEARCH_LIMIT }
+			axios.get(generateOcsUrl('/search/providers/files/search'), { params, signal: controller.signal })
+				.then((response) => {
+					const entries = response.data.ocs.data.entries
+						// folders cannot be sent to the AI as attachments
+						.filter(entry => entry.icon !== 'icon-folder' && entry.attributes?.fileId)
+						.slice(0, FILE_MENTION_MENU_LIMIT)
+					const fileMentions = { ...this.fileMentions }
+					const results = entries.map(entry => {
+						const fileId = parseInt(entry.attributes.fileId)
+						const id = FILE_MENTION_PREFIX + fileId
+						fileMentions[id] = {
+							fileId,
+							name: entry.title,
+							iconUrl: entry.icon,
+						}
+						return {
+							id,
+							label: entry.title,
+							subline: entry.subline || entry.attributes.path,
+							icon: 'input-area-file-mention-icon',
+							iconUrl: entry.icon,
+							source: FILE_MENTION_SOURCE,
+						}
+					})
+					this.fileMentions = fileMentions
+					callback(results)
+				})
+				.catch((error) => {
+					if (axios.isCancel(error)) {
+						return
+					}
+					console.error('[Assistant] file search failed', error)
+					callback([])
+				})
 		},
 		onUploadFromDevice() {
 			this.$refs.fileInput.click()
@@ -383,6 +483,19 @@ export default {
 <style lang="scss">
 [id$='-tribute'][id*='nc-rich-contenteditable-'][role='listbox'] {
 	z-index: 9999;
+}
+
+// file type icons instead of round avatars in the @ menu and the mention bubbles
+.autocomplete-result .autocomplete-result__icon.input-area-file-mention-icon,
+.mention-bubble .mention-bubble__icon.input-area-file-mention-icon {
+	border-radius: 0;
+	background-color: transparent;
+	background-size: contain;
+}
+
+// file names are longer than user names
+.mention-bubble .mention-bubble__wrapper:has(.input-area-file-mention-icon) {
+	max-width: 250px;
 }
 </style>
 
