@@ -43,6 +43,8 @@ class SessionSummaryRetryTest extends TestCase {
 	/** @var array<int, true> IDs of the sessions whose summary task fails */
 	private array $failingSessionIds = [];
 	private int $summaryTaskCount = 0;
+	/** Runs while the summary task of a session is being processed */
+	private ?\Closure $duringSummaryTask = null;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -58,6 +60,9 @@ class SessionSummaryRetryTest extends TestCase {
 					if (str_contains($input, 'session ' . $sessionId . ' ')) {
 						throw new \RuntimeException('context window exceeded');
 					}
+				}
+				if ($this->duringSummaryTask !== null) {
+					($this->duringSummaryTask)();
 				}
 				return ['output' => 'summary'];
 			});
@@ -80,21 +85,24 @@ class SessionSummaryRetryTest extends TestCase {
 		parent::tearDown();
 	}
 
+	private function addMessage(Session $session, string $content, int $timestamp): void {
+		$message = new Message();
+		$message->setSessionId($session->getId());
+		$message->setRole(Message::ROLE_HUMAN);
+		$message->setContent($content);
+		$message->setAttachments('[]');
+		$message->setSources('[]');
+		$message->setTimestamp($timestamp);
+		$this->messageMapper->insert($message);
+	}
+
 	private function createRememberedSession(int $timestamp, bool $failing = false): Session {
 		$session = new Session();
 		$session->setUserId(self::TEST_USER);
 		$session->setTimestamp($timestamp);
 		$session->setIsRemembered(true);
 		$session = $this->sessionMapper->insert($session);
-
-		$message = new Message();
-		$message->setSessionId($session->getId());
-		$message->setRole(Message::ROLE_HUMAN);
-		$message->setContent('message of session ' . $session->getId() . ' ');
-		$message->setAttachments('[]');
-		$message->setSources('[]');
-		$message->setTimestamp($timestamp);
-		$this->messageMapper->insert($message);
+		$this->addMessage($session, 'message of session ' . $session->getId() . ' ', $timestamp);
 
 		if ($failing) {
 			$this->failingSessionIds[$session->getId()] = true;
@@ -172,5 +180,34 @@ class SessionSummaryRetryTest extends TestCase {
 		$this->assertSame(1, $this->summaryTaskCount);
 		$this->assertSame('old summary', $session->getSummary());
 		$this->assertSame(1, $session->getSummaryAttempts());
+	}
+
+	public function testSummaryWithoutNewMessagesIsUpToDate(): void {
+		$session = $this->createRememberedSession(self::NOW);
+
+		$this->service->generateSummariesForNewSessions(self::TEST_USER);
+
+		$session = $this->reload($session);
+		$this->assertSame('summary', $session->getSummary());
+		$this->assertTrue((bool)$session->getIsSummaryUpToDate());
+	}
+
+	public function testMessageArrivingDuringTheSummaryKeepsItOutdated(): void {
+		$session = $this->createRememberedSession(self::NOW);
+		$this->duringSummaryTask = function () use ($session): void {
+			$this->addMessage($session, 'answer that arrived during the summary', $this->now);
+			$this->duringSummaryTask = null;
+		};
+
+		$this->service->generateSummariesForNewSessions(self::TEST_USER);
+
+		$session = $this->reload($session);
+		$this->assertSame('summary', $session->getSummary());
+		$this->assertFalse((bool)$session->getIsSummaryUpToDate());
+
+		$this->service->regenerateSummariesForOutdatedSessions(self::TEST_USER);
+
+		$this->assertSame(2, $this->summaryTaskCount);
+		$this->assertTrue((bool)$this->reload($session)->getIsSummaryUpToDate());
 	}
 }
