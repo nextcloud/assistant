@@ -149,13 +149,16 @@
 					</template>
 				</div>
 				<div class="agent-content">
-					<h3>{{ t('assistant', 'Memories') }}</h3>
+					<h3 ref="memoriesHeading" tabindex="-1">
+						{{ t('assistant', 'Memories') }}
+					</h3>
 					<p>{{ t('assistant', 'What the assistant remembers about you across conversations. They are stored in your files and managed by the assistant.') }}</p>
 					<NcNoteCard v-if="agentContent.memories === null" type="error">
 						{{ t('assistant', 'Failed to load the memories') }}
 					</NcNoteCard>
 					<template v-else>
 						<NcButton v-if="memoryPath !== ''"
+							ref="memoryBackButton"
 							variant="tertiary"
 							:aria-label="t('assistant', '{path}, back to the parent folder', { path: memoryPath })"
 							:disabled="loadingMemories"
@@ -168,7 +171,7 @@
 						<p v-if="agentContent.memories.entries.length === 0" class="agent-content__empty">
 							{{ memoryPath === '' ? t('assistant', 'No memories yet') : t('assistant', 'No memories in this folder') }}
 						</p>
-						<NcFormBox v-else>
+						<NcFormBox v-else ref="memoryList">
 							<template v-for="memory in agentContent.memories.entries" :key="memory.fileId">
 								<NcFormBoxButton v-if="memory.type === 'folder'"
 									:label="memory.name"
@@ -346,6 +349,8 @@ export default {
 		},
 		async loadMemories(path, offset) {
 			this.loadingMemories = true
+			let openedFolder = false
+			let firstNewEntry = null
 			try {
 				let page = await this.fetchMemoryPage(path, offset)
 				if (offset > 0) {
@@ -354,18 +359,33 @@ export default {
 					if (page.total === this.agentContent.memories.total
 						&& !page.entries.some(memory => loadedIds.has(memory.fileId))) {
 						page.entries = [...this.agentContent.memories.entries, ...page.entries]
+						firstNewEntry = offset
 					} else {
 						// the folder changed since the last page, so the offset no longer fits: start over
 						page = await this.fetchMemoryPage(path, 0)
+						firstNewEntry = 0
 					}
 				}
 				this.agentContent.memories = page
+				openedFolder = offset === 0
 				this.memoryPath = path
 			} catch (error) {
 				console.error('Failed to load the memories', error)
 				showError(t('assistant', 'Failed to load the memories'))
 			} finally {
 				this.loadingMemories = false
+			}
+			// the clicked folder, back or "Show more" button can be gone after loading, so focus would fall back to the page
+			if (openedFolder) {
+				await this.$nextTick()
+				if (this.memoryPath !== '') {
+					this.$refs.memoryBackButton?.$el?.focus()
+				} else {
+					this.$refs.memoriesHeading?.focus()
+				}
+			} else if (firstNewEntry !== null) {
+				await this.$nextTick()
+				this.$refs.memoryList?.$el?.querySelectorAll('a, button')[firstNewEntry]?.focus()
 			}
 		},
 		async copyMcpUrl() {
