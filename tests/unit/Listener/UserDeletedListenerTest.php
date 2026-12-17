@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Listener;
 
 use OCA\Assistant\Listener\UserDeletedListener;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
@@ -32,6 +33,7 @@ class UserDeletedListenerTest extends TestCase {
 	private AssignmentsService&MockObject $assignmentsService;
 	private SessionSummaryService&MockObject $sessionSummaryService;
 	private TeamAgentsService&MockObject $teamAgentsService;
+	private AgentScopeService&MockObject $agentScopeService;
 	private LoggerInterface&MockObject $logger;
 	private UserDeletedListener $listener;
 
@@ -42,6 +44,7 @@ class UserDeletedListenerTest extends TestCase {
 		$this->assignmentsService = $this->createMock(AssignmentsService::class);
 		$this->sessionSummaryService = $this->createMock(SessionSummaryService::class);
 		$this->teamAgentsService = $this->createMock(TeamAgentsService::class);
+		$this->agentScopeService = $this->createMock(AgentScopeService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
 
 		$this->listener = new UserDeletedListener(
@@ -50,6 +53,7 @@ class UserDeletedListenerTest extends TestCase {
 			$this->logger,
 			$this->sessionSummaryService,
 			$this->teamAgentsService,
+			$this->agentScopeService,
 		);
 	}
 
@@ -71,6 +75,9 @@ class UserDeletedListenerTest extends TestCase {
 			->with('agent1');
 		$this->teamAgentsService->expects($this->once())
 			->method('deleteTeamAgentForUser')
+			->with('agent1');
+		$this->agentScopeService->expects($this->once())
+			->method('deleteForUser')
 			->with('agent1');
 
 		$this->handleEvent('agent1');
@@ -135,6 +142,17 @@ class UserDeletedListenerTest extends TestCase {
 		$this->logger->expects($this->once())
 			->method('error')
 			->with($this->stringContains('team agent data'), $this->anything());
+
+		$this->handleEvent('user1');
+	}
+
+	public function testAgentScopeErrorIsLogged(): void {
+		$this->agentScopeService->expects($this->once())
+			->method('deleteForUser')
+			->willThrowException(new InternalException('DB error'));
+		$this->logger->expects($this->once())
+			->method('error')
+			->with($this->stringContains('agent scope'), $this->anything());
 
 		$this->handleEvent('user1');
 	}
