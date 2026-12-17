@@ -63,6 +63,7 @@ class SessionSummaryService {
 		foreach ($sessions as $session) {
 			try {
 				$messages = $this->messageMapper->getMessages($session->getId(), 0, self::SUMMARY_MESSAGE_LIMIT);
+				$newestMessageId = $this->getNewestMessageId($messages);
 				if ($messages[0]->getRole() === Message::ROLE_SYSTEM) {
 					array_shift($messages);
 				}
@@ -75,7 +76,9 @@ class SessionSummaryService {
 				], 'assistant:summary-service', $session->getUserId());
 				$output = $this->taskProcessingService->runTaskProcessingTask($task);
 				$session->setSummary($output['output']);
-				$session->setIsSummaryUpToDate(true);
+				// a message that arrived while the summary was generated is not in it
+				$newMessages = $this->messageMapper->getMessages($session->getId(), 0, 1);
+				$session->setIsSummaryUpToDate($this->getNewestMessageId($newMessages) === $newestMessageId);
 				$session->resetSummaryAttempts();
 				$this->sessionMapper->update($session);
 			} catch (\Throwable $e) {
@@ -83,6 +86,13 @@ class SessionSummaryService {
 				$this->recordFailedAttempt($session);
 			}
 		}
+	}
+
+	/**
+	 * @param list<Message> $messages oldest first
+	 */
+	private function getNewestMessageId(array $messages): ?int {
+		return $messages === [] ? null : $messages[count($messages) - 1]->getId();
 	}
 
 	/**
