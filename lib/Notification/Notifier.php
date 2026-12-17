@@ -107,7 +107,9 @@ class Notifier implements INotifier {
 					|| $params['taskTypeId'] === 'legacy:TextProcessing:OCA\ContextChat\TextProcessing\ContextChatTaskType'
 				) {
 					$taskInput = $params['inputs']['prompt'] ?? null;
-					$taskTypeName = $l->t('Context Chat');
+					$taskTypeName = $l->t('Ask your data');
+				} elseif ($params['taskTypeId'] === 'context_chat:context_chat_search') {
+					$taskTypeName = $l->t('Search your data');
 				} else {
 					$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();
 					if (isset($availableTaskTypes[$params['taskTypeId']])) {
