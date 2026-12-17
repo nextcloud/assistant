@@ -8,7 +8,8 @@
 			{{ t('assistant', 'Sources') }}
 		</h4>
 		<ul class="source-cards__list" :aria-labelledby="headingId">
-			<li v-for="card in cards" :key="card.url">
+			<!-- the URL is not unique: all messages of a Talk conversation have the same one -->
+			<li v-for="(card, index) in cards" :key="index">
 				<a class="source-cards__card"
 					:href="card.url"
 					:title="card.title"
@@ -20,7 +21,8 @@
 						:class="{ 'source-cards__thumbnail--preview': card.isPreview }"
 						:src="card.thumbnail"
 						alt=""
-						loading="lazy">
+						loading="lazy"
+						@error="failedThumbnails.push(card.thumbnail)">
 					<NcIconSvgWrapper v-else
 						class="source-cards__thumbnail source-cards__thumbnail--icon"
 						:svg="linkSvg"
@@ -63,6 +65,8 @@ export default {
 		return {
 			headingId: `source-cards-${++instanceCount}`,
 			linkSvg: LinkSvg,
+			// URLs of the images that could not be loaded
+			failedThumbnails: [],
 		}
 	},
 
@@ -74,16 +78,17 @@ export default {
 					const file = reference.richObject
 					const folder = file.path.substring(0, file.path.lastIndexOf('/')) || '/'
 					// a thumbnail for pictures and videos, the icon of the file type for documents
-					const isPreview = !!file['preview-available'] && /^(image|video)\//.test(file.mimetype)
+					const previewUrl = file['preview-available'] && /^(image|video)\//.test(file.mimetype)
+						? generateUrl('/core/preview?fileId={fileId}&x=96&y=96&a=0', { fileId: file.id })
+						: null
+					const thumbnail = this.getFirstWorkingImage(previewUrl, window.OC?.MimeType?.getIconUrl(file.mimetype))
 					return {
 						url: og.link ?? file.link,
 						name: file.name,
 						detail: folder,
 						title: file.path,
-						thumbnail: isPreview
-							? generateUrl('/core/preview?fileId={fileId}&x=96&y=96&a=0', { fileId: file.id })
-							: (window.OC?.MimeType?.getIconUrl(file.mimetype) ?? null),
-						isPreview,
+						thumbnail,
+						isPreview: thumbnail !== null && thumbnail === previewUrl,
 						file,
 					}
 				}
@@ -92,7 +97,7 @@ export default {
 					name: og.name,
 					detail: og.description,
 					title: og.name,
-					thumbnail: og.thumb,
+					thumbnail: this.getFirstWorkingImage(og.thumb),
 					isPreview: false,
 					file: null,
 				}
@@ -101,7 +106,18 @@ export default {
 	},
 
 	methods: {
+		/**
+		 * @param {...(string|null|undefined)} urls Image URLs, the preferred one first
+		 * @return {string|null} null if there is none, the link icon is shown then
+		 */
+		getFirstWorkingImage(...urls) {
+			return urls.find((url) => url && !this.failedThumbnails.includes(url)) ?? null
+		},
 		onClick(event, card) {
+			// let the browser handle clicks that open the link in a new tab or window
+			if (event.ctrlKey || event.metaKey || event.shiftKey) {
+				return
+			}
 			// open files in the Viewer when it can show them, everything else in a new tab
 			if (card.file && OCA?.Viewer?.mimetypes?.includes(card.file.mimetype)) {
 				event.preventDefault()

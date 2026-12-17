@@ -19,9 +19,11 @@
 			</template>
 		</NoSession>
 		<div v-else>
+			<!-- by ID, so that a message never gets the state of another one, like its source cards -->
+			<!-- a message has no ID until it is stored -->
 			<ChatMessage v-for="(message, idx) in messages"
 				:id="'message' + idx"
-				:key="'message' + idx"
+				:key="message.id ?? 'pending' + idx"
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
 				:show-chat-about="showChatAbout && canChatAbout(message)"
