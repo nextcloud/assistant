@@ -35,6 +35,8 @@ use OCA\Assistant\Reference\Text2ImageReferenceProvider;
 use OCA\Assistant\Reference\Text2StickerProvider;
 use OCA\Assistant\TaskProcessing\AudioToAudioChatProvider;
 use OCA\Assistant\TaskProcessing\AudioToAudioTranslateProvider;
+use OCA\Assistant\TaskProcessing\CompareDocumentsProvider;
+use OCA\Assistant\TaskProcessing\CompareDocumentsTaskType;
 use OCA\Assistant\TaskProcessing\ContextAgentAudioInteractionProvider;
 use OCA\Assistant\TaskProcessing\ImageToTextTranslateProvider;
 use OCA\Assistant\TaskProcessing\ImageToTextTranslateTaskType;
@@ -146,6 +148,9 @@ class Application extends App implements IBootstrap {
 		// $context->registerTaskProcessingProvider(ImageToTextTranslateProvider::class);
 
 		$context->registerTaskProcessingProvider(AudioToAudioTranslateProvider::class);
+
+		$context->registerTaskProcessingTaskType(CompareDocumentsTaskType::class);
+		$context->registerTaskProcessingProvider(CompareDocumentsProvider::class);
 	}
 
 	public function boot(IBootContext $context): void {
