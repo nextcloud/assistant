@@ -113,6 +113,25 @@ class MessagePersistenceMapper extends QBMapper {
 	}
 
 	/**
+	 * Flag a persistence the user stopped so its storing transaction aborts
+	 * instead of committing a cancelled generation's message. Only a record
+	 * still pending flips: a finished or already failed store is left alone.
+	 *
+	 * @param int $taskId
+	 * @return bool true when a pending record was flagged
+	 * @throws \OCP\DB\Exception
+	 */
+	public function markCancelled(int $taskId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('status', $qb->createPositionalParameter(MessagePersistence::STATUS_CANCELLED, IQueryBuilder::PARAM_STR))
+			->where($qb->expr()->eq('task_id', $qb->createPositionalParameter($taskId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createPositionalParameter(MessagePersistence::STATUS_PENDING, IQueryBuilder::PARAM_STR)));
+
+		return $qb->executeStatement() > 0;
+	}
+
+	/**
 	 * @param list<int> $sessionIds
 	 * @return void
 	 * @throws \OCP\DB\Exception

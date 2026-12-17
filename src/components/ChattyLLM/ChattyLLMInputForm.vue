@@ -362,6 +362,7 @@ import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
 import {
+	cancelMessagePersistence,
 	cancelTask,
 	cancelTaskPositionPolling,
 	getNotifyReady,
@@ -1310,6 +1311,14 @@ export default {
 			const pollCancel = this.pollMessageGenerationCancel
 			try {
 				await cancelTask(taskId)
+				// core cancellation ignores a task that already succeeded:
+				// flag its message persistence so the storing transaction
+				// aborts and a regeneration keeps the original answer
+				try {
+					await cancelMessagePersistence(taskId, this.active?.id)
+				} catch (error) {
+					console.debug('cancelMessagePersistence skipped:', error)
+				}
 				// the task is cancelled server side: finalize now instead of
 				// waiting for the next check_generation poll tick, but only
 				// this task's own poll: a session switch during the request
