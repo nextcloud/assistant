@@ -78,6 +78,7 @@ return [
 		['name' => 'chattyLLM#regenerateForSession', 'url' => '/chat/regenerate', 'verb' => 'GET'],
 		['name' => 'chattyLLM#checkSession', 'url' => '/chat/check_session', 'verb' => 'GET'],
 		['name' => 'chattyLLM#checkMessageGenerationTask', 'url' => '/chat/check_generation', 'verb' => 'GET'],
+		['name' => 'chattyLLM#cancelMessagePersistence', 'url' => '/chat/cancel_persistence', 'verb' => 'POST'],
 		['name' => 'chattyLLM#generateTitle', 'url' => '/chat/generate_title', 'verb' => 'GET'],
 		['name' => 'chattyLLM#checkTitleGenerationTask', 'url' => '/chat/check_title_generation', 'verb' => 'GET'],
 		['name' => 'chattyLLM#getAgentFolders', 'url' => '/chat/agent_folders', 'verb' => 'GET'],

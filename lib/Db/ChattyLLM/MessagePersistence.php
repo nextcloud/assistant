@@ -34,6 +34,8 @@ class MessagePersistence extends Entity {
 	public const STATUS_PENDING = 'pending';
 	/** the listener gave up on storing the message */
 	public const STATUS_FAILED = 'failed';
+	/** the user stopped the generation while the message was being stored */
+	public const STATUS_CANCELLED = 'cancelled';
 
 	/**
 	 * Age after which a pending record is no longer trusted: synchronous

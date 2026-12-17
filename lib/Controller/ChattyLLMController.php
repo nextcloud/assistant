@@ -634,6 +634,14 @@ class ChattyLLMController extends OCSController {
 					$persistence = null;
 				}
 				if ($persistence !== null && $persistence->getSessionId() === $sessionId) {
+					// a persistence the user stopped reads like a cancelled task:
+					// the poller treats it as a clean stop, not a storage failure
+					if ($persistence->getStatus() === MessagePersistence::STATUS_CANCELLED) {
+						return new JSONResponse([
+							'error' => 'task_failed_or_canceled',
+							'task_status' => Task::STATUS_CANCELLED,
+						], Http::STATUS_BAD_REQUEST);
+					}
 					$inProgress = $persistence->getStatus() === MessagePersistence::STATUS_PENDING
 						&& time() - $persistence->getCreatedAt() <= MessagePersistence::PENDING_MAX_AGE_SECONDS;
 					if ($inProgress) {
@@ -694,6 +702,61 @@ class ChattyLLMController extends OCSController {
 			], Http::STATUS_BAD_REQUEST);
 		}
 		return new JSONResponse(['error' => 'unknown_error', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
+	}
+
+	/**
+	 * Stop the message persistence of a finished task
+	 *
+	 * Core task cancellation ignores a task that already succeeded, so a Stop
+	 * pressed during the synchronous post-processing would still commit the
+	 * generated message (and drop the original a regeneration was replacing).
+	 * This flags the persistence record instead: the storing transaction
+	 * re-reads it and aborts.
+	 *
+	 * @param int $taskId The id of the task whose message persistence to stop
+	 * @param int $sessionId The chat session ID
+	 * @return JSONResponse<Http::STATUS_OK, array{cancelled: bool}, array{}>|JSONResponse<Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 *
+	 * 200: The request was handled; `cancelled` tells whether a pending persistence was flagged
+	 * 401: Not logged in
+	 * 404: Session or task was not found
+	 * 400: Task processing failed
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function cancelMessagePersistence(int $taskId, int $sessionId): JSONResponse {
+		if ($this->userId === null) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+
+		$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
+		if (!$sessionExists) {
+			return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
+		}
+
+		try {
+			$task = $this->taskProcessingManager->getUserTask($taskId, $this->userId);
+		} catch (NotFoundException $e) {
+			return new JSONResponse(['error' => 'task_not_found'], Http::STATUS_NOT_FOUND);
+		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
+			return new JSONResponse(['error' => 'task_query_failed'], Http::STATUS_BAD_REQUEST);
+		}
+
+		$cancelled = false;
+		// only a successful task can be in the persistence window; anything
+		// else is covered by the regular task cancellation
+		if ($task->getStatus() === Task::STATUS_SUCCESSFUL) {
+			try {
+				$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+				if ($persistence->getSessionId() === $sessionId) {
+					$cancelled = $this->messagePersistenceMapper->markCancelled($taskId);
+				}
+			} catch (DoesNotExistException) {
+				// no persistence record: the message is already stored or the
+				// listener never picked the task up — nothing left to stop
+			}
+		}
+		return new JSONResponse(['cancelled' => $cancelled]);
 	}
 
 	/**

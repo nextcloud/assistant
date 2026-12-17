@@ -138,6 +138,20 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		return $taskEntity;
 	}
 
+	/**
+	 * The storing transaction re-reads the persistence record to catch a Stop
+	 * flagged while the message was built: still pending, so the store commits
+	 */
+	private function mockPendingPersistence(): void {
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$record->setSessionId(self::SESSION_ID);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
+	}
+
 	public function testMessageIsStored(): void {
 		$this->messageMapper->method('getMessageByTaskId')
 			->with(self::SESSION_ID, self::TASK_ID)
@@ -164,6 +178,14 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->messagePersistenceMapper->expects($this->once())
 			->method('deleteByTaskId')
 			->with(self::TASK_ID);
+		// the transaction re-reads the record: a still pending one lets the store commit
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$record->setSessionId(self::SESSION_ID);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
 		$this->sessionMapper->expects($this->once())->method('update');
 		$this->mockTaskEntity();
 		$this->taskProcessingManager->expects($this->never())->method('setTaskStatus');
@@ -175,6 +197,42 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame(self::TASK_ID, $storedMessage->getOcpTaskId());
 		$this->assertSame(Message::ROLE_ASSISTANT, $storedMessage->getRole());
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
+	}
+
+	/**
+	 * A Stop accepted while the message is being built flags the persistence
+	 * record: the storing transaction aborts, nothing is inserted or deleted,
+	 * and the regeneration marker on the original is released
+	 */
+	public function testCancelledPersistenceAbortsTheStore(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('insertRecord')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$record->setSessionId(self::SESSION_ID);
+		$record->setStatus(MessagePersistence::STATUS_CANCELLED);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
+
+		$this->db->expects($this->once())->method('beginTransaction');
+		$this->db->expects($this->once())->method('rollBack');
+		$this->db->expects($this->never())->method('commit');
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->messageMapper->expects($this->never())->method('deleteByReplacementTaskId');
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		// a cancelled persistence is a clean stop: it is not marked failed
+		$this->messagePersistenceMapper->expects($this->never())->method('markFailed');
+		$this->sessionMapper->expects($this->never())->method('update');
+		$this->mockTaskEntity();
+
+		$this->handleTask();
 	}
 
 	/**
@@ -294,6 +352,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->notificationService->expects($this->never())->method('sendAssignmentNotification');
 		$this->taskProcessingManager->expects($this->never())->method('setTaskStatus');
 
+		$this->mockPendingPersistence();
 		$this->handleTask();
 
 		$this->assertSame(Task::STATUS_SUCCESSFUL, $taskEntity->getStatus());
@@ -330,6 +389,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->sessionMapper->expects($this->once())->method('update');
 		$this->mockTaskEntity();
 
+		$this->mockPendingPersistence();
 		$this->handleTask();
 	}
 
@@ -509,6 +569,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'input_transcript' => 'Hello team agent, what do you hear?',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -543,6 +604,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'input_transcript' => 'Hello team agent, what do you hear?',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -586,6 +648,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			'output' => 'Here is your image.',
 			'output_attachments' => [789, 790],
 		]);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -659,6 +722,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'conversation_token' => 'new-token',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -699,6 +763,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'conversation_token' => 'new-token',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -752,6 +817,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			['input' => 'Make the weekly report', 'confirmation' => 0, 'conversation_token' => ''],
 			['output' => 'The result', 'actions' => '', 'conversation_token' => 'new-token'],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
