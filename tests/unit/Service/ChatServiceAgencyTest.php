@@ -425,7 +425,7 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->messageMapper->expects($this->never())->method('getFirstNMessages');
 		$this->sessionSummaryService->expects($this->once())
 			->method('getMemories')
-			->with(self::USER_ID)
+			->with(self::USER_ID, self::SESSION_ID)
 			->willReturn(['remember me']);
 
 		$this->service->scheduleAssignmentMessageGeneration($teamAgentUserId, self::SESSION_ID);
@@ -457,7 +457,7 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->messageMapper->method('getFirstNMessages')->willThrowException(new DoesNotExistException('no system message'));
 		$this->sessionSummaryService->expects($this->once())
 			->method('getMemories')
-			->with(self::USER_ID)
+			->with(self::USER_ID, self::SESSION_ID)
 			->willReturn([]);
 
 		$this->service->scheduleMessageGeneration($teamAgentUserId, self::SESSION_ID);
