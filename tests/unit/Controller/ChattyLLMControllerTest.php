@@ -11,6 +11,7 @@ namespace OCA\Assistant\Tests\Unit\Controller;
 
 use OCA\Assistant\Controller\ChattyLLMController;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
 use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
@@ -29,6 +30,7 @@ use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserManager;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
+use OCP\TaskProcessing\Task;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -124,5 +126,104 @@ class ChattyLLMControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 		$this->assertSame(['error' => 'session_already_thinking'], $response->getData());
+	}
+
+	private function makeControllerWith(
+		SessionMapper&MockObject $sessionMapper,
+		ITaskProcessingManager&MockObject $taskProcessingManager,
+		MessagePersistenceMapper&MockObject $messagePersistenceMapper,
+	): ChattyLLMController {
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnArgument(0);
+
+		return new ChattyLLMController(
+			'assistant',
+			$this->createMock(IRequest::class),
+			$sessionMapper,
+			$this->createMock(MessageMapper::class),
+			$messagePersistenceMapper,
+			$l10n,
+			$this->createMock(LoggerInterface::class),
+			$taskProcessingManager,
+			$this->createMock(IAppConfig::class),
+			$this->createMock(IUserManager::class),
+			'alice',
+			$this->chatService,
+			$this->createMock(AgentSkillsService::class),
+			$this->createMock(AgentMemoriesService::class),
+			$this->createMock(AgencyActionService::class),
+		);
+	}
+
+	public function testCancelMessagePersistenceFlagsThePendingRecord(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+
+		$task = new Task('core:text2text', ['input' => 'hi'], 'assistant', 'alice', null);
+		$task->setId(123);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$taskProcessingManager->method('getUserTask')->with(123, 'alice')->willReturn($task);
+
+		$record = new MessagePersistence();
+		$record->setSessionId(7);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		$messagePersistenceMapper->method('getByTaskId')->with(123)->willReturn($record);
+		$messagePersistenceMapper->expects(self::once())->method('markCancelled')->with(123)->willReturn(true);
+
+		$controller = $this->makeControllerWith($sessionMapper, $taskProcessingManager, $messagePersistenceMapper);
+		$response = $controller->cancelMessagePersistence(123, 7);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['cancelled' => true], $response->getData());
+	}
+
+	public function testCancelMessagePersistenceLeavesUnfinishedTasksAlone(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+
+		$task = new Task('core:text2text', ['input' => 'hi'], 'assistant', 'alice', null);
+		$task->setId(123);
+		$task->setStatus(Task::STATUS_RUNNING);
+		$taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$taskProcessingManager->method('getUserTask')->with(123, 'alice')->willReturn($task);
+
+		// a running task is covered by the regular task cancellation: the
+		// persistence record is never looked up
+		$messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		$messagePersistenceMapper->expects(self::never())->method('getByTaskId');
+		$messagePersistenceMapper->expects(self::never())->method('markCancelled');
+
+		$controller = $this->makeControllerWith($sessionMapper, $taskProcessingManager, $messagePersistenceMapper);
+		$response = $controller->cancelMessagePersistence(123, 7);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['cancelled' => false], $response->getData());
+	}
+
+	public function testCancelMessagePersistenceOnAnotherSessionIsIgnored(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+
+		$task = new Task('core:text2text', ['input' => 'hi'], 'assistant', 'alice', null);
+		$task->setId(123);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$taskProcessingManager->method('getUserTask')->with(123, 'alice')->willReturn($task);
+
+		// the record belongs to a different session: it is not flagged
+		$record = new MessagePersistence();
+		$record->setSessionId(42);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		$messagePersistenceMapper->method('getByTaskId')->with(123)->willReturn($record);
+		$messagePersistenceMapper->expects(self::never())->method('markCancelled');
+
+		$controller = $this->makeControllerWith($sessionMapper, $taskProcessingManager, $messagePersistenceMapper);
+		$response = $controller->cancelMessagePersistence(123, 7);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['cancelled' => false], $response->getData());
 	}
 }

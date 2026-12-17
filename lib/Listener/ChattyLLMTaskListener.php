@@ -12,6 +12,7 @@ namespace OCA\Assistant\Listener;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
 use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
@@ -249,7 +250,11 @@ class ChattyLLMTaskListener implements IEventListener {
 				]);
 			}
 			if ($message === null) {
-				$this->failMessagePersistence($task->getUserId(), $sessionId, (int)$task->getId());
+				// a flagged record is a clean stop, not a failed store: the
+				// cancellation is what check_generation reports
+				if (!$this->isMessagePersistenceCancelled((int)$task->getId())) {
+					$this->failMessagePersistence($task->getUserId(), $sessionId, (int)$task->getId());
+				}
 				return;
 			}
 			// re-read the session, the user may have changed it while this task was handled
@@ -484,6 +489,20 @@ class ChattyLLMTaskListener implements IEventListener {
 			$insert = clone $message;
 			try {
 				$this->db->beginTransaction();
+				// the persistence record doubles as the cancellation channel
+				// for a finished generation: an accepted Stop flags it, so the
+				// store aborts instead of replacing the original answer
+				try {
+					$persistence = $this->messagePersistenceMapper->getByTaskId((int)$task->getId());
+				} catch (\Throwable) {
+					$persistence = null;
+				}
+				if ($persistence === null || $persistence->getStatus() !== MessagePersistence::STATUS_PENDING) {
+					$this->db->rollBack();
+					// release the regeneration marker so the original answer stands
+					$this->messageMapper->clearReplacementTaskId($sessionId, (int)$task->getId());
+					return null;
+				}
 				$this->messageMapper->insert($insert);
 				$this->messageMapper->deleteByReplacementTaskId($sessionId, (int)$task->getId());
 				$this->messagePersistenceMapper->deleteByTaskId((int)$task->getId());
@@ -539,6 +558,21 @@ class ChattyLLMTaskListener implements IEventListener {
 			$this->teamAgentTalkService->markGenerationFailed($userId, $sessionId);
 		} catch (\Throwable $e) {
 			$this->logger->error('Failed to mark the team agent message as failed in Talk', ['exception' => $e]);
+		}
+	}
+
+	/**
+	 * Whether the persistence of the given task was flagged cancelled: the
+	 * aborted store left the record so check_generation reports the stop.
+	 *
+	 * @param int $taskId
+	 * @return bool
+	 */
+	private function isMessagePersistenceCancelled(int $taskId): bool {
+		try {
+			return $this->messagePersistenceMapper->getByTaskId($taskId)->getStatus() === MessagePersistence::STATUS_CANCELLED;
+		} catch (\Throwable) {
+			return false;
 		}
 	}
 
