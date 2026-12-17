@@ -224,6 +224,14 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('summaryRetryAfter', Types::BIGINT);
 	}
 
+	/**
+	 * Lets the summary be attempted again right away, even after earlier attempts failed
+	 */
+	public function resetSummaryAttempts(): void {
+		$this->setSummaryAttempts(0);
+		$this->setSummaryRetryAfter(0);
+	}
+
 	#[\ReturnTypeWillChange]
 	public function jsonSerialize() {
 		return [

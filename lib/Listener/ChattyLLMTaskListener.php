@@ -17,7 +17,6 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
-use OCA\Assistant\Service\SessionSummaryService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -43,7 +42,6 @@ class ChattyLLMTaskListener implements IEventListener {
 		private LoggerInterface $logger,
 		private NotificationService $notificationService,
 		private ChatService $chatService,
-		private SessionSummaryService $sessionSummaryService,
 	) {
 	}
 
@@ -270,7 +268,7 @@ class ChattyLLMTaskListener implements IEventListener {
 			// Set flag that the conversation summary needs to be regenerated
 			$session->setIsSummaryUpToDate(false);
 			// the new message may change the outcome of a summary that failed before
-			$this->sessionSummaryService->resetSummaryAttempts($session);
+			$session->resetSummaryAttempts();
 
 			$assignmentId = $session->getAssignmentId();
 			if ($assignmentId !== null && $session->getRequesterUserId() === null) {

@@ -21,7 +21,6 @@ use OCA\Assistant\Service\SessionSummaryService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
-use OCP\Server;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\TaskProcessing\Task;
@@ -93,7 +92,6 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			$this->logger,
 			$notificationService ?? $this->notificationService,
 			$this->chatService,
-			Server::get(SessionSummaryService::class),
 		);
 	}
 

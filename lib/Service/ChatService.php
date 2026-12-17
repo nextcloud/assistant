@@ -156,7 +156,7 @@ class ChatService {
 			$session->setIsRemembered($isRemembered);
 			// schedule summarizer jobs for this chat user
 			if ($isRemembered) {
-				$this->sessionSummaryService->resetSummaryAttempts($session);
+				$session->resetSummaryAttempts();
 				$this->sessionSummaryService->scheduleJobsForUser($userId);
 			}
 		}

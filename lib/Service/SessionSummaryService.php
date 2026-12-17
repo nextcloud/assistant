@@ -76,8 +76,7 @@ class SessionSummaryService {
 				$output = $this->taskProcessingService->runTaskProcessingTask($task);
 				$session->setSummary($output['output']);
 				$session->setIsSummaryUpToDate(true);
-				$session->setSummaryAttempts(0);
-				$session->setSummaryRetryAfter(0);
+				$session->resetSummaryAttempts();
 				$this->sessionMapper->update($session);
 			} catch (\Throwable $e) {
 				$this->logger->warning('Failed to generate summary for chat session ' . $session->getId(), ['exception' => $e]);
@@ -122,14 +121,6 @@ class SessionSummaryService {
 		if ($attempts >= self::MAX_SUMMARY_ATTEMPTS) {
 			$this->logger->warning('Giving up on summarizing chat session ' . $session->getId() . ' after ' . $attempts . ' failed attempts');
 		}
-	}
-
-	/**
-	 * Lets the summary of a session be attempted again right away, even after earlier attempts failed
-	 */
-	public function resetSummaryAttempts(Session $session): void {
-		$session->setSummaryAttempts(0);
-		$session->setSummaryRetryAfter(0);
 	}
 
 	public function regenerateSummariesForOutdatedSessions(string $userId): void {
