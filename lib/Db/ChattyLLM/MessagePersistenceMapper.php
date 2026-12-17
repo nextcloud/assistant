@@ -113,6 +113,26 @@ class MessagePersistenceMapper extends QBMapper {
 	}
 
 	/**
+	 * Write the cancelled record of a persistence the listener has not claimed
+	 * yet: a Stop after the task succeeded but before the listener opened its
+	 * own record would otherwise be lost. The unique task id makes the race
+	 * atomic — whichever insert lands first wins.
+	 *
+	 * @param int $sessionId
+	 * @param int $taskId
+	 * @return MessagePersistence
+	 * @throws \OCP\DB\Exception
+	 */
+	public function insertCancelledRecord(int $sessionId, int $taskId): MessagePersistence {
+		$record = new MessagePersistence();
+		$record->setSessionId($sessionId);
+		$record->setTaskId($taskId);
+		$record->setCreatedAt(time());
+		$record->setStatus(MessagePersistence::STATUS_CANCELLED);
+		return $this->insert($record);
+	}
+
+	/**
 	 * Flag a persistence the user stopped so its storing transaction aborts
 	 * instead of committing a cancelled generation's message. Only a record
 	 * still pending flips: a finished or already failed store is left alone.
