@@ -1306,16 +1306,17 @@ export default {
 				this.pendingCancelSeq = this.generationRequestSeq
 				return
 			}
-			// capture the handle now: a session switch during the cancel request
-			// replaces it with the next generation's poll
+			// capture the handle and the session now: a session switch during
+			// the cancel request must not pair the task with another chat
 			const pollCancel = this.pollMessageGenerationCancel
+			const sessionId = this.active?.id
 			try {
 				await cancelTask(taskId)
 				// core cancellation ignores a task that already succeeded:
 				// flag its message persistence so the storing transaction
 				// aborts and a regeneration keeps the original answer
 				try {
-					await cancelMessagePersistence(taskId, this.active?.id)
+					await cancelMessagePersistence(taskId, sessionId)
 				} catch (error) {
 					console.debug('cancelMessagePersistence skipped:', error)
 				}

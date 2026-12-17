@@ -752,6 +752,7 @@ class ChattyLLMController extends OCSController {
 	 * @param int $taskId The id of the task whose message persistence to stop
 	 * @param int $sessionId The chat session ID
 	 * @return JSONResponse<Http::STATUS_OK, array{cancelled: bool}, array{}>|JSONResponse<Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 * @throws \OCP\DB\Exception
 	 *
 	 * 200: The request was handled; `cancelled` tells whether a pending persistence was flagged
 	 * 401: Not logged in
@@ -783,13 +784,42 @@ class ChattyLLMController extends OCSController {
 		// else is covered by the regular task cancellation
 		if ($task->getStatus() === Task::STATUS_SUCCESSFUL) {
 			try {
+				$this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+				// the message is already stored: nothing left to stop
+				return new JSONResponse(['cancelled' => false]);
+			} catch (DoesNotExistException) {
+				// not stored yet
+			}
+			try {
 				$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
 				if ($persistence->getSessionId() === $sessionId) {
+					// the listener's storing transaction re-reads the record
+					// and releases the regeneration marker when it aborts
 					$cancelled = $this->messagePersistenceMapper->markCancelled($taskId);
 				}
 			} catch (DoesNotExistException) {
-				// no persistence record: the message is already stored or the
-				// listener never picked the task up — nothing left to stop
+				// no record yet: the listener may not have claimed the task.
+				// A cancelled tombstone makes the Stop durable — its unique
+				// task id loses the race against the listener's own claim —
+				// and since the store can no longer start, the regeneration
+				// marker is released here
+				if (preg_match('/^chatty-llm:(\d+)/', (string)$task->getCustomId(), $matches)
+					&& (int)$matches[1] === $sessionId) {
+					try {
+						$this->messagePersistenceMapper->insertCancelledRecord($sessionId, $taskId);
+						$this->messageMapper->clearReplacementTaskId($sessionId, $taskId);
+						$cancelled = true;
+					} catch (\Throwable) {
+						// raced with the listener's claim: flag its pending record
+						try {
+							$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+							if ($persistence->getSessionId() === $sessionId) {
+								$cancelled = $this->messagePersistenceMapper->markCancelled($taskId);
+							}
+						} catch (\Throwable) {
+						}
+					}
+				}
 			}
 		}
 		return new JSONResponse(['cancelled' => $cancelled]);
