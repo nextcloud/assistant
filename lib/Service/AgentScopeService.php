@@ -340,6 +340,25 @@ class AgentScopeService {
 	}
 
 	/**
+	 * Add an item the Context Agent just created for the user to the scope of their agent,
+	 * so the agent can go on using it. While the scope is not set, everything is in scope already.
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	public function addCreatedItem(string $userId, string $app, string $itemId): void {
+		$agent = $this->getOrCreateAgent($userId);
+		if (!$agent->getIsScopeSet()) {
+			return;
+		}
+		try {
+			$this->addToScope($userId, $agent->getId(), $app, $itemId);
+		} catch (NotFoundException $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
 	 * @throws InternalException
 	 */
 	public function deleteForUser(string $userId): void {

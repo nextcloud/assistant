@@ -32,12 +32,14 @@ class AgentScopeApiControllerTest extends TestCase {
 		$this->session = $this->createMock(ISession::class);
 	}
 
-	private function makeController(?string $userId = 'user1'): AgentScopeApiController {
+	private function makeController(?string $userId = 'user1', ?string $exAppId = null): AgentScopeApiController {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
+		$request = $this->createMock(IRequest::class);
+		$request->method('getHeader')->willReturnCallback(static fn (string $name) => $name === 'ex-app-id' ? ($exAppId ?? '') : '');
 		return new AgentScopeApiController(
 			'assistant',
-			$this->createMock(IRequest::class),
+			$request,
 			$l10n,
 			$this->agentScopeService,
 			$this->session,
@@ -124,6 +126,22 @@ class AgentScopeApiControllerTest extends TestCase {
 		$response = $this->makeController()->setScope(7, [['itemId' => 'board:1']]);
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+	}
+
+	public function testTheContextAgentAddsTheItemsItCreated(): void {
+		$this->agentScopeService->expects($this->once())->method('addCreatedItem')->with('user1', 'deck', 'board:12');
+
+		$response = $this->makeController('user1', 'context_agent')->addCreatedItem('deck', 'board:12');
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testOtherExAppsCannotAddCreatedItems(): void {
+		$this->agentScopeService->expects($this->never())->method('addCreatedItem');
+
+		$response = $this->makeController('user1', 'some_other_app')->addCreatedItem('deck', 'board:12');
+
+		$this->assertSame(Http::STATUS_FORBIDDEN, $response->getStatus());
 	}
 
 	public function testSetScopePassesEntriesWithoutItemIdAsWholeApps(): void {

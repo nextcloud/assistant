@@ -506,6 +506,30 @@ class AgentScopeServiceTest extends TestCase {
 		]);
 	}
 
+	public function testACreatedItemIsAddedToAScopeThatIsSet(): void {
+		$agent = $this->makeAgent();
+		$this->personalAgentMapper->method('getByUserId')->willReturn($agent);
+		$this->givenAgent($agent);
+		$this->givenScope('deck', ['board:1']);
+		$this->agentScopeMapper->expects($this->once())
+			->method('insert')
+			->willReturnCallback(function (AgentScope $entry) {
+				$this->assertSame('board:12', $entry->getItemId());
+				return $entry;
+			});
+
+		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
+	}
+
+	public function testACreatedItemDoesNotSetTheScope(): void {
+		// while the scope is not set everything is in scope, adding would narrow it to this item
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent(isScopeSet: false));
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+		$this->personalAgentMapper->expects($this->never())->method('update');
+
+		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
+	}
+
 	public function testAddingToTheScopeOfAnotherUserIsRejected(): void {
 		$this->givenAgent($this->makeAgent('other'));
 		$this->agentScopeMapper->expects($this->never())->method('insert');

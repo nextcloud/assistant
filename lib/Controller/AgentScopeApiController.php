@@ -18,6 +18,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\ExAppRequired;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
+use OCP\AppFramework\Http\Attribute\RequestHeader;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\OCSController;
 use OCP\IL10N;
@@ -30,6 +31,8 @@ use OCP\ISession;
  * @psalm-import-type AssistantPersonalAgent from ResponseDefinitions
  */
 class AgentScopeApiController extends OCSController {
+
+	private const CONTEXT_AGENT_APP_ID = 'context_agent';
 
 	public function __construct(
 		string $appName,
@@ -165,6 +168,43 @@ class AgentScopeApiController extends OCSController {
 		} catch (InternalException) {
 			return new DataResponse(['error' => $this->l10n->t('Could not check the scope')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
+	}
+
+	/**
+	 * Add an item the Context Agent just created to the scope of the current user's agent
+	 *
+	 * Only the Context Agent can call this, right after it created the item, so the agent can go on using it.
+	 * Other external apps are refused.
+	 *
+	 * @param string $app ID of the app, e.g. "deck"
+	 * @param string $itemId ID of the new container item, e.g. "board:12"
+	 * @return DataResponse<Http::STATUS_OK, array{added: bool}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 *
+	 * 200: Added, or nothing to add because everything is in scope while the scope is not set
+	 * 400: Invalid app or item ID
+	 * 401: User is not authenticated
+	 * 403: Requested by another external app
+	 */
+	#[ExAppRequired]
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_EX_APP, tags: ['agent_scope'])]
+	#[RequestHeader(name: 'ex-app-id', description: 'ID of the external app, set and authenticated by AppAPI')]
+	public function addCreatedItem(string $app, string $itemId): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse(['error' => $this->l10n->t('Unknown user')], Http::STATUS_UNAUTHORIZED);
+		}
+		// AppAPI has authenticated the external app this header names
+		if ($this->request->getHeader('ex-app-id') !== self::CONTEXT_AGENT_APP_ID) {
+			return new DataResponse(['error' => $this->l10n->t('Only the Context Agent can add the items it created')], Http::STATUS_FORBIDDEN);
+		}
+		try {
+			$this->agentScopeService->addCreatedItem($this->userId, $app, $itemId);
+		} catch (BadRequestException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (InternalException) {
+			return new DataResponse(['error' => $this->l10n->t('Could not change the scope')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+		return new DataResponse(['added' => true]);
 	}
 
 	/**
