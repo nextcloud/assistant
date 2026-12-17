@@ -11,6 +11,7 @@
 		<div class="input-container">
 			<TaskTypeFields
 				:is-output="false"
+				:task-type-id="selectedTaskTypeId"
 				:shape="selectedTaskType.inputShape"
 				:optional-shape="selectedTaskType.optionalInputShape ?? null"
 				:shape-options="selectedTaskType.inputShapeEnumValues ?? null"

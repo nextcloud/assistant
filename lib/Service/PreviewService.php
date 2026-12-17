@@ -11,8 +11,10 @@ use OC\User\NoUserException;
 use OCP\Files\File;
 use OCP\Files\IMimeTypeDetector;
 use OCP\Files\IRootFolder;
+use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\Files\NotPermittedException;
+use OCP\Files\Storage\ISharedStorage;
 use OCP\IPreview;
 use Psr\Log\LoggerInterface;
 
@@ -34,12 +36,7 @@ class PreviewService {
 	 * @throws NoUserException
 	 */
 	public function getUserFile(int $fileId, string $userId): ?File {
-		$userFolder = $this->root->getUserFolder($userId);
-		$files = $userFolder->getById($fileId);
-		if (count($files) > 0 && $files[0] instanceof File) {
-			return $files[0];
-		}
-		return null;
+		return self::getReadableFile($this->root->getUserFolder($userId)->getById($fileId));
 	}
 
 	/**
@@ -83,8 +80,46 @@ class PreviewService {
 	public function getUserFilePreviewFile(int $fileId, string $userId, int $x = 100, int $y = 100): ?array {
 		$file = $this->getUserFile($fileId, $userId);
 		if ($file !== null) {
+			if (!self::canSeeContent($file)) {
+				return [
+					'type' => 'icon',
+					'icon' => $this->mimeTypeDetector->mimeTypeIcon($file->getMimeType()),
+				];
+			}
 			return $this->getFilePreviewFile($file, $x, $y);
 		}
 		return null;
+	}
+
+	/**
+	 * Same check as WebDAV and the core preview controller do: a share without download permission hides the content
+	 */
+	public static function canSeeContent(File $file): bool {
+		$storage = $file->getStorage();
+		if ($storage->instanceOfStorage(ISharedStorage::class)) {
+			/** @var ISharedStorage $storage */
+			return $storage->getShare()->canSeeContent();
+		}
+		return true;
+	}
+
+	/**
+	 * A file the user reaches through several mounts is readable if one of them shows the content
+	 *
+	 * @param Node[] $nodes the nodes of one file ID
+	 * @return File|null the first file whose content the user can see, else the first file
+	 */
+	public static function getReadableFile(array $nodes): ?File {
+		$first = null;
+		foreach ($nodes as $node) {
+			if (!$node instanceof File) {
+				continue;
+			}
+			if (self::canSeeContent($node)) {
+				return $node;
+			}
+			$first ??= $node;
+		}
+		return $first;
 	}
 }

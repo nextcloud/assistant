@@ -63,6 +63,13 @@ class Capabilities implements IPublicCapability {
 			return $capabilities;
 		}
 
+		// the app may be restricted to some groups, in that case
+		// do not advertise any assistant capability to this user
+		if (!$this->appManager->isEnabledForUser(Application::APP_ID)) {
+			$capabilities[Application::APP_ID]['enabled'] = false;
+			return $capabilities;
+		}
+
 		$adminAssistantEnabled = $this->appConfig->getValueString(Application::APP_ID, 'assistant_enabled', '1') === '1';
 		$userAssistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
 		$assistantEnabled = $adminAssistantEnabled && $userAssistantEnabled;
@@ -72,6 +79,8 @@ class Capabilities implements IPublicCapability {
 		$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();
 		$summarizeAvailable = array_key_exists(TextToTextSummary::ID, $availableTaskTypes);
 		$sttAvailable = array_key_exists(AudioToText::ID, $availableTaskTypes);
+		$sttSubtitlesAvailable = class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')
+			&& array_key_exists(\OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID, $availableTaskTypes);
 		$ttsAvailable = false;
 		if (class_exists('OCP\\TaskProcessing\\TaskTypes\\TextToSpeech')) {
 			if (array_key_exists(\OCP\TaskProcessing\TaskTypes\TextToSpeech::ID, $availableTaskTypes)) {
@@ -79,7 +88,7 @@ class Capabilities implements IPublicCapability {
 			}
 		}
 
-		if ($summarizeAvailable || $sttAvailable || $ttsAvailable) {
+		if ($summarizeAvailable || $sttAvailable || $sttSubtitlesAvailable || $ttsAvailable) {
 			$capabilities['client_integration'] = [
 				Application::APP_ID => [
 					'version' => 0.1,
@@ -121,31 +130,31 @@ class Capabilities implements IPublicCapability {
 				$url = str_replace($this->urlGenerator->getBaseUrl(), '', $url);
 				$url = str_replace('123456789', '{fileId}', $url);
 				$endpoint = [
-					'name' => $this->l->t('Transcribe audio using AI'),
+					'name' => $this->l->t('Transcribe media using AI'),
 					'url' => $url,
 					'method' => 'POST',
-					'mimetype_filters' => 'audio/',
+					'mimetype_filters' => 'audio/, video/',
 					'icon' => $this->urlGenerator->imagePath(Application::APP_ID, 'client_integration/speech_to_text.svg'),
 				];
 				$capabilities['client_integration'][Application::APP_ID]['context-menu'][] = $endpoint;
+			}
 
-				if (class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToTextSubtitles')) {
-					$url = $this->urlGenerator->linkToOCSRouteAbsolute(Application::APP_ID . '.assistantApi.runFileAction', [
-						'apiVersion' => 'v1',
-						'fileId' => '123456789',
-						'taskTypeId' => \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID,
-					]);
-					$url = str_replace($this->urlGenerator->getBaseUrl(), '', $url);
-					$url = str_replace('123456789', '{fileId}', $url);
-					$endpoint = [
-						'name' => $this->l->t('Generate subtitles using AI'),
-						'url' => $url,
-						'method' => 'POST',
-						'mimetype_filters' => 'audio/, video/',
-						'icon' => $this->urlGenerator->imagePath(Application::APP_ID, 'client_integration/speech_to_text.svg'),
-					];
-					$capabilities['client_integration'][Application::APP_ID]['context-menu'][] = $endpoint;
-				}
+			if ($sttSubtitlesAvailable) {
+				$url = $this->urlGenerator->linkToOCSRouteAbsolute(Application::APP_ID . '.assistantApi.runFileAction', [
+					'apiVersion' => 'v1',
+					'fileId' => '123456789',
+					'taskTypeId' => \OCP\TaskProcessing\TaskTypes\AudioToTextSubtitles::ID,
+				]);
+				$url = str_replace($this->urlGenerator->getBaseUrl(), '', $url);
+				$url = str_replace('123456789', '{fileId}', $url);
+				$endpoint = [
+					'name' => $this->l->t('Generate subtitles using AI'),
+					'url' => $url,
+					'method' => 'POST',
+					'mimetype_filters' => 'audio/, video/',
+					'icon' => $this->urlGenerator->imagePath(Application::APP_ID, 'client_integration/speech_to_text.svg'),
+				];
+				$capabilities['client_integration'][Application::APP_ID]['context-menu'][] = $endpoint;
 			}
 
 			if ($ttsAvailable) {

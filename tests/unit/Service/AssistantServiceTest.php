@@ -18,16 +18,23 @@ use OCP\DB\Exception as DBException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\Files\IUserFolder;
+use OCP\Files\Node;
+use OCP\Files\Storage\ISharedStorage;
+use OCP\Files\Storage\IStorage;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IL10N;
 use OCP\ITempManager;
+use OCP\IUser;
 use OCP\Share\IManager as IShareManager;
+use OCP\Share\IShare;
 use OCP\TaskProcessing\EShapeType;
 use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\ShapeDescriptor;
 use OCP\TaskProcessing\Task;
+use OCP\TaskProcessing\TaskTypes\AudioToText;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -69,16 +76,33 @@ class AssistantServiceTest extends TestCase {
 					],
 					'optionalOutputShape' => [],
 				],
+				'test:withinput' => [
+					'name' => 'Test task type with an input file',
+					'description' => 'A test task type with an input file',
+					'inputShape' => [
+						'input' => new ShapeDescriptor('Input', 'The input file', EShapeType::File),
+					],
+					'optionalInputShape' => [],
+					'outputShape' => [],
+					'optionalOutputShape' => [],
+				],
 			]);
 
-		$this->service = new AssistantService(
+		$this->service = $this->createService();
+	}
+
+	private function createService(): AssistantService {
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnArgument(0);
+
+		return new AssistantService(
 			$this->taskProcessingManager,
 			$this->createMock(TaskNotificationMapper::class),
 			$this->createMock(NotificationService::class),
 			$this->createMock(PreviewService::class),
 			$this->createMock(LoggerInterface::class),
 			$this->rootFolder,
-			$this->createMock(IL10N::class),
+			$l10n,
 			$this->createMock(ITempManager::class),
 			$this->createMock(IConfig::class),
 			$this->createMock(IAppConfig::class),
@@ -99,11 +123,31 @@ class AssistantServiceTest extends TestCase {
 		return $task;
 	}
 
-	private function getOutputFile(): File&MockObject {
+	private function getOutputFile(?IStorage $storage = null): File&MockObject {
+		if ($storage === null) {
+			$storage = $this->createMock(IStorage::class);
+			$storage->method('instanceOfStorage')->willReturn(false);
+		}
 		$file = $this->createMock(File::class);
 		$file->method('getName')->willReturn('result.txt');
 		$file->method('getSize')->willReturn(1024);
+		$file->method('getStorage')->willReturn($storage);
 		return $file;
+	}
+
+	private function mockUserFolderNode(?Node $node): void {
+		$this->mockUserFolderNodes($node === null ? [] : [$node]);
+	}
+
+	/**
+	 * @param Node[] $nodes the user's nodes of the file, one per mount
+	 */
+	private function mockUserFolderNodes(array $nodes): IUserFolder&MockObject {
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('getById')->with(self::FILE_ID)->willReturn($nodes);
+		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+		$this->rootFolder->expects($this->never())->method('getFirstNodeById');
+		return $userFolder;
 	}
 
 	/**
@@ -113,9 +157,7 @@ class AssistantServiceTest extends TestCase {
 		$this->taskProcessingManager->method('getTask')
 			->with(self::TASK_ID)
 			->willReturn($this->getTask(self::USER_ID));
-		$this->rootFolder->method('getFirstNodeById')
-			->with(self::FILE_ID)
-			->willReturn($this->getOutputFile());
+		$this->mockUserFolderNode($this->getOutputFile());
 
 		$fileInfo = $this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID);
 
@@ -133,9 +175,7 @@ class AssistantServiceTest extends TestCase {
 		$this->taskProcessingManager->method('getTask')
 			->with(self::TASK_ID)
 			->willReturn($this->getTask(self::USER_ID));
-		$this->rootFolder->method('getFirstNodeById')
-			->with(self::FILE_ID)
-			->willReturn(null);
+		$this->mockUserFolderNode(null);
 		$this->rootFolder->method('getAppDataDirectoryName')
 			->willReturn('assistant');
 		$this->rootFolder->method('getFirstNodeByIdInPath')
@@ -185,9 +225,7 @@ class AssistantServiceTest extends TestCase {
 		$this->taskProcessingManager->method('getTask')
 			->with(self::TASK_ID)
 			->willReturn($this->getTask(self::USER_ID));
-		$this->rootFolder->method('getFirstNodeById')
-			->with(self::FILE_ID)
-			->willReturn(null);
+		$this->mockUserFolderNode(null);
 		$this->rootFolder->method('getAppDataDirectoryName')
 			->willReturn('assistant');
 		$this->rootFolder->method('getFirstNodeByIdInPath')
@@ -202,7 +240,7 @@ class AssistantServiceTest extends TestCase {
 
 	/**
 	 * A node id that resolves to a non-file node (for example a folder)
-	 * through the root lookup is rejected exactly like the missing case,
+	 * through the user folder lookup is rejected exactly like the missing case,
 	 * so the instance check cannot be dropped without a failing test.
 	 */
 	public function testGetTaskOutputFileInfoNotAFolderNode(): void {
@@ -210,9 +248,7 @@ class AssistantServiceTest extends TestCase {
 		$this->taskProcessingManager->method('getTask')
 			->with(self::TASK_ID)
 			->willReturn($this->getTask(self::USER_ID));
-		$this->rootFolder->method('getFirstNodeById')
-			->with(self::FILE_ID)
-			->willReturn($folder);
+		$this->mockUserFolderNode($folder);
 
 		$this->expectException(TaskProcessingNotFoundException::class);
 		$this->expectExceptionMessage('Node is not a file');
@@ -277,4 +313,209 @@ class AssistantServiceTest extends TestCase {
 			$this->service->getTaskOutputFileDownloadName($file, self::TASK_ID, self::FILE_ID, 'application/octet-stream'),
 		);
 	}
+
+	/**
+	 * Transcription accepts video files too, so it is listed under media
+	 * instead of audio.
+	 */
+	public function testGetAvailableTaskTypesNamesTranscriptionAsMedia(): void {
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([
+				AudioToText::ID => [
+					'name' => 'Transcribe audio',
+					'description' => 'Transcribe the things said in an audio',
+					'inputShape' => [
+						'input' => new ShapeDescriptor('Audio input', 'The audio to transcribe', EShapeType::Audio),
+					],
+					'optionalInputShape' => [],
+					'outputShape' => [],
+					'optionalOutputShape' => [],
+				],
+			]);
+
+		$taskTypes = $this->createService()->getAvailableTaskTypes();
+
+		$this->assertCount(1, $taskTypes);
+		$this->assertSame('Transcribe media', $taskTypes[0]['name']);
+		$this->assertSame('Transcribe the things said in an audio or video file', $taskTypes[0]['description']);
+		$this->assertSame(['id' => 'audio', 'name' => 'Work with media'], $taskTypes[0]['category']);
+		$this->assertEquals(
+			new ShapeDescriptor('Media input', 'The audio or video file to transcribe', EShapeType::Audio),
+			$taskTypes[0]['inputShape']['input'],
+		);
+	}
+
+	/**
+	 * Task type names used outside the task type list, e.g. in link previews,
+	 * match the ones in the list.
+	 */
+	public function testGetTaskTypeNameUsesAssistantName(): void {
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([
+				AudioToText::ID => ['name' => 'Transcribe audio'],
+				'test:tasktype' => ['name' => 'Test task type'],
+			]);
+		$service = $this->createService();
+
+		$this->assertSame('Transcribe media', $service->getTaskTypeName(AudioToText::ID));
+		$this->assertSame('Test task type', $service->getTaskTypeName('test:tasktype'));
+		$this->assertNull($service->getTaskTypeName('unknown:tasktype'));
+	}
+
+	/**
+	 * The file info carries the MIME type, so the input preview can be chosen by it.
+	 */
+	public function testGetUserFileInfo(): void {
+		$owner = $this->createMock(IUser::class);
+		$owner->method('getUID')->willReturn(self::USER_ID);
+		$file = $this->createMock(File::class);
+		$file->method('getName')->willReturn('meeting.mkv');
+		$file->method('getPath')->willReturn('/' . self::USER_ID . '/files/meeting.mkv');
+		$file->method('getOwner')->willReturn($owner);
+		$file->method('getSize')->willReturn(2048);
+		$file->method('getMimeType')->willReturn('video/x-matroska');
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('getFirstNodeById')->with(self::FILE_ID)->willReturn($file);
+		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+
+		$this->assertSame([
+			'name' => 'meeting.mkv',
+			'path' => '/' . self::USER_ID . '/files/meeting.mkv',
+			'owner' => self::USER_ID,
+			'size' => 2048,
+			'mimetype' => 'video/x-matroska',
+		], $this->service->getUserFileInfo(self::USER_ID, self::FILE_ID));
+	}
+
+	private function mockTextFile(IStorage&MockObject $storage): File&MockObject {
+		$file = $this->createMock(File::class);
+		$file->method('getStorage')->willReturn($storage);
+		$file->method('getMimeType')->willReturn('text/plain');
+		$file->method('getContent')->willReturn('The minutes');
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('get')->with('/minutes.txt')->willReturn($file);
+		$this->rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+		return $file;
+	}
+
+	private function mockSharedStorage(bool $canSeeContent): ISharedStorage&MockObject {
+		$share = $this->createMock(IShare::class);
+		$share->method('canSeeContent')->willReturn($canSeeContent);
+		$storage = $this->createMock(ISharedStorage::class);
+		$storage->method('instanceOfStorage')->with(ISharedStorage::class)->willReturn(true);
+		$storage->method('getShare')->willReturn($share);
+		return $storage;
+	}
+
+	public function testParseTextFromFileReadsAnOwnFile(): void {
+		$storage = $this->createMock(IStorage::class);
+		$storage->method('instanceOfStorage')->with(ISharedStorage::class)->willReturn(false);
+		$this->mockTextFile($storage);
+
+		$this->assertSame('The minutes', $this->service->parseTextFromFile(self::USER_ID, '/minutes.txt'));
+	}
+
+	public function testParseTextFromFileReadsASharedFileWhoseContentCanBeSeen(): void {
+		$this->mockTextFile($this->mockSharedStorage(true));
+
+		$this->assertSame('The minutes', $this->service->parseTextFromFile(self::USER_ID, '/minutes.txt'));
+	}
+
+	/**
+	 * A share without download permission is refused, like a WebDAV GET of it.
+	 */
+	public function testParseTextFromFileRefusesASharedFileWhoseContentCannotBeSeen(): void {
+		$file = $this->mockTextFile($this->mockSharedStorage(false));
+		$file->expects($this->never())->method('getContent');
+
+		$this->expectExceptionMessage('File could not be accessed.');
+		$this->service->parseTextFromFile(self::USER_ID, '/minutes.txt');
+	}
+
+	/**
+	 * A file shared twice, once without download permission, is read through the share that allows it.
+	 */
+	public function testParseTextFromFileByIdReadsAFileSharedTwiceThroughTheShareThatShowsTheContent(): void {
+		$hidden = $this->createMock(File::class);
+		$hidden->method('getStorage')->willReturn($this->mockSharedStorage(false));
+		$hidden->expects($this->never())->method('getContent');
+		$shown = $this->createMock(File::class);
+		$shown->method('getStorage')->willReturn($this->mockSharedStorage(true));
+		$shown->method('getMimeType')->willReturn('text/plain');
+		$shown->method('getContent')->willReturn('The minutes');
+		$this->mockUserFolderNodes([$hidden, $shown]);
+
+		$this->assertSame('The minutes', $this->service->parseTextFromFile(self::USER_ID, null, self::FILE_ID));
+	}
+
+	/**
+	 * A file shared twice, both times without download permission, is refused.
+	 */
+	public function testParseTextFromFileByIdRefusesAFileSharedTwiceWithoutDownload(): void {
+		$files = [];
+		foreach ([1, 2] as $i) {
+			$file = $this->createMock(File::class);
+			$file->method('getStorage')->willReturn($this->mockSharedStorage(false));
+			$file->expects($this->never())->method('getContent');
+			$files[] = $file;
+		}
+		$this->mockUserFolderNodes($files);
+
+		$this->expectExceptionMessage('File could not be accessed.');
+		$this->service->parseTextFromFile(self::USER_ID, null, self::FILE_ID);
+	}
+
+	private function mockInputFileTask(IStorage&MockObject ...$storages): void {
+		$task = new Task('test:withinput', ['input' => self::FILE_ID], 'assistant', self::USER_ID);
+		$task->setId(self::TASK_ID);
+		$this->taskProcessingManager->method('getTask')->with(self::TASK_ID)->willReturn($task);
+		$this->mockUserFolderNodes(array_map(fn (IStorage $storage) => $this->getOutputFile($storage), $storages));
+	}
+
+	public function testGetTaskOutputFileInfoForASharedInputFileWhoseContentCanBeSeen(): void {
+		$this->mockInputFileTask($this->mockSharedStorage(true));
+
+		$this->assertSame(
+			['name' => 'result.txt', 'size' => 1024],
+			$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID),
+		);
+	}
+
+	/**
+	 * An input file from a share without download permission is not served, like a WebDAV GET of it.
+	 */
+	public function testGetTaskOutputFileInfoRefusesASharedInputFileWhoseContentCannotBeSeen(): void {
+		$this->mockInputFileTask($this->mockSharedStorage(false));
+
+		$this->expectException(DBException::class);
+		$this->expectExceptionMessage('Not found');
+		$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID);
+	}
+
+	/**
+	 * An input file shared twice, once without download permission, is served through the share that allows it.
+	 */
+	public function testGetTaskOutputFileInfoForAnInputFileSharedTwice(): void {
+		$this->mockInputFileTask($this->mockSharedStorage(false), $this->mockSharedStorage(true));
+
+		$this->assertSame(
+			['name' => 'result.txt', 'size' => 1024],
+			$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID),
+		);
+	}
+
+	/**
+	 * An input file shared twice, both times without download permission, is refused and not looked up in appdata.
+	 */
+	public function testGetTaskOutputFileInfoRefusesAnInputFileSharedTwiceWithoutDownload(): void {
+		$this->mockInputFileTask($this->mockSharedStorage(false), $this->mockSharedStorage(false));
+		$this->rootFolder->expects($this->never())->method('getFirstNodeByIdInPath');
+
+		$this->expectException(DBException::class);
+		$this->expectExceptionMessage('Not found');
+		$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID);
+	}
+
 }
