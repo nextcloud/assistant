@@ -277,6 +277,41 @@ class Notifier implements INotifier {
 					->setIcon($iconUrl);
 
 				return $notification;
+			case 'document_translation_success':
+			case 'document_translation_failure':
+				$sourceFile = [
+					'type' => 'file',
+					'id' => (string)$params['source_file_id'],
+					'name' => $params['source_file_name'],
+					'path' => $params['source_file_path'],
+					'link' => $this->url->linkToRouteAbsolute('files.viewcontroller.showFile', ['fileid' => $params['source_file_id']]),
+				];
+				if ($notification->getSubject() === 'document_translation_failure') {
+					$notification
+						->setParsedSubject($l->t('Document translation has failed'))
+						->setRichMessage($l->t('Translation of {sourceFile} has failed'), ['sourceFile' => $sourceFile])
+						->setLink($sourceFile['link'])
+						->setIcon($this->url->getAbsoluteURL($this->url->imagePath('core', 'actions/error.svg')));
+					return $notification;
+				}
+
+				$targetFileLink = $this->url->linkToRouteAbsolute('files.viewcontroller.showFile', ['fileid' => $params['target_file_id']]);
+				$notification
+					->setParsedSubject($l->t('Document translation has finished'))
+					->setRichMessage($l->t('{sourceFile} has been translated into {targetFile}'), [
+						'sourceFile' => $sourceFile,
+						'targetFile' => [
+							'type' => 'file',
+							'id' => (string)$params['target_file_id'],
+							'name' => $params['target_file_name'],
+							'path' => $params['target_file_path'],
+							'link' => $targetFileLink,
+						],
+					])
+					->setLink($targetFileLink)
+					->setIcon($this->url->getAbsoluteURL($this->url->imagePath(Application::APP_ID, 'app-dark.svg')));
+
+				return $notification;
 			case 'new_image_file_success':
 				$subject = $l->t('New image file has been generated');
 
