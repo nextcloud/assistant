@@ -38,6 +38,8 @@ class AgentScopeService {
 
 	public const APP_FILES = 'files';
 	public const APP_MCP = 'mcp';
+	// the tool of the Context Agent asking the user for access to more of the scope
+	public const REQUEST_ACCESS_ACTION = 'request_access';
 
 	/**
 	 * Apps that can be in scope, with the type of their container items (null: only the whole app).
@@ -410,6 +412,59 @@ class AgentScopeService {
 			return $node->getParent();
 		} catch (FilesNotFoundException) {
 			return null;
+		}
+	}
+
+	/**
+	 * What granting a request of the agent for an app or an item adds to the scope, for the user to confirm
+	 *
+	 * @return array{app: string, appName: string, itemId: ?string, folder: ?string}
+	 * @throws BadRequestException
+	 */
+	public function describeRequest(string $userId, string $app, ?string $itemId): array {
+		$this->validate($app, $itemId);
+		$names = array_column($this->getAvailableApps($userId), 'name', 'id');
+		$folder = null;
+		if ($app === self::APP_FILES && $itemId !== null) {
+			$granted = $this->getGrantedFolder($userId, $itemId);
+			if ($granted === null) {
+				throw new BadRequestException($this->l10n->t('Folder not found'));
+			}
+			$folder = $this->rootFolder->getUserFolder($userId)->getRelativePath($granted->getPath());
+		}
+		return [
+			'app' => $app,
+			'appName' => $names[$app] ?? $app,
+			'itemId' => $itemId,
+			'folder' => $folder,
+		];
+	}
+
+	/**
+	 * Add what the agent asked for in the pending actions the user confirmed
+	 *
+	 * @param list<mixed> $pendingActions the actions of the session, as the agent sent them
+	 * @throws InternalException
+	 */
+	public function grantRequestedAccess(string $userId, array $pendingActions): void {
+		$agent = null;
+		foreach ($pendingActions as $action) {
+			if (!is_array($action) || ($action['name'] ?? null) !== self::REQUEST_ACCESS_ACTION
+				|| !is_array($action['args'] ?? null) || !is_string($action['args']['app'] ?? null)) {
+				continue;
+			}
+			$agent ??= $this->getOrCreateAgent($userId);
+			// while the scope is not set everything is in scope, adding would narrow it to this item
+			if (!$agent->getIsScopeSet()) {
+				return;
+			}
+			$item = $action['args']['item'] ?? null;
+			try {
+				$this->addToScope($userId, $agent->getId(), $action['args']['app'], is_string($item) ? $item : null);
+			} catch (BadRequestException|NotFoundException $e) {
+				// the agent finds out it did not get access when it checks again
+				$this->logger->warning('Could not grant the access the agent asked for to user ' . $userId, ['exception' => $e]);
+			}
 		}
 	}
 

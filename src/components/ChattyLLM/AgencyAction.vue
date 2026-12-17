@@ -10,6 +10,12 @@
 				{{ action.name }}
 			</strong>
 		</div>
+		<span v-if="scopeRequestText" class="label">
+			{{ scopeRequestText }}
+		</span>
+		<NcNoteCard v-if="action.scopeRequest?.folder" type="warning" class="scope-warning">
+			{{ t('assistant', 'The assistant can then access everything in the folder {folder}, including all its subfolders.', { folder: action.scopeRequest.folder }) }}
+		</NcNoteCard>
 		<!-- wrap rather than being cut: they name what the user confirms -->
 		<span v-for="(value, name) in labels"
 			:key="'label-' + name"
@@ -109,6 +115,9 @@ import ArrowExpandIcon from 'vue-material-design-icons/ArrowExpand.vue'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+
+import { fetchScopeItemsCached } from '../../agentScope.js'
 
 const maxDisplayedArgs = 3
 
@@ -226,6 +235,8 @@ const highlightNames = {
 	prompt: t('assistant', 'Prompt'),
 	// TRANSLATORS The new name of a team
 	name: t('assistant', 'Name'),
+	// TRANSLATORS Why the assistant asks for access to an app or an item
+	reason: t('assistant', 'Reason'),
 }
 
 export default {
@@ -235,6 +246,7 @@ export default {
 		NcIconSvgWrapper,
 		NcButton,
 		NcDialog,
+		NcNoteCard,
 		ArrowExpandIcon,
 	},
 
@@ -249,10 +261,25 @@ export default {
 		return {
 			detailsOpen: false,
 			hasTruncatedParams: false,
+			// the name of the item the agent asks access for, looked up from its app
+			scopeItemName: null,
 		}
 	},
 
 	computed: {
+		scopeRequestText() {
+			const request = this.action.scopeRequest
+			if (!request) {
+				return null
+			}
+			if (request.itemId === null) {
+				return t('assistant', 'All of {app}', { app: request.appName })
+			}
+			if (request.folder) {
+				return t('assistant', 'Folder {folder} (including subfolders)', { folder: request.folder })
+			}
+			return t('assistant', '{item} in {app}', { item: this.scopeItemName ?? request.itemId, app: request.appName })
+		},
 		iconPath() {
 			const name = this.action.icon ?? 'Tools'
 			// hasOwn avoids inherited properties like 'constructor' or 'toString'
@@ -317,6 +344,7 @@ export default {
 		// the observer callback also runs once right after observe(), which covers the initial render
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
 		this.resizeObserver.observe(this.$el)
+		this.loadScopeItemName()
 	},
 
 	beforeUnmount() {
@@ -324,6 +352,19 @@ export default {
 	},
 
 	methods: {
+		async loadScopeItemName() {
+			const request = this.action.scopeRequest
+			if (!request || request.itemId === null || request.folder) {
+				return
+			}
+			try {
+				const items = await fetchScopeItemsCached(request.app)
+				this.scopeItemName = items.find(item => item.itemId === request.itemId)?.name ?? null
+			} catch (error) {
+				// the item stays shown by its id
+				console.debug('Could not look up the name of ' + request.itemId, error)
+			}
+		},
 		getParamName(argName) {
 			return argName.replace(/_/g, ' ').replace(/(^|\s)\S/g, (char) => char.toUpperCase())
 		},
@@ -359,6 +400,10 @@ export default {
 </script>
 
 <style lang="scss" scoped>
+.scope-warning {
+	margin: 4px 0;
+}
+
 .agency-action {
 	display: flex;
 	flex-direction: column;

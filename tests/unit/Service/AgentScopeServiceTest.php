@@ -464,6 +464,48 @@ class AgentScopeServiceTest extends TestCase {
 		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'file:21'));
 	}
 
+	public function testARequestForAFileIsDescribedByTheFolderItGrants(): void {
+		$projects = $this->makeFolder(10, '/user1/files/Projects', $this->userFolder);
+		$this->userFolder->method('getFirstNodeById')->with(12)->willReturn($this->makeFile(12, '/user1/files/Projects/x.txt', $projects));
+		$this->userFolder->method('getRelativePath')->with('/user1/files/Projects')->willReturn('/Projects');
+
+		$this->assertSame(
+			['app' => 'files', 'appName' => 'Files', 'itemId' => 'file:12', 'folder' => '/Projects'],
+			$this->service->describeRequest(self::USER, 'files', 'file:12'),
+		);
+	}
+
+	public function testOnlyTheAccessRequestsAmongTheConfirmedActionsAreGranted(): void {
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent());
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', []);
+		$inserted = [];
+		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) use (&$inserted) {
+			$inserted[] = [$entry->getApp(), $entry->getItemId()];
+			return $entry;
+		});
+
+		$this->service->grantRequestedAccess(self::USER, [
+			['name' => 'add_card', 'args' => ['board_id' => 2]],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'Deck!', 'reason' => 'malformed']],
+			'not an action',
+		]);
+
+		$this->assertSame([['deck', 'board:1']], $inserted);
+	}
+
+	public function testConfirmedAccessDoesNotNarrowAScopeThatIsNotSet(): void {
+		// while the scope is not set everything is in scope, adding would narrow it to this item
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent(isScopeSet: false));
+		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->service->grantRequestedAccess(self::USER, [
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+		]);
+	}
+
 	public function testAddingToTheScopeOfAnotherUserIsRejected(): void {
 		$this->givenAgent($this->makeAgent('other'));
 		$this->agentScopeMapper->expects($this->never())->method('insert');
