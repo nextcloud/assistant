@@ -157,7 +157,7 @@
 					<template v-else>
 						<NcButton v-if="memoryPath !== ''"
 							variant="tertiary"
-							:aria-label="t('assistant', 'Back to the parent folder')"
+							:aria-label="t('assistant', '{path}, back to the parent folder', { path: memoryPath })"
 							:disabled="loadingMemories"
 							@click="loadMemories(memoryPath.split('/').slice(0, -1).join('/'), 0)">
 							<template #icon>
