@@ -4,6 +4,7 @@
   -->
 <template>
 	<div class="container" @keydown="onKeydownCancelGeneration">
+		<AgentScopeOnboarding v-if="agencyAvailable" />
 		<NcAppNavigation>
 			<template #search>
 				<NcAppNavigationSearch v-model="searchQuery"
@@ -355,6 +356,7 @@ import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
+import AgentScopeOnboarding from '../AgentScope/AgentScopeOnboarding.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
@@ -428,6 +430,7 @@ export default {
 		InputArea,
 		NoSession,
 		WelcomeScreen,
+		AgentScopeOnboarding,
 	},
 
 	mixins: [navAutoCollapse],
