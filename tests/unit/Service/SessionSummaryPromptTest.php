@@ -17,6 +17,7 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\SessionSummaryService;
 use OCA\Assistant\Service\TaskProcessingService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\IAppConfig;
 use OCP\Server;
@@ -59,6 +60,7 @@ class SessionSummaryPromptTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->appConfig,
 			Server::get(IJobList::class),
+			Server::get(ITimeFactory::class),
 		);
 	}
 
