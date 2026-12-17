@@ -457,12 +457,7 @@ class ChatService {
 		try {
 			$userFolder = $this->rootFolder->getUserFolder($userId);
 			$folder = $this->getExportFolder($userFolder, $folderId);
-			$baseName = $this->getExportBaseName($title);
-
-			$fileName = $baseName . '.md';
-			for ($i = 2; $folder->nodeExists($fileName); $i++) {
-				$fileName = $baseName . ' (' . $i . ').md';
-			}
+			$fileName = $folder->getNonExistingName($this->getExportBaseName($title) . '.md');
 			$file = $folder->newFile($fileName, $content);
 
 			return $userFolder->getRelativePath($file->getPath()) ?? throw new InternalException('The exported file is outside of the user folder');
