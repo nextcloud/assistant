@@ -13,6 +13,7 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Controller\ConfigController;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\McpServersService;
+use OCA\Assistant\Service\SmartAlertsService;
 use OCP\AppFramework\Http;
 use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
@@ -205,6 +206,12 @@ class ConfigControllerTest extends TestCase {
 			McpServersService::USER_CONFIG_KEY => '[{"url": "https://127.0.0.1"}]',
 		])->getStatus());
 		self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->getConfigValue(McpServersService::USER_CONFIG_KEY)->getStatus());
+	}
+
+	public function testSmartAlertsCannotBeSetAsPlainConfig(): void {
+		$this->config->expects(self::never())->method('setUserValue');
+
+		self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->setConfig([SmartAlertsService::USER_CONFIG_KEY => '[]'])->getStatus());
 	}
 
 	public function testMcpServerPresetsCannotBeSetAsPlainAdminConfig(): void {
