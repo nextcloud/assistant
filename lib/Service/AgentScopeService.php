@@ -13,6 +13,7 @@ use OCA\Assistant\Db\AgentScope;
 use OCA\Assistant\Db\AgentScopeMapper;
 use OCA\Assistant\Db\PersonalAgent;
 use OCA\Assistant\Db\PersonalAgentMapper;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Db\TTransactional;
@@ -36,6 +37,29 @@ class AgentScopeService {
 	use TTransactional;
 
 	public const APP_FILES = 'files';
+	public const APP_MCP = 'mcp';
+
+	/**
+	 * Apps that can be in scope, with the type of their container items (null: only the whole app).
+	 * Calendars are part of the server, MCP servers are not an app.
+	 */
+	private const SCOPE_APPS = [
+		self::APP_FILES => 'folder',
+		'deck' => 'board',
+		'spreed' => 'conversation',
+		'calendar' => 'calendar',
+		'mail' => 'account',
+		'tables' => 'table',
+		'forms' => 'form',
+		'collectives' => 'collective',
+		'cookbook' => null,
+		'bookmarks' => null,
+		'circles' => null,
+		'integration_openproject' => null,
+		'integration_zammad' => null,
+		self::APP_MCP => null,
+	];
+	private const ALWAYS_AVAILABLE_APPS = [self::APP_FILES, 'calendar', self::APP_MCP];
 
 	private const APP_PATTERN = '/^[a-z0-9_]{1,64}$/';
 	private const ITEM_ID_PATTERN = '/^[a-z_]+:.{1,240}$/s';
@@ -46,6 +70,7 @@ class AgentScopeService {
 		private IRootFolder $rootFolder,
 		private AssistantService $assistantService,
 		private IDBConnection $db,
+		private IAppManager $appManager,
 		private IL10N $l10n,
 		private LoggerInterface $logger,
 	) {
@@ -100,6 +125,38 @@ class AgentScopeService {
 			throw new NotFoundException($this->l10n->t('Agent not found'));
 		}
 		return $agent;
+	}
+
+	/**
+	 * The apps the user can add to the scope
+	 *
+	 * @return list<array{id: string, name: string, itemType: ?string}>
+	 */
+	public function getAvailableApps(string $userId): array {
+		$names = [
+			self::APP_FILES => $this->l10n->t('Files'),
+			'deck' => $this->l10n->t('Deck'),
+			'spreed' => $this->l10n->t('Talk'),
+			'calendar' => $this->l10n->t('Calendar'),
+			'mail' => $this->l10n->t('Mail'),
+			'tables' => $this->l10n->t('Tables'),
+			'forms' => $this->l10n->t('Forms'),
+			'collectives' => $this->l10n->t('Collectives'),
+			'cookbook' => $this->l10n->t('Cookbook'),
+			'bookmarks' => $this->l10n->t('Bookmarks'),
+			'circles' => $this->l10n->t('Teams'),
+			'integration_openproject' => $this->l10n->t('OpenProject'),
+			'integration_zammad' => $this->l10n->t('Zammad'),
+			self::APP_MCP => $this->l10n->t('MCP servers'),
+		];
+		$apps = [];
+		foreach (self::SCOPE_APPS as $app => $itemType) {
+			if (!in_array($app, self::ALWAYS_AVAILABLE_APPS, true) && !$this->appManager->isEnabledForUser($app)) {
+				continue;
+			}
+			$apps[] = ['id' => $app, 'name' => $names[$app], 'itemType' => $itemType];
+		}
+		return $apps;
 	}
 
 	/**

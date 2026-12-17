@@ -17,6 +17,7 @@ use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\NotFoundException;
+use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\DB\Exception;
 use OCP\Files\File;
@@ -40,6 +41,7 @@ class AgentScopeServiceTest extends TestCase {
 	private IRootFolder&MockObject $rootFolder;
 	private AssistantService&MockObject $assistantService;
 	private Folder&MockObject $userFolder;
+	private IAppManager&MockObject $appManager;
 	private AgentScopeService $service;
 
 	protected function setUp(): void {
@@ -49,6 +51,7 @@ class AgentScopeServiceTest extends TestCase {
 		$this->agentScopeMapper = $this->createMock(AgentScopeMapper::class);
 		$this->rootFolder = $this->createMock(IRootFolder::class);
 		$this->assistantService = $this->createMock(AssistantService::class);
+		$this->appManager = $this->createMock(IAppManager::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
@@ -64,6 +67,7 @@ class AgentScopeServiceTest extends TestCase {
 			$this->rootFolder,
 			$this->assistantService,
 			$this->createMock(IDBConnection::class),
+			$this->appManager,
 			$l10n,
 			$this->createMock(LoggerInterface::class),
 		);
@@ -304,6 +308,16 @@ class AgentScopeServiceTest extends TestCase {
 		$this->userFolder->method('getFirstNodeById')->willReturn(null);
 
 		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'file:404'));
+	}
+
+	public function testOnlyEnabledAppsCanBeAddedWhileFilesCalendarsAndMcpAlwaysCan(): void {
+		$this->appManager->method('isEnabledForUser')->willReturnCallback(static fn (string $app) => $app === 'deck');
+
+		$apps = $this->service->getAvailableApps(self::USER);
+
+		$this->assertSame(['files', 'deck', 'calendar', 'mcp'], array_column($apps, 'id'));
+		$this->assertSame('board', $apps[1]['itemType']);
+		$this->assertNull($apps[3]['itemType']);
 	}
 
 	public function testScopeListsFoldersWithTheirPath(): void {
