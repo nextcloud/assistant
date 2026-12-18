@@ -21,14 +21,14 @@ use OCP\BackgroundJob\IJobList;
 use OCP\IAppConfig;
 use OCP\Server;
 use OCP\TaskProcessing\Task;
+use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
 /**
  * Runs against a real Nextcloud test server with a real database; only the LLM is mocked.
- *
- * @group DB
  */
+#[Group('DB')]
 class SessionSummaryPromptTest extends TestCase {
 
 	private const TEST_USER = 'session_summary_prompt_test_user';

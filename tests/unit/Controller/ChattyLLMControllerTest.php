@@ -28,6 +28,7 @@ use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserManager;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -82,9 +83,7 @@ class ChattyLLMControllerTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider serviceErrorProvider
-	 */
+	#[DataProvider('serviceErrorProvider')]
 	public function testNewSessionFromMessageErrors(\Exception $exception, int $status, string $error): void {
 		$this->chatService->method('createSessionFromMessage')->willThrowException($exception);
 
