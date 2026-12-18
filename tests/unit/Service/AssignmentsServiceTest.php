@@ -32,6 +32,7 @@ use OCP\TaskProcessing\Exception\NotFoundException as TaskNotFoundException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -108,9 +109,7 @@ class AssignmentsServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider dataInvalidTitle
-	 */
+	#[DataProvider('dataInvalidTitle')]
 	public function testCreateRejectsInvalidTitle(string $title, string $error): void {
 		$this->assignmentMapper->expects(self::never())->method('insert');
 		$this->chatService->expects(self::never())->method('createChatSession');
