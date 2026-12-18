@@ -243,6 +243,10 @@ const highlightNames = {
 	name: t('assistant', 'Name'),
 }
 
+// bounds the whole preview read (metadata + file fetches): past it the read
+// aborts, the approval hold is released and the raw-content fallback shows
+const DIFF_READ_TIMEOUT_MS = 15000
+
 export default {
 	name: 'AgencyAction',
 
@@ -274,6 +278,7 @@ export default {
 			diff: null,
 			diffLoading: false,
 			diffFailed: false,
+			diffTimedOut: false,
 		}
 	},
 
@@ -404,6 +409,13 @@ export default {
 				return
 			}
 			this.diffAbortController = new AbortController()
+			this.diffTimedOut = false
+			// a read that never settles must still release the approval hold:
+			// the timeout bounds the whole fetch, not each axios call in it
+			const timeoutId = window.setTimeout(() => {
+				this.diffTimedOut = true
+				this.diffAbortController.abort()
+			}, DIFF_READ_TIMEOUT_MS)
 			this.diffLoading = true
 			this.$emit('review-loading', true)
 			try {
@@ -411,10 +423,11 @@ export default {
 				this.diff = buildContentDiff(oldContent, this.contentReplacement.newContent)
 			} catch {
 				// an aborted read is the card unmounting, not a failed one
-				if (!this.diffAbortController.signal.aborted) {
+				if (this.diffTimedOut || !this.diffAbortController.signal.aborted) {
 					this.diffFailed = true
 				}
 			} finally {
+				window.clearTimeout(timeoutId)
 				this.diffLoading = false
 				this.$emit('review-loading', false)
 			}
