@@ -341,22 +341,6 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
-	 * @return array<Session>
-	 * @throws \OCP\DB\Exception
-	 */
-	public function getRememberedSessionsWithOutdatedSummaries(int $limit): array {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select(Session::$columns)
-			->from($this->getTableName())
-			->where($qb->expr()->eq('is_remembered', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('is_summary_up_to_date', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)))
-			->setMaxResults($limit)
-			->orderBy('timestamp', 'DESC');
-
-		return $this->findEntities($qb);
-	}
-
-	/**
 	 * Remembered sessions that are due for a summary attempt
 	 *
 	 * @param int $maxAttempts sessions with this many failed attempts are skipped
