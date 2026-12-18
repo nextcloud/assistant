@@ -29,6 +29,7 @@ OC.L10N.register(
     "Table" : "Tabula",
     "Column" : "Kolonna",
     "Page" : "Lapa",
+    "Form" : "Veidlapa",
     "Bookmark" : "Grāmatzīme",
     "Folder" : "Mape",
     "Recipe" : "Recepte",

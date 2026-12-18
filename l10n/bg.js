@@ -37,6 +37,7 @@ OC.L10N.register(
     "Table" : "Таблица",
     "Column" : "Колона",
     "Page" : "Страница",
+    "Form" : "Формуляр",
     "Bookmark" : "Отметка",
     "Folder" : "Папка",
     "Recipe" : "Рецепта",

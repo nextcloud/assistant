@@ -22,7 +22,6 @@
     "AI image generation" : "ການສ້າງຮູບພາບດ້ວຍ AI",
     "AI context writer" : "ຜູ້ຂຽນຕາມບໍລິບົດດ້ວຍ AI",
     "Writing style: %1$s; Source material: %2$s" : "ຮູບແບບການຂຽນ: %1$s; ຂໍ້ມູນຕົ້ນສະບັບ: %2$s",
-    "Context Chat" : "ສົນທະນາຕາມບໍລິບົດ",
     "Task for \"%1$s\" has finished" : "ໜ້າວຽກສຳລັບ \"%1$s\" ສຳເລັດແລ້ວ",
     "\"%1$s\" task for \"%2$s\" has finished" : "ໜ້າວຽກ \"%1$s\" ສຳລັບ \"%2$s\" ສຳເລັດແລ້ວ",
     "Input: %1$s" : "ຂໍ້ມູນນຳເຂົ້າ: %1$s",
@@ -278,7 +277,6 @@
     "Clear Selection" : "ລຶບການເລືອກ",
     "Error fetching default provider key" : "ຜິດພາດໃນການດຶງຂໍ້ມູນຄີຂອງຜູ້ໃຫ້ບໍລິການເລີ່ມຕົ້ນ",
     "Error fetching providers" : "ຜິດພາດໃນການດຶງຂໍ້ມູນຜູ້ໃຫ້ບໍລິການ",
-    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "ການສົນທະນາຕາມບໍລິບົົດຍັງສ້າງດັດຊະນີເອກະສານທັງໝົດຂອງທ່ານບໍ່ສຳເລັດ, ມັນອາດຈະຍັງບໍ່ສາມາດຕອບຄຳຖາມຂອງທ່ານໄດ້.",
     "Selective context" : "ບໍລິບົດທີ່ເລືອກ",
     "No sources referenced" : "ບໍ່ມີແຫຼ່ງຂໍ້ມູນອ້າງອີງ",
     "Prompt cannot be empty." : "ພຣອມຕ້ອງບໍ່ຫວ່າງເປົ່າ.",
@@ -406,6 +404,7 @@
     "Transcription task submitted successfully" : "ສົ່ງໜ້າວຽກການຖອດຂໍ້ຄວາມຈາກສຽງສຳເລັດແລ້ວ",
     "Summarization task submitted successfully" : "ສົ່ງໜ້າວຽກການສະຫຼຸບຫຍໍ້ສຳເລັດແລ້ວ",
     "Text-to-speech task submitted successfully" : "ສົ່ງໜ້າວຽກຂໍ້ຄວາມເປັນສຽງສຳເລັດແລ້ວ",
+    "Context Chat" : "ສົນທະນາຕາມບໍລິບົດ",
     "Work with audio" : "ເຮັດວຽກກັບສຽງ",
     "Less" : "ໜ້ອຍລົງ",
     "More" : "ເພີ່ມເຕີມ",
@@ -414,6 +413,7 @@
     "Hello there! What can I help you with today?" : "ສະບາຍດີ! ມີຫຍັງໃຫ້ຂ້ອຍຊ່ວຍມື້ນີ້ບໍ່?",
     "Try sending a message to spark a conversation." : "ລອງສົ່ງຂໍ້ຄວາມເພື່ອເລີ່ມການສົນທະນາ.",
     "Information sources" : "ແຫຼ່ງຂໍ້ມູນ",
+    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "ການສົນທະນາຕາມບໍລິບົົດຍັງສ້າງດັດຊະນີເອກະສານທັງໝົດຂອງທ່ານບໍ່ສຳເລັດ, ມັນອາດຈະຍັງບໍ່ສາມາດຕອບຄຳຖາມຂອງທ່ານໄດ້.",
     "It can also be checked in the Assistant in the \"Work with audio -> Generate speech\" menu." : "ມັນຍັງສາມາດກວດສອບໄດ້ໃນຜູ້ຊ່ວຍໃນເມນູ \"ເຮັດວຽກກັບສຽງ -> ສ້າງສຽງເວົ້າ\".",
     "It can also be checked in the Assistant in the \"Work with audio -> Transcribe audio\" menu." : "ມັນຍັງສາມາດກວດສອບໄດ້ໃນຜູ້ຊ່ວຍໃນເມນູ \"ເຮັດວຽກກັບສຽງ -> ຖອດຂໍ້ຄວາມຈາກສຽງ\"."
 },"pluralForm" :"nplurals=1; plural=0;"
