@@ -12,6 +12,7 @@ namespace OCA\Assistant\Tests\Unit\Service;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\UnreadableSkillException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -248,6 +249,17 @@ class AgentSkillsServiceTest extends TestCase {
 		$this->service->parseMetadataFields("name: [unclosed bracket\n", '/some/path/to/SKILL.md');
 	}
 
+	public function testParseMetadataFieldsInvalidYamlNamesTheLineOfTheFile(): void {
+		try {
+			$this->service->parseMetadataFields("name: x\ndescription: \"Quoted\": then more\n", '/some/path/to/SKILL.md');
+			$this->fail('Expected an UnreadableSkillException');
+		} catch (UnreadableSkillException $e) {
+			$this->assertSame(UnreadableSkillException::PROBLEM_INVALID_HEADER, $e->problem);
+			// Second line of the header, third line of the file
+			$this->assertSame(3, $e->skillLine);
+		}
+	}
+
 	public function testParseMetadataFieldsMissingName(): void {
 		$this->expectException(RuntimeException::class);
 		$this->expectExceptionMessageMatches('/missing required metadata field "name"/');
@@ -447,6 +459,7 @@ class AgentSkillsServiceTest extends TestCase {
 		$this->assertSame([
 			'user' => [['name' => 'popular-skill', 'description' => 'User version', 'fileId' => $fileId]],
 			'global' => [['name' => 'global-only', 'description' => 'Only global']],
+			'unreadable' => [],
 		], $this->service->listSkillsBySource(self::TEST_USER));
 	}
 
@@ -457,7 +470,37 @@ class AgentSkillsServiceTest extends TestCase {
 		$this->assertSame([
 			'user' => [['name' => 'my-skill', 'description' => 'Mine', 'fileId' => $fileId]],
 			'global' => [],
+			'unreadable' => [],
 		], $this->service->listSkillsBySource(self::TEST_USER));
+	}
+
+	public function testListSkillsBySourceListsUnreadableSkillsWithTheProblem(): void {
+		$this->service->storeSkill(self::TEST_USER, 'good-skill', 'Valid', '## Content');
+		// A quoted phrase followed by more text is not valid YAML
+		$this->writeRawSkillFile(
+			self::TEST_USER,
+			'bad-quotes',
+			"---\nname: bad-quotes\ndescription: \"Configure it\": step 2 of the setup\n---\n\n# Body",
+		);
+		$this->writeRawSkillFile(self::TEST_USER, 'no-header', "# Just a body\n");
+		$this->writeRawSkillFile(self::TEST_USER, 'no-description', "---\nname: no-description\n---\n");
+
+		$result = $this->service->listSkillsBySource(self::TEST_USER);
+
+		$this->assertSame(['good-skill'], array_column($result['user'], 'name'));
+		$byName = array_column($result['unreadable'], null, 'name');
+		ksort($byName);
+		$this->assertSame(['bad-quotes', 'no-description', 'no-header'], array_keys($byName));
+		$this->assertSame(
+			['problem' => UnreadableSkillException::PROBLEM_INVALID_HEADER, 'line' => 3, 'field' => null],
+			array_intersect_key($byName['bad-quotes'], array_flip(['problem', 'line', 'field'])),
+		);
+		$this->assertSame($this->getSkillFileId(self::TEST_USER, 'bad-quotes'), $byName['bad-quotes']['fileId']);
+		$this->assertSame(UnreadableSkillException::PROBLEM_MISSING_FIELD, $byName['no-description']['problem']);
+		$this->assertSame('description', $byName['no-description']['field']);
+		$this->assertSame(UnreadableSkillException::PROBLEM_NO_HEADER, $byName['no-header']['problem']);
+		// The model's list is unchanged: unreadable skills are left out
+		$this->assertSame(['good-skill'], array_column($this->service->listSkills(self::TEST_USER), 'name'));
 	}
 
 	public function testLoadSkillPrefersUserSkillOverGlobalOnNameCollision(): void {
