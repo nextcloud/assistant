@@ -45,6 +45,10 @@ use OCP\DB\Types;
  * @method \void setTeamAgentReplyRoomToken(?string $agentExplanationRoomToken)
  * @method \int|null getTeamAgentReplyMessageId()
  * @method \void setTeamAgentReplyMessageId(?int $agentExplanationMessageId)
+ * @method \int getSummaryAttempts()
+ * @method \void setSummaryAttempts(int $summaryAttempts)
+ * @method \int getSummaryRetryAfter()
+ * @method \void setSummaryRetryAfter(int $summaryRetryAfter)
  */
 class Session extends Entity implements \JsonSerializable {
 	/** @var string */
@@ -67,6 +71,20 @@ class Session extends Entity implements \JsonSerializable {
 
 	/** @var int */
 	protected $isSummaryUpToDate;
+
+	/**
+	 * Failed summary attempts since the last successful one
+	 *
+	 * @var int
+	 */
+	protected $summaryAttempts;
+
+	/**
+	 * Unix time before which no new summary attempt is made
+	 *
+	 * @var int
+	 */
+	protected $summaryRetryAfter;
 
 	/**
 	 * Whether to remember the insights from this chat session across all chat sessions
@@ -156,6 +174,8 @@ class Session extends Entity implements \JsonSerializable {
 		'agency_confirmation_comment_id',
 		'team_agent_reply_room_token',
 		'team_agent_reply_message_id',
+		'summary_attempts',
+		'summary_retry_after',
 	];
 	public static $fields = [
 		'id',
@@ -177,6 +197,8 @@ class Session extends Entity implements \JsonSerializable {
 		'agencyConfirmationCommentId',
 		'teamAgentReplyRoomToken',
 		'teamAgentReplyMessageId',
+		'summaryAttempts',
+		'summaryRetryAfter',
 	];
 
 	public function __construct() {
@@ -198,6 +220,16 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('agencyConfirmationCommentId', Types::BIGINT);
 		$this->addType('teamAgentReplyRoomToken', Types::STRING);
 		$this->addType('teamAgentReplyMessageId', Types::BIGINT);
+		$this->addType('summaryAttempts', Types::SMALLINT);
+		$this->addType('summaryRetryAfter', Types::BIGINT);
+	}
+
+	/**
+	 * Lets the summary be attempted again right away, even after earlier attempts failed
+	 */
+	public function resetSummaryAttempts(): void {
+		$this->setSummaryAttempts(0);
+		$this->setSummaryRetryAfter(0);
 	}
 
 	#[\ReturnTypeWillChange]
