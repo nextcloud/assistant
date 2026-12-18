@@ -111,6 +111,48 @@ class AssistantServiceTest extends TestCase {
 		);
 	}
 
+	private function createServiceWithDataFolderConfig(): AssistantService {
+		$config = $this->createMock(IConfig::class);
+		$config->method('getUserValue')->willReturn('');
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturn('Assistant');
+		return new AssistantService(
+			$this->taskProcessingManager,
+			$this->createMock(TaskNotificationMapper::class),
+			$this->createMock(NotificationService::class),
+			$this->createMock(PreviewService::class),
+			$this->createMock(LoggerInterface::class),
+			$this->rootFolder,
+			$this->createMock(IL10N::class),
+			$this->createMock(ITempManager::class),
+			$config,
+			$appConfig,
+			$this->createMock(IShareManager::class),
+			$this->createMock(SystemTagService::class),
+		);
+	}
+
+	public function testTheExistingAssistantFolderIsFoundWithoutCreatingOne(): void {
+		$dataFolder = $this->createMock(Folder::class);
+		$dataFolder->method('isCreatable')->willReturn(true);
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('nodeExists')->with('Assistant')->willReturn(true);
+		$userFolder->method('get')->with('Assistant')->willReturn($dataFolder);
+		$userFolder->expects($this->never())->method('newFolder');
+		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
+
+		$this->assertSame($dataFolder, $this->createServiceWithDataFolderConfig()->getExistingAssistantDataFolder(self::USER_ID));
+	}
+
+	public function testAMissingAssistantFolderIsNotCreatedByTheLookup(): void {
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('nodeExists')->willReturn(false);
+		$userFolder->expects($this->never())->method('newFolder');
+		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
+
+		$this->assertNull($this->createServiceWithDataFolderConfig()->getExistingAssistantDataFolder(self::USER_ID));
+	}
+
 	private function getTask(string $userId): Task {
 		$task = new Task(
 			'test:tasktype',

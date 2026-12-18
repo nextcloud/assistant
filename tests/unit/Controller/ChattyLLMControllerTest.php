@@ -15,6 +15,7 @@ use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgencyActionService;
 use OCA\Assistant\Service\AgentMemoriesService;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
@@ -26,6 +27,7 @@ use OCP\AppFramework\Http;
 use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\IUserManager;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -34,19 +36,25 @@ use Test\TestCase;
 
 class ChattyLLMControllerTest extends TestCase {
 	private ChatService&MockObject $chatService;
+	private SessionMapper&MockObject $sessionMapper;
+	private AgentScopeService&MockObject $agentScopeService;
+	private ISession&MockObject $session;
 	private ChattyLLMController $controller;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->chatService = $this->createMock(ChatService::class);
+		$this->sessionMapper = $this->createMock(SessionMapper::class);
+		$this->agentScopeService = $this->createMock(AgentScopeService::class);
+		$this->session = $this->createMock(ISession::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
 		$this->controller = new ChattyLLMController(
 			'assistant',
 			$this->createMock(IRequest::class),
-			$this->createMock(SessionMapper::class),
+			$this->sessionMapper,
 			$this->createMock(MessageMapper::class),
 			$l10n,
 			$this->createMock(LoggerInterface::class),
@@ -58,7 +66,40 @@ class ChattyLLMControllerTest extends TestCase {
 			$this->createMock(AgentSkillsService::class),
 			$this->createMock(AgentMemoriesService::class),
 			$this->createMock(AgencyActionService::class),
+			$this->agentScopeService,
+			$this->session,
 		);
+	}
+
+	private function givenPendingActions(array $actions): void {
+		$session = Session::fromRow(['id' => 42, 'user_id' => 'alice', 'agency_pending_actions' => json_encode($actions)]);
+		$this->sessionMapper->method('getUserSession')->with('alice', 42)->willReturn($session);
+		$this->chatService->method('scheduleMessageGeneration')->willReturn(7);
+	}
+
+	public function testConfirmingGrantsTheAccessTheAgentAskedFor(): void {
+		$actions = [['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']]];
+		$this->givenPendingActions($actions);
+		$this->agentScopeService->expects(self::once())->method('grantRequestedAccess')->with('alice', $actions);
+
+		$response = $this->controller->generateForSession(42, 1);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testRejectingGrantsNothing(): void {
+		$this->givenPendingActions([['name' => 'request_access', 'args' => ['app' => 'deck']]]);
+		$this->agentScopeService->expects(self::never())->method('grantRequestedAccess');
+
+		$this->controller->generateForSession(42, 0);
+	}
+
+	public function testAnExternalAppConfirmingGrantsNothing(): void {
+		$this->givenPendingActions([['name' => 'request_access', 'args' => ['app' => 'deck']]]);
+		$this->session->method('get')->with('app_api')->willReturn(true);
+		$this->agentScopeService->expects(self::never())->method('grantRequestedAccess');
+
+		$this->controller->generateForSession(42, 1);
 	}
 
 	public function testNewSessionFromMessage(): void {

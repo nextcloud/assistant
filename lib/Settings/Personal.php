@@ -10,7 +10,9 @@ namespace OCA\Assistant\Settings;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgentMemoriesService;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
 use OCP\App\IAppManager;
@@ -50,6 +52,8 @@ class Personal implements ISettings {
 		private LoggerInterface $logger,
 		private IAppManager $appManager,
 		private IURLGenerator $urlGenerator,
+		private AgentScopeService $agentScopeService,
+		private AssistantService $assistantService,
 	) {
 	}
 
@@ -143,6 +147,7 @@ class Personal implements ISettings {
 		$this->initialStateService->provideInitialState('agentContent', $this->chatService->isContextAgentAvailable() ? $this->getAgentContent() : false);
 		$this->initialStateService->provideInitialState('mcpServers', $this->getMcpServers());
 		$this->initialStateService->provideInitialState('contextAgentMcpUrl', $this->getContextAgentMcpUrl());
+		$this->initialStateService->provideInitialState('agentScope', $this->chatService->isContextAgentAvailable() ? $this->getAgentScope() : false);
 		return new TemplateResponse(Application::APP_ID, 'personalSettings');
 	}
 
@@ -166,6 +171,34 @@ class Personal implements ISettings {
 			$this->logger->warning('Failed to list the agent memories', ['exception' => $e]);
 		}
 		return $content;
+	}
+
+	/**
+	 * The scope of the user's agent and the apps that can be added to it, or false if it could not be loaded
+	 *
+	 * @return false|array{agentId: int, isScopeSet: bool, entries: list<array{app: string, itemId: ?string, name: ?string, missing: bool}>, apps: list<array{id: string, name: string, itemType: ?string}>, assistantFolder: ?string}
+	 */
+	private function getAgentScope(): false|array {
+		try {
+			$agentId = $this->agentScopeService->getOrCreateAgent($this->userId)->getId();
+			$scope = $this->agentScopeService->getScope($this->userId, $agentId);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to load the agent scope', ['exception' => $e]);
+			return false;
+		}
+		try {
+			$assistantFolder = '/' . $this->assistantService->getAssistantDataFolder($this->userId)->getName();
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not get the Assistant folder', ['exception' => $e]);
+			$assistantFolder = null;
+		}
+		return [
+			'agentId' => $agentId,
+			'isScopeSet' => $scope['isScopeSet'],
+			'entries' => $scope['entries'],
+			'apps' => $this->agentScopeService->getAvailableApps($this->userId),
+			'assistantFolder' => $assistantFolder,
+		];
 	}
 
 	/**

@@ -650,7 +650,31 @@ class AssistantService {
 	 */
 	public function getAssistantDataFolder(string $userId): Folder {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
+		$dataFolderName = $this->getAssistantDataFolderName($userId, $userFolder);
+		$dataFolderNode = $this->findAssistantDataFolder($userFolder, $dataFolderName);
+		if ($dataFolderNode !== null) {
+			return $dataFolderNode;
+		}
+		// it does not exist or is not a folder or does not have write permissions: we create one
+		$dataFolder = $this->createAssistantDataFolder($userId, $dataFolderName);
+		$dataFolderName = $dataFolder->getName();
+		$this->config->setUserValue($userId, Application::APP_ID, 'data_folder', $dataFolderName);
+		return $dataFolder;
+	}
 
+	/**
+	 * The Assistant data folder of the user if it exists, without creating it
+	 *
+	 * @throws NotPermittedException
+	 * @throws \OCP\Files\NotFoundException
+	 * @throws NoUserException
+	 */
+	public function getExistingAssistantDataFolder(string $userId): ?Folder {
+		$userFolder = $this->rootFolder->getUserFolder($userId);
+		return $this->findAssistantDataFolder($userFolder, $this->getAssistantDataFolderName($userId, $userFolder));
+	}
+
+	private function getAssistantDataFolderName(string $userId, Folder $userFolder): string {
 		$defaultFolderName = $this->appConfig->getValueString(Application::APP_ID, 'default_data_folder', Application::ASSISTANT_DATA_FOLDER_NAME, lazy: true);
 		if ($defaultFolderName === '') {
 			$defaultFolderName = Application::ASSISTANT_DATA_FOLDER_NAME;
@@ -664,17 +688,21 @@ class AssistantService {
 				? Application::ASSISTANT_DATA_FOLDER_NAME
 				: $defaultFolderName;
 		}
+		return $dataFolderName;
+	}
+
+	/**
+	 * @throws NotPermittedException
+	 * @throws \OCP\Files\NotFoundException
+	 */
+	private function findAssistantDataFolder(Folder $userFolder, string $dataFolderName): ?Folder {
 		if ($userFolder->nodeExists($dataFolderName)) {
 			$dataFolderNode = $userFolder->get($dataFolderName);
 			if ($dataFolderNode instanceof Folder && $dataFolderNode->isCreatable()) {
 				return $dataFolderNode;
 			}
 		}
-		// it does not exist or is not a folder or does not have write permissions: we create one
-		$dataFolder = $this->createAssistantDataFolder($userId, $dataFolderName);
-		$dataFolderName = $dataFolder->getName();
-		$this->config->setUserValue($userId, Application::APP_ID, 'data_folder', $dataFolderName);
-		return $dataFolder;
+		return null;
 	}
 
 	/**

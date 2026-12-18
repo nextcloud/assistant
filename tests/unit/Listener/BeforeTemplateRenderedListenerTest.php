@@ -128,4 +128,43 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 		$this->assertReferenceEventDispatched(true);
 		$this->assertContains('assistant/js/assistant-main', Util::getScripts());
 	}
+
+	/**
+	 * @return array<string, mixed>
+	 */
+	private function handleAndCollectState(): array {
+		$state = [];
+		$this->initialStateService->method('provideInitialState')
+			->willReturnCallback(function (string $key, mixed $data) use (&$state): void {
+				$state[$key] = $data;
+			});
+		$this->getListener()->handle($this->getEvent());
+		return $state;
+	}
+
+	public function testMailIsAScopeQuickStartOptionWhenTheAgentAndMailAreAvailable(): void {
+		$this->userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$this->appManager->method('isEnabledForUser')->willReturn(true);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID => []]);
+
+		$this->assertTrue($this->handleAndCollectState()['agent_scope_mail_available']);
+	}
+
+	public function testMailIsNoScopeQuickStartOptionWithoutMail(): void {
+		$this->userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$this->appManager->method('isEnabledForUser')->willReturnCallback(static fn (string $app) => $app !== 'mail');
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
+			->willReturn([\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID => []]);
+
+		$this->assertFalse($this->handleAndCollectState()['agent_scope_mail_available']);
+	}
+
+	public function testMailIsNoScopeQuickStartOptionWithoutTheAgent(): void {
+		$this->userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$this->appManager->method('isEnabledForUser')->willReturn(true);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn([]);
+
+		$this->assertFalse($this->handleAndCollectState()['agent_scope_mail_available']);
+	}
 }

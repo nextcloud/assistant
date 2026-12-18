@@ -167,6 +167,11 @@ class AgencyActionService {
 				'title' => $l10n->t('Delete share'),
 				'icon' => 'Delete',
 			],
+			// agent scope
+			'request_access' => [
+				'title' => $l10n->t('Give the assistant access'),
+				'icon' => 'LockOpen',
+			],
 		];
 	}
 

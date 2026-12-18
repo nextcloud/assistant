@@ -10,8 +10,11 @@ declare(strict_types=1);
 namespace OCA\Assistant\Tests\Unit\Settings;
 
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\PersonalAgent;
 use OCA\Assistant\Service\AgentMemoriesService;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\Settings\Personal;
@@ -35,6 +38,8 @@ class PersonalTest extends TestCase {
 	private ChatService&MockObject $chatService;
 	private McpServersService&MockObject $mcpServersService;
 	private IAppManager&MockObject $appManager;
+	private AgentScopeService&MockObject $agentScopeService;
+	private AssistantService&MockObject $assistantService;
 	/** @var array<string, mixed> */
 	private array $initialState = [];
 	private Personal $personal;
@@ -47,6 +52,8 @@ class PersonalTest extends TestCase {
 		$this->chatService = $this->createMock(ChatService::class);
 		$this->mcpServersService = $this->createMock(McpServersService::class);
 		$this->appManager = $this->createMock(IAppManager::class);
+		$this->agentScopeService = $this->createMock(AgentScopeService::class);
+		$this->assistantService = $this->createMock(AssistantService::class);
 
 		$initialStateService = $this->createMock(IInitialState::class);
 		$initialStateService->method('provideInitialState')
@@ -68,6 +75,8 @@ class PersonalTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->appManager,
 			$this->createMock(IURLGenerator::class),
+			$this->agentScopeService,
+			$this->assistantService,
 		);
 	}
 
@@ -85,6 +94,39 @@ class PersonalTest extends TestCase {
 		$this->personal->getForm();
 
 		$this->assertFalse($this->initialState['agentContent']);
+	}
+
+	public function testAgentScopeIsFalseWithoutContextAgent(): void {
+		$this->chatService->method('isContextAgentAvailable')->willReturn(false);
+		$this->agentScopeService->expects($this->never())->method('getOrCreateAgent');
+
+		$this->personal->getForm();
+
+		$this->assertFalse($this->initialState['agentScope']);
+	}
+
+	public function testAgentScopeListsTheScopeAppsAndAssistantFolder(): void {
+		$agent = new PersonalAgent();
+		$agent->setId(7);
+		$scope = ['isScopeSet' => true, 'entries' => [['app' => 'deck', 'itemId' => 'board:1', 'name' => null]]];
+		$apps = [['id' => 'files', 'name' => 'Files', 'itemType' => 'folder']];
+		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
+		$this->agentScopeService->method('getOrCreateAgent')->with(self::USER_ID)->willReturn($agent);
+		$this->agentScopeService->method('getScope')->with(self::USER_ID, 7)->willReturn($scope);
+		$this->agentScopeService->method('getAvailableApps')->willReturn($apps);
+		$dataFolder = $this->folder(30);
+		$dataFolder->method('getName')->willReturn('Assistant');
+		$this->assistantService->method('getAssistantDataFolder')->willReturn($dataFolder);
+
+		$this->personal->getForm();
+
+		$this->assertSame([
+			'agentId' => 7,
+			'isScopeSet' => true,
+			'entries' => $scope['entries'],
+			'apps' => $apps,
+			'assistantFolder' => '/Assistant',
+		], $this->initialState['agentScope']);
 	}
 
 	public function testAgentContentListsSkillsAndMemories(): void {
