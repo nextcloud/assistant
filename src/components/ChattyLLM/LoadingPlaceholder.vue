@@ -12,7 +12,6 @@
 			<div class="placeholder-item__content" :style="{'--last-line-width': item.width}">
 				<div v-for="idx in item.amount" :key="idx" class="placeholder-item__content-line" />
 			</div>
-			<div v-if="type === 'messages'" class="placeholder-item__info" />
 		</li>
 		<NcNoteCard
 			v-if="slowPickup"
@@ -153,14 +152,6 @@ export default {
 				}
 			}
 		}
-
-		&__info {
-			width: 100px;
-			height: 15px;
-			margin-block: 16px 0;
-			margin-inline: 8px;
-			animation-delay: 0.8s;
-		}
 	}
 }
 
@@ -181,8 +172,7 @@ export default {
 
 // Animation
 .placeholder-item__avatar-circle,
-.placeholder-item__content-line,
-.placeholder-item__info {
+.placeholder-item__content-line {
 	background-size: 200vw;
 	background-image: linear-gradient(90deg, var(--color-placeholder-dark) 65%, var(--color-placeholder-light) 70%, var(--color-placeholder-dark) 75%);
 	animation: loading-animation 3s forwards infinite linear;
@@ -192,8 +182,7 @@ export default {
 /* No animation to avoid vestibular motion triggers. */
 @media (prefers-reduced-motion: reduce) {
   .placeholder-item__avatar-circle,
-  .placeholder-item__content-line,
-  .placeholder-item__info {
+  .placeholder-item__content-line {
 	animation: none;
 	}
 }
