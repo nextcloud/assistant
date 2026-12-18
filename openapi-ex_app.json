@@ -642,6 +642,16 @@
                         }
                     },
                     {
+                        "name": "attachedFileIds",
+                        "in": "query",
+                        "description": "Comma-separated IDs of the files attached to the message the agent answers; they are in scope for that answer",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
+                        }
+                    },
+                    {
                         "name": "OCS-APIRequest",
                         "in": "header",
                         "description": "Required to be true for the API request to pass",
@@ -929,6 +939,16 @@
                             "nullable": true,
                             "default": null,
                             "pattern": "^.+$"
+                        }
+                    },
+                    {
+                        "name": "attachedFileIds",
+                        "in": "query",
+                        "description": "Comma-separated IDs of the files attached to the message the agent answers; they are in scope for that answer",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
                         }
                     },
                     {

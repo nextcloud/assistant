@@ -104,6 +104,17 @@ class AgentScopeApiControllerTest extends TestCase {
 		$this->assertSame(['inScope' => true], $response->getData());
 	}
 
+	public function testAttachedFilesAreParsedFromTheList(): void {
+		$this->agentScopeService->expects($this->once())
+			->method('isInScope')
+			->with('user1', 7, 'files', 'path:/Other/notes.md', [21, 35])
+			->willReturn(true);
+
+		$response = $this->makeController()->isInScope(7, 'files', 'path:/Other/notes.md', '21,x,35,');
+
+		$this->assertSame(['inScope' => true], $response->getData());
+	}
+
 	public function testAgentOfAnotherUserIsNotFound(): void {
 		$this->agentScopeService->method('isInScope')->willThrowException(new NotFoundException('Agent not found'));
 

@@ -246,6 +246,28 @@ class AgentScopeServiceTest extends TestCase {
 		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'file:21'));
 	}
 
+	public function testAFileAttachedToTheMessageIsInScope(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', []);
+		$other = $this->makeFolder(20, '/user1/files/Other', $this->userFolder);
+		$file = $this->makeFile(21, '/user1/files/Other/notes.md', $other);
+		$this->userFolder->method('get')->with('/Other/notes.md')->willReturn($file);
+		$this->assistantService->expects($this->never())->method('getExistingAssistantDataFolder');
+
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:/Other/notes.md', [21]));
+	}
+
+	public function testAnAttachmentDoesNotOpenUpTheFolderAroundIt(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', []);
+		$other = $this->makeFolder(20, '/user1/files/Other', $this->userFolder);
+		$sibling = $this->makeFile(22, '/user1/files/Other/secret.md', $other);
+		$this->userFolder->method('getFirstNodeById')->with(22)->willReturn($sibling);
+		$this->givenNoAssistantFolderMatch();
+
+		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'file:22', [21]));
+	}
+
 	public function testFileInTheAssistantFolderIsAlwaysInScope(): void {
 		$this->givenAgent($this->makeAgent());
 		$this->givenScope('files', []);

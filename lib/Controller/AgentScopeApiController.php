@@ -145,6 +145,7 @@ class AgentScopeApiController extends OCSController {
 	 * @param int $agentId ID of the agent
 	 * @param string $app ID of the app, e.g. "deck"
 	 * @param string|null $itemId ID of a container item, e.g. "board:12"; files also accept "file:{fileId}" and "path:{path}". Without it, whether the whole app is in scope
+	 * @param string|null $attachedFileIds Comma-separated IDs of the files attached to the message the agent answers; they are in scope for that answer
 	 * @return DataResponse<Http::STATUS_OK, array{inScope: bool}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Checked
@@ -155,12 +156,16 @@ class AgentScopeApiController extends OCSController {
 	#[ExAppRequired]
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_EX_APP, tags: ['agent_scope'])]
-	public function isInScope(int $agentId, string $app, ?string $itemId = null): DataResponse {
+	public function isInScope(int $agentId, string $app, ?string $itemId = null, ?string $attachedFileIds = null): DataResponse {
 		if ($this->userId === null) {
 			return new DataResponse(['error' => $this->l10n->t('Unknown user')], Http::STATUS_UNAUTHORIZED);
 		}
+		$attached = array_values(array_map('intval', array_filter(
+			explode(',', $attachedFileIds ?? ''),
+			static fn (string $id): bool => preg_match('/^\d+$/', $id) === 1,
+		)));
 		try {
-			return new DataResponse(['inScope' => $this->agentScopeService->isInScope($this->userId, $agentId, $app, $itemId)]);
+			return new DataResponse(['inScope' => $this->agentScopeService->isInScope($this->userId, $agentId, $app, $itemId, $attached)]);
 		} catch (BadRequestException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (NotFoundException $e) {

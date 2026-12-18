@@ -201,12 +201,14 @@ class AgentScopeService {
 	 * A whole app is only in scope through its app entry.
 	 * Files accept "folder:{id}", "file:{id}" and "path:{path}"; a path that does not
 	 * exist yet is checked by the closest folder above it that does.
+	 * Files attached to the message the agent answers are in scope for that answer.
 	 *
+	 * @param list<int> $attachedFileIds
 	 * @throws NotFoundException
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
-	public function isInScope(string $userId, int $agentId, string $app, ?string $itemId): bool {
+	public function isInScope(string $userId, int $agentId, string $app, ?string $itemId, array $attachedFileIds = []): bool {
 		$this->validate($app, $itemId);
 		$agent = $this->getUserAgent($userId, $agentId);
 		if (!$agent->getIsScopeSet()) {
@@ -232,7 +234,7 @@ class AgentScopeService {
 		if ($app !== self::APP_FILES) {
 			return in_array($itemId, $itemIds, true);
 		}
-		return $this->isFileInScope($userId, $itemId, $itemIds);
+		return $this->isFileInScope($userId, $itemId, $itemIds, $attachedFileIds);
 	}
 
 	/**
@@ -489,9 +491,10 @@ class AgentScopeService {
 
 	/**
 	 * @param list<string> $scopeItemIds
+	 * @param list<int> $attachedFileIds
 	 * @throws BadRequestException
 	 */
-	private function isFileInScope(string $userId, string $itemId, array $scopeItemIds): bool {
+	private function isFileInScope(string $userId, string $itemId, array $scopeItemIds, array $attachedFileIds): bool {
 		[$type, $value] = explode(':', $itemId, 2);
 		$node = match ($type) {
 			'folder', 'file' => $this->getNodeById($userId, $value),
@@ -500,6 +503,10 @@ class AgentScopeService {
 		};
 		if ($node === null) {
 			return false;
+		}
+		// the user handed these files to the agent themselves
+		if (in_array($node->getId(), $attachedFileIds, true)) {
+			return true;
 		}
 
 		$folderIds = [];
