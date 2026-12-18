@@ -62,7 +62,20 @@ const stampPageEditNote = (content) => {
 	return body ? `${body}\n\n${PAGE_EDIT_NOTE}\n` : `${PAGE_EDIT_NOTE}\n`
 }
 
-const encodeDavPath = (path) => String(path).split('/').map(encodeURIComponent).join('/')
+// per-segment encoding leaves dot segments in place, where URL
+// normalization would resolve them outside the user's Files subtree:
+// resolve them first, clamped at that subtree's root
+const encodeDavPath = (path) => {
+	const segments = []
+	for (const segment of String(path).split('/')) {
+		if (segment === '..') {
+			segments.pop()
+		} else if (segment !== '' && segment !== '.') {
+			segments.push(encodeURIComponent(segment))
+		}
+	}
+	return segments.join('/')
+}
 
 // tool paths and Collectives' collectivePath are not guaranteed to start with /
 const userFileUrl = (path) => generateRemoteUrl('dav') + '/files/' + getCurrentUser().uid + '/' + encodeDavPath(path).replace(/^\/+/, '')

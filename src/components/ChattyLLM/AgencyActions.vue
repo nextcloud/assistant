@@ -4,16 +4,31 @@
 -->
 <template>
 	<div class="agency-actions">
-		<AgencyAction v-for="(action, index) in actions"
-			:key="index"
+		<AgencyAction v-for="action in actions"
+			:key="actionKey(action)"
 			:action="action"
 			class="action"
-			@review-loading="onReviewLoading(index, $event)" />
+			@review-loading="onReviewLoading(actionKey(action), $event)" />
 	</div>
 </template>
 
 <script>
 import AgencyAction from './AgencyAction.vue'
+
+// actions carry no id, so identity follows the object: a card receiving
+// another action (e.g. on a session switch) is remounted instead of
+// showing the previous action's fetched state
+const actionIds = new WeakMap()
+let nextActionId = 0
+
+const actionKey = (action) => {
+	let id = actionIds.get(action)
+	if (id === undefined) {
+		id = ++nextActionId
+		actionIds.set(action, id)
+	}
+	return id
+}
 
 export default {
 	name: 'AgencyActions',
@@ -44,11 +59,11 @@ export default {
 		// an action leaving the list while loading never emits its
 		// completion: dropping its hold, or it disables confirm forever
 		actions(actions) {
-			const ids = new Set(actions.map((_, index) => index))
+			const keys = new Set(actions.map(actionKey))
 			const before = this.loadingActions.size
-			for (const id of this.loadingActions) {
-				if (!ids.has(id)) {
-					this.loadingActions.delete(id)
+			for (const key of this.loadingActions) {
+				if (!keys.has(key)) {
+					this.loadingActions.delete(key)
 				}
 			}
 			if (this.loadingActions.size !== before) {
@@ -58,11 +73,12 @@ export default {
 	},
 
 	methods: {
-		onReviewLoading(actionId, loading) {
+		actionKey,
+		onReviewLoading(key, loading) {
 			if (loading) {
-				this.loadingActions.add(actionId)
+				this.loadingActions.add(key)
 			} else {
-				this.loadingActions.delete(actionId)
+				this.loadingActions.delete(key)
 			}
 			this.$emit('review-loading', this.loadingActions.size > 0)
 		},

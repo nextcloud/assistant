@@ -278,7 +278,6 @@ export default {
 			diff: null,
 			diffLoading: false,
 			diffFailed: false,
-			diffTimedOut: false,
 		}
 	},
 
@@ -355,6 +354,20 @@ export default {
 		},
 	},
 
+	watch: {
+		// another action on the same card needs its own read
+		contentReplacement(replacement, previous) {
+			if (replacement === previous) {
+				return
+			}
+			this.diffAbortController?.abort()
+			this.diffAbortController = undefined
+			this.diff = null
+			this.diffFailed = false
+			this.loadDiff()
+		},
+	},
+
 	mounted() {
 		// the observer callback also runs once right after observe(), which covers the initial render
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
@@ -405,31 +418,44 @@ export default {
 			})
 		},
 		async loadDiff() {
-			if (this.contentReplacement === null) {
+			const replacement = this.contentReplacement
+			if (replacement === null) {
+				if (this.diffLoading) {
+					this.diffLoading = false
+					this.$emit('review-loading', false)
+				}
 				return
 			}
-			this.diffAbortController = new AbortController()
-			this.diffTimedOut = false
+			// a later load supersedes a pending one: its late settle must not
+			// release the fresh hold, flag a failure or overwrite the new diff
+			const controller = new AbortController()
+			this.diffAbortController = controller
+			let timedOut = false
 			// a read that never settles must still release the approval hold:
 			// the timeout bounds the whole fetch, not each axios call in it
 			const timeoutId = window.setTimeout(() => {
-				this.diffTimedOut = true
-				this.diffAbortController.abort()
+				timedOut = true
+				controller.abort()
 			}, DIFF_READ_TIMEOUT_MS)
 			this.diffLoading = true
 			this.$emit('review-loading', true)
 			try {
-				const oldContent = await this.contentReplacement.fetchOldContent(this.diffAbortController.signal)
-				this.diff = buildContentDiff(oldContent, this.contentReplacement.newContent)
+				const oldContent = await replacement.fetchOldContent(controller.signal)
+				if (controller !== this.diffAbortController) {
+					return
+				}
+				this.diff = buildContentDiff(oldContent, replacement.newContent)
 			} catch {
 				// an aborted read is the card unmounting, not a failed one
-				if (this.diffTimedOut || !this.diffAbortController.signal.aborted) {
+				if (controller === this.diffAbortController && (timedOut || !controller.signal.aborted)) {
 					this.diffFailed = true
 				}
 			} finally {
 				window.clearTimeout(timeoutId)
-				this.diffLoading = false
-				this.$emit('review-loading', false)
+				if (controller === this.diffAbortController) {
+					this.diffLoading = false
+					this.$emit('review-loading', false)
+				}
 			}
 		},
 	},
