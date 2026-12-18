@@ -48,7 +48,7 @@ You can have different conversations, click on *New conversation* to open a new 
 
 ![chait with ai](../img/chat.with.ai.png)
 
-Every conversation has its own context, but you can use the "Remember this" toggle to add a conversation to the long-term memory of the AI. The context of remembered conversations is then available in any other conversation. To reverse this and delete a conversation from memory, turn the toggle off again.
+Every conversation has its own context, but you can choose "Remember for other chats" in the conversation's … menu to add a conversation to the long-term memory of the AI. The context of remembered conversations is then available in any other conversation. To reverse this and delete a conversation from memory, choose the menu entry again to uncheck it.
 
 In the Assistant page of your Personal settings, you can find a list of all your remembered conversations.
 
