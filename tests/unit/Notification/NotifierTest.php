@@ -17,6 +17,7 @@ use OCP\IURLGenerator;
 use OCP\L10N\IFactory;
 use OCP\Notification\IAction;
 use OCP\Notification\INotification;
+use OCP\Notification\InvalidValueException;
 use OCP\Notification\UnknownNotificationException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use PHPUnit\Framework\TestCase;
@@ -73,6 +74,10 @@ class NotifierTest extends TestCase {
 			return $notification;
 		});
 		$notification->method('setParsedMessage')->willReturnCallback(function (string $message) use ($notification): INotification {
+			// like OC\Notification\Notification
+			if ($message === '') {
+				throw new InvalidValueException('parsedMessage');
+			}
 			$this->recorded['parsedMessage'] = $message;
 			return $notification;
 		});
@@ -168,6 +173,105 @@ class NotifierTest extends TestCase {
 		$this->assertSame($notification, $prepared);
 		$this->assertSame('/route/assistant.assistant.getAssistantTaskResultPage?taskId=204', $this->recorded['link']);
 		$this->assertStringContainsString('has finished', $this->recorded['parsedSubject']);
+	}
+
+	public function testPrepareTaskSuccessWithoutInputAndResult(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('success', [
+			'appId' => Application::APP_ID,
+			'id' => 205,
+			'inputs' => [],
+		]);
+
+		$prepared = $notifier->prepare($notification, 'en');
+
+		$this->assertSame($notification, $prepared);
+		$this->assertStringContainsString('has finished', $this->recorded['parsedSubject']);
+		$this->assertArrayNotHasKey('parsedMessage', $this->recorded);
+		$this->assertSame('View results', $this->recorded['actionLabel']);
+	}
+
+	public function testPrepareTaskSuccessWithResultOnly(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('success', [
+			'appId' => Application::APP_ID,
+			'id' => 206,
+			'inputs' => [],
+			'result' => 'A haiku',
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Result: A haiku', $this->recorded['parsedMessage']);
+	}
+
+	public function testPrepareTaskSuccessWithInputAndResult(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('success', [
+			'appId' => Application::APP_ID,
+			'id' => 209,
+			'inputs' => ['input' => 'Write a haiku'],
+			'result' => 'A haiku',
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame("Input: Write a haiku\nResult: A haiku", $this->recorded['parsedMessage']);
+	}
+
+	public function testPrepareTaskSuccessWithFileInput(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('success', [
+			'appId' => Application::APP_ID,
+			'id' => 210,
+			'inputs' => ['input' => 12345],
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertArrayNotHasKey('parsedMessage', $this->recorded);
+	}
+
+	public function testPrepareTaskFailureWithZeroInput(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('failure', [
+			'appId' => Application::APP_ID,
+			'id' => 211,
+			'inputs' => ['input' => '0'],
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Input: 0', $this->recorded['parsedMessage']);
+	}
+
+	public function testPrepareTaskFailureWithoutInput(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('failure', [
+			'appId' => Application::APP_ID,
+			'id' => 207,
+			'inputs' => [],
+		]);
+
+		$prepared = $notifier->prepare($notification, 'en');
+
+		$this->assertSame($notification, $prepared);
+		$this->assertStringContainsString('has failed', $this->recorded['parsedSubject']);
+		$this->assertArrayNotHasKey('parsedMessage', $this->recorded);
+		$this->assertSame('View task', $this->recorded['actionLabel']);
+	}
+
+	public function testPrepareTaskFailureWithInput(): void {
+		$notifier = $this->getNotifier();
+		$notification = $this->getNotification('failure', [
+			'appId' => Application::APP_ID,
+			'id' => 208,
+			'inputs' => ['input' => 'Write a haiku'],
+		]);
+
+		$notifier->prepare($notification, 'en');
+
+		$this->assertSame('Input: Write a haiku', $this->recorded['parsedMessage']);
 	}
 
 	public function testPrepareForeignAppThrows(): void {
