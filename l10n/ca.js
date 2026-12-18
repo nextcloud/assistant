@@ -23,7 +23,6 @@ OC.L10N.register(
     "AI image generation" : "Generació d'imatge d'IA",
     "AI context writer" : "Escriptor de context d'IA",
     "Writing style: %1$s; Source material: %2$s" : "Estil d'escriptura: %1$s; Material d'origen: %2$s",
-    "Context Chat" : "Xat de context",
     "Task for \"%1$s\" has finished" : "La tasca de \"%1$s\" ha finalitzat",
     "\"%1$s\" task for \"%2$s\" has finished" : "La tasca \"%1$s\" per a \"%2$s\" ha finalitzat",
     "Input: %1$s" : "Entrada: %1$s",
@@ -121,6 +120,7 @@ OC.L10N.register(
     "Table" : "Taula",
     "Column" : "Columna",
     "Page" : "Pàgina",
+    "Form" : "Formulari",
     "Bookmark" : "Afegeix a les adreces d'interès",
     "Folder" : "Carpeta",
     "Recipe" : "Recepta",
@@ -222,7 +222,6 @@ OC.L10N.register(
     "Clear Selection" : "Buida la selecció",
     "Error fetching default provider key" : "S'ha produït un error en obtenir la clau del proveïdor per defecte",
     "Error fetching providers" : "S'ha produït un error en obtenir els proveïdors",
-    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "Xat Context encara no ha acabat d'indexar tots els vostres documents, és possible que encara no pugui respondre les vostres preguntes.",
     "Selective context" : "Context selectiu",
     "No sources referenced" : "No es fa referència a fonts",
     "Describe the image you want to generate" : "Descriu la imatge que vols generar",
@@ -310,11 +309,13 @@ OC.L10N.register(
     "fifth" : "cinquè",
     "second to last" : "penúltim",
     "last" : "últim",
+    "Context Chat" : "Xat de context",
     "Less" : "Menys",
     "More" : "Més",
     "Error deleting conversation" : "S'ha produït un error en suprimir la conversa",
     "Generate title" : "Genera títol",
     "Hello there! What can I help you with today?" : "Hola! En què et puc ajudar avui?",
-    "Try sending a message to spark a conversation." : "Prova d'enviar un missatge per iniciar una conversa."
+    "Try sending a message to spark a conversation." : "Prova d'enviar un missatge per iniciar una conversa.",
+    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "Xat Context encara no ha acabat d'indexar tots els vostres documents, és possible que encara no pugui respondre les vostres preguntes."
 },
 "nplurals=2; plural=(n != 1);");

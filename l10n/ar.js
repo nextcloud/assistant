@@ -45,7 +45,6 @@ OC.L10N.register(
     "AI subtitles generation" : "توليد الترجمة المرئية بالذكاء الاصطناعي",
     "AI context writer" : "كاتب بحسب السياق بالذكاء الاصطناعي",
     "Writing style: %1$s; Source material: %2$s" : "أسلُوب الكتابة: %1$s; مصدر المواد: %2$s",
-    "Context Chat" : "دردشة سياقية",
     "Task for \"%1$s\" has finished" : "مُهِمَّة لـ \"%1$s\" تمّ إنجازها",
     "\"%1$s\" task for \"%2$s\" has finished" : "\"%1$s\" مُهِمَة لـ \"%2$s\" تمّ إنجازها",
     "Input: %1$s" : "مُدخلات: %1$s",
@@ -420,7 +419,6 @@ OC.L10N.register(
     "Clear Selection" : "إلغاء التحديد",
     "Error fetching default provider key" : "حدث خطأ في جلب مفتاح المزود التلقائي",
     "Error fetching providers" : "حدث خطأ في جلب المزودين",
-    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "Context Chat لم ينته من فهرسة جميع مستنداتك بعدُ؛ وقد لا يكون قادراً على الإجابة على أسئلتك بعدُ.",
     "Selective context" : "سياق انتقائي",
     "No sources referenced" : "لم تتم الإشارة لأي مصادر",
     "Prompt cannot be empty." : "لا يمكن أن تكون المُطالبة فارغة.",
@@ -571,6 +569,7 @@ OC.L10N.register(
     "AI subtitles task submitted." : "تم إرسال مهمة الترجمة المرئية بالذكاء الاصطناعي.",
     "Transcribe audio using AI" : "تفريغ الصوت نصيًا باستخدام الذكاء الاصطناعي",
     "Assistant task submitted successfully" : "تم إرسال مهمة المساعد بنجاح",
+    "Context Chat" : "دردشة سياقية",
     "Work with audio" : "العمل مع الصوت",
     "Less" : "أقل",
     "More" : "المزيد",
@@ -578,6 +577,7 @@ OC.L10N.register(
     "Generate title" : "اقتراح عنوان",
     "Hello there! What can I help you with today?" : "أهلاً بك! كيف يمكنني مساعدتك اليوم؟",
     "Try sending a message to spark a conversation." : "حاول إرسالة رسالة لإثارة محادثة.",
-    "Information sources" : "مصادر المعلومات"
+    "Information sources" : "مصادر المعلومات",
+    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "Context Chat لم ينته من فهرسة جميع مستنداتك بعدُ؛ وقد لا يكون قادراً على الإجابة على أسئلتك بعدُ."
 },
 "nplurals=6; plural=n==0 ? 0 : n==1 ? 1 : n==2 ? 2 : n%100>=3 && n%100<=10 ? 3 : n%100>=11 && n%100<=99 ? 4 : 5;");

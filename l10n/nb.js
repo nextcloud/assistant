@@ -116,6 +116,7 @@ OC.L10N.register(
     "Table" : "Bord",
     "Column" : "Kolonne",
     "Page" : "Side",
+    "Form" : "Skjema",
     "Bookmark" : "Legg til som bokmerke",
     "Folder" : "Mappe",
     "Recipe" : "Oppskrift",
