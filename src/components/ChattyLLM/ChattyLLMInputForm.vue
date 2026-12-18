@@ -382,6 +382,17 @@ import { requestBrowserNotificationPermission } from '../../utils.js'
 // future: type (text, image, file, etc), attachments, etc support
 
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
+
+// each poll delivers fresh action objects: reusing the previous one for an
+// unchanged action keeps its confirmation card mounted (a restarted preview
+// read would hold approval forever). Position and content must both match:
+// identical actions stay distinct, a changed or moved action still remounts
+const reuseUnchangedActions = (previous, next) => {
+	if (!Array.isArray(previous) || !Array.isArray(next)) {
+		return next
+	}
+	return next.map((action, index) => JSON.stringify(previous[index]) === JSON.stringify(action) ? previous[index] : action)
+}
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
@@ -792,7 +803,7 @@ export default {
 				// until an answer to a card is handled, the stored actions are the ones it answered,
 				// also in a response to a check that started before the answer
 				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
-					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
+					session.sessionAgencyPendingActions = reuseUnchangedActions(session.sessionAgencyPendingActions, checkSessionResponseData?.sessionAgencyPendingActions)
 					// while an answer is generated, the card waits for it
 					session.agencyAnswered = checkSessionResponseData.messageTaskId !== null
 				}
@@ -1948,7 +1959,7 @@ export default {
 						this.pollMessageGenerationTimerId = null
 						this.pollMessageGenerationCancel = null
 						if (sessionId === this.active.id) {
-							this.active.sessionAgencyPendingActions = responseData.sessionAgencyPendingActions
+							this.active.sessionAgencyPendingActions = reuseUnchangedActions(this.active.sessionAgencyPendingActions, responseData.sessionAgencyPendingActions)
 							this.active.agencyAnswered = false
 							// update content of previous message if we receive an audio message from the assistant
 							// or if the last human message had an audio attachment
