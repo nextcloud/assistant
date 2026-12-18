@@ -143,20 +143,6 @@
 						</div>
 					</div>
 				</div>
-				<div v-if="active != null && !isAssignment" class="session-area__top-bar__remember">
-					<NcCheckboxRadioSwitch v-model="active.is_remembered" type="switch" @update:modelValue="updateSession">
-						{{ t('assistant', 'Remember this') }}
-					</NcCheckboxRadioSwitch>
-				</div>
-				<div v-if="isAssignmentDetailsLoaded" class="session-area__top-bar__remember">
-					<NcCheckboxRadioSwitch :model-value="assignmentDetails.notify"
-						type="switch"
-						:loading="loading.assignmentNotify"
-						:disabled="loading.assignmentNotify"
-						@update:modelValue="onAssignmentNotifyChange">
-						{{ t('assistant', 'Notify on success') }}
-					</NcCheckboxRadioSwitch>
-				</div>
 				<div v-if="active != null" class="session-area__top-bar__actions">
 					<NcActions v-model:open="titleActionsOpen">
 						<NcActionButton v-if="!isAssignment"
@@ -337,7 +323,6 @@ import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
-import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
@@ -410,7 +395,6 @@ export default {
 		TimerOutlineIcon,
 
 		NcActionButton,
-		NcCheckboxRadioSwitch,
 		NcActions,
 		NcAppContent,
 		NcAppNavigation,
@@ -2565,13 +2549,6 @@ export default {
 				max-width: 100%;
 				overflow: hidden;
 				text-overflow: ellipsis;
-			}
-
-			&__remember {
-				white-space: nowrap;
-				@media (max-width: 600px) {
-					display: none;
-				}
 			}
 		}
 
