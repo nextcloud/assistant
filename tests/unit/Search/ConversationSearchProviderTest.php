@@ -74,10 +74,36 @@ class ConversationSearchProviderTest extends TestCase {
 		return $session;
 	}
 
-	public function testEmptyTermDoesNotSearch(): void {
+	public static function dataTooShortTerm(): array {
+		return [
+			'empty' => [''],
+			'whitespace only' => ['   '],
+			'one character' => ['a'],
+			'two characters' => ['ab'],
+			'two characters with surrounding whitespace' => ['  ab  '],
+			'two multibyte characters' => ['éé'],
+		];
+	}
+
+	/**
+	 * @dataProvider dataTooShortTerm
+	 */
+	public function testTooShortTermDoesNotSearch(string $term): void {
 		$this->sessionMapper->expects(self::never())->method('searchUserSessionIds');
-		$result = $this->provider->search($this->user, $this->makeQuery('   '));
-		self::assertSame([], $result->jsonSerialize()['entries']);
+		$result = $this->provider->search($this->user, $this->makeQuery($term))->jsonSerialize();
+		self::assertSame([], $result['entries']);
+		self::assertFalse($result['isPaginated']);
+	}
+
+	public function testThreeCharacterTermIsSearched(): void {
+		$this->sessionMapper->expects(self::once())
+			->method('searchUserSessionIds')
+			->with('alice', 'tax', null, null, 5, 0)
+			->willReturn([]);
+		$this->sessionMapper->method('getUserSessionsByIds')->willReturn([]);
+		$this->messageMapper->method('getMessageContentsByIds')->willReturn([]);
+		$result = $this->provider->search($this->user, $this->makeQuery(' tax '))->jsonSerialize();
+		self::assertSame([], $result['entries']);
 	}
 
 	public function testSearchReturnsSessionsWithSnippets(): void {

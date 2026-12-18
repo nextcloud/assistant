@@ -31,6 +31,8 @@ class ConversationSearchProvider implements IFilteringProvider {
 	private const SNIPPET_LENGTH = 120;
 	/** Number of characters shown before the match in a snippet */
 	private const SNIPPET_CONTEXT = 30;
+	/** Shorter terms are not searched: the search scans all of the user's messages */
+	private const MIN_TERM_LENGTH = 3;
 
 	public function __construct(
 		private SessionMapper $sessionMapper,
@@ -71,7 +73,7 @@ class ConversationSearchProvider implements IFilteringProvider {
 
 	public function search(IUser $user, ISearchQuery $query): SearchResult {
 		$term = trim($query->getTerm());
-		if ($term === '') {
+		if (mb_strlen($term) < self::MIN_TERM_LENGTH) {
 			return SearchResult::complete($this->getName(), []);
 		}
 		$limit = $query->getLimit();
