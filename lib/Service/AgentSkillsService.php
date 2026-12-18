@@ -35,7 +35,6 @@ class AgentSkillsService {
 	private const CACHE_PREFIX = 'assistant_skills';
 	private const CACHE_TTL = 24 * 60 * 60;
 	private const FRONTMATTER_METADATA_FIELDS = ['name', 'description'];
-	private const GLOBAL_CACHE_KEY = 'global_folder';
 	private const GLOBAL_SKILL_CACHE_PREFIX = 'global_skill:';
 
 	private ICache $cache;
@@ -103,35 +102,23 @@ class AgentSkillsService {
 	 */
 	private function listUserAndGlobalSkills(string $userId): array {
 		$skillsFolder = $this->getSkillsFolder($userId);
-		$userSkills = $this->listSkillsFromFolder(
-			$skillsFolder,
-			"folder:$userId",
-			"skill:$userId:",
-		);
+		$userSkills = $this->listSkillsFromFolder($skillsFolder, "skill:$userId:");
 
 		$globalFolder = $this->getGlobalSkillsFolder();
 		$globalSkills = $globalFolder === null
 			? []
-			: $this->listSkillsFromFolder(
-				$globalFolder,
-				self::GLOBAL_CACHE_KEY,
-				self::GLOBAL_SKILL_CACHE_PREFIX,
-			);
+			: $this->listSkillsFromFolder($globalFolder, self::GLOBAL_SKILL_CACHE_PREFIX);
 		return [$skillsFolder, $userSkills, $globalSkills];
 	}
 
 	/**
 	 * List metadata for all skills directly under the given folder.
+	 * Not cached as a whole: whether a SKILL.md can be seen changes with share permissions and settings,
+	 * which do not change any etag. The metadata of each skill is cached.
 	 *
 	 * @return array<string, array{name: string, description: string}> indexed by folder/skill name
 	 */
-	private function listSkillsFromFolder(Folder $folder, string $folderCacheKey, string $skillCacheKeyPrefix): array {
-		$folderEtag = $folder->getEtag();
-		$cached = $this->cache->get($folderCacheKey);
-		if (is_array($cached) && ($cached['etag'] ?? null) === $folderEtag && is_array($cached['skills'] ?? null)) {
-			return $cached['skills'];
-		}
-
+	private function listSkillsFromFolder(Folder $folder, string $skillCacheKeyPrefix): array {
 		$skills = [];
 		foreach ($folder->getDirectoryListing() as $node) {
 			if (!$node instanceof Folder) {
@@ -146,6 +133,10 @@ class AgentSkillsService {
 			if (!$skillFile instanceof File) {
 				continue;
 			}
+			if (!PreviewService::canSeeContent($skillFile)) {
+				$this->logger->debug('Skipping skill folder whose ' . self::SKILL_FILE_NAME . ' is in a share without download permission: ' . $node->getName());
+				continue;
+			}
 			try {
 				$skills[$node->getName()] = $this->getSkillMetadata(
 					$skillCacheKeyPrefix . hash('sha256', $node->getName()),
@@ -156,7 +147,6 @@ class AgentSkillsService {
 			}
 		}
 
-		$this->cache->set($folderCacheKey, ['etag' => $folderEtag, 'skills' => $skills], self::CACHE_TTL);
 		return $skills;
 	}
 
@@ -271,8 +261,7 @@ class AgentSkillsService {
 			$skillFolder->newFile(self::SKILL_FILE_NAME, $fileContent);
 		}
 
-		// invalidate caches so the next listSkills/getSkillMetadata call re-reads
-		$this->cache->remove("folder:$userId");
+		// invalidate the cache so the next getSkillMetadata call re-reads
 		$this->cache->remove('skill:' . $userId . ':' . hash('sha256', $skillName));
 
 		return $isOverwrite ? 'overwritten' : 'created';
@@ -310,7 +299,7 @@ class AgentSkillsService {
 	}
 
 	/**
-	 * @throws NotFoundException if the skill or its SKILL.md is missing
+	 * @throws NotFoundException if the skill or its SKILL.md is missing, or the user cannot see the content of its SKILL.md
 	 */
 	private function loadSkillFromFolder(Folder $folder, string $skillName): string {
 		if (!$folder->nodeExists($skillName)) {
@@ -321,7 +310,7 @@ class AgentSkillsService {
 			throw new NotFoundException('Skill "' . $skillName . '" not found');
 		}
 		$skillFile = $skillFolder->get(self::SKILL_FILE_NAME);
-		if (!$skillFile instanceof File) {
+		if (!$skillFile instanceof File || !PreviewService::canSeeContent($skillFile)) {
 			throw new NotFoundException('Skill file for "' . $skillName . '" not found');
 		}
 		return $skillFile->getContent();
@@ -390,8 +379,6 @@ class AgentSkillsService {
 	public function setGlobalSkillsFolder(string $adminUid, string $path): void {
 		$this->appConfig->setValueString(Application::APP_ID, self::GLOBAL_SKILLS_ADMIN_UID_KEY, $adminUid, lazy: true);
 		$this->appConfig->setValueString(Application::APP_ID, self::GLOBAL_SKILLS_PATH_KEY, $path, lazy: true);
-		// invalidate the global folder cache so the next listSkills re-reads
-		$this->cache->remove(self::GLOBAL_CACHE_KEY);
 	}
 
 	/**

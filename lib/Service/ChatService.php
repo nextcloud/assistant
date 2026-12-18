@@ -13,8 +13,10 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Db\TeamAgentMapper;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
+use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\Exceptions\AppConfigTypeConflictException;
@@ -34,15 +36,18 @@ use OCP\TaskProcessing\TaskTypes\TextToTextChat;
 use Psr\Log\LoggerInterface;
 
 class ChatService {
+	use TTransactional;
 	public const EMPTY_CONVERSATION_TOKEN = '{}';
 	/** Maximum length of a session title, without the ellipsis, the title column is limited to 256 characters */
 	public const MAX_TITLE_LENGTH = 140;
 	/** Maximum length of a scheduled task prompt quoted in the instructions of a conversation about one of its runs */
 	private const MAX_RUN_PROMPT_LENGTH = 2000;
-	/** Maximum length of a copied message quoted in the instructions of a conversation the agent cannot continue */
+	/** Maximum length of a copied message quoted in the instructions of a conversation the team agent cannot continue */
 	private const MAX_COPIED_MESSAGE_LENGTH = 4000;
 	/** Minimum length of a message search query, shorter queries match most messages */
 	public const MIN_SEARCH_QUERY_LENGTH = 3;
+	/** Number of latest human messages whose audio task ids are checked when looking for pending generations of a session */
+	private const GENERATION_MESSAGE_LOOKBACK = 20;
 
 	public function __construct(
 		private readonly IUserManager $userManager,
@@ -59,6 +64,7 @@ class ChatService {
 		private readonly ITimeFactory $timeFactory,
 		private readonly IFactory $l10nFactory,
 		private readonly IDateTimeZone $dateTimeZone,
+		private readonly TeamAgentMapper $teamAgentMapper,
 	) {
 	}
 
@@ -67,7 +73,7 @@ class ChatService {
 	 * @throws InternalException
 	 * @throws UnauthorizedException
 	 */
-	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = ''): Session {
+	public function createChatSession(?string $userId, ?int $timestamp = null, ?string $title = null, string $context = '', ?string $systemPrompt = null, ?string $requesterUserId = null, ?string $roomToken = null): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -75,6 +81,10 @@ class ChatService {
 		if ($user === null) {
 			throw new UnauthorizedException($this->l10n->t('User not found'));
 		}
+		// team agent sessions are owned by the team agent user account,
+		// the user-related placeholders address the human requester
+		$placeholderUserId = $requesterUserId ?? $userId;
+		$placeholderUser = $placeholderUserId === $userId ? $user : $this->userManager->get($placeholderUserId);
 
 		$timestamp ??= $this->timeFactory->now()->getTimestamp();
 
@@ -82,7 +92,9 @@ class ChatService {
 			$timestamp = intdiv($timestamp, 1000);
 		}
 
-		$userInstructions = $this->getInstructions($userId, $user, 'chat', $context);
+		$userInstructions = $systemPrompt ?? $this->getInstructions($userId, $placeholderUser, 'chat', $context);
+		// team agent personalities can also address the human requester with {user}
+		$userInstructions = str_replace('{user}', $placeholderUser?->getDisplayName() ?: $placeholderUserId, $userInstructions);
 
 		$session = new Session();
 		$session->setUserId($userId);
@@ -90,6 +102,8 @@ class ChatService {
 		$session->setTimestamp($timestamp);
 		$session->setAgencyConversationToken(null);
 		$session->setAgencyPendingActions(null);
+		$session->setRequesterUserId($requesterUserId);
+		$session->setRoomToken($roomToken);
 		try {
 			$this->sessionMapper->insert($session);
 		} catch (Exception $e) {
@@ -159,22 +173,82 @@ class ChatService {
 	 * so the task listener will not set its title.
 	 */
 	private function cancelTitleGenerationTasks(string $userId, int $sessionId): void {
-		try {
-			$tasks = $this->taskProcessingManager->getUserTasksByApp($userId, Application::APP_ID . ':chatty-llm', 'chatty-title:' . $sessionId);
-		} catch (\OCP\TaskProcessing\Exception\Exception|\JsonException $e) {
-			$this->logger->warning('Failed to get the title generation tasks of a chat session', ['exception' => $e, 'sessionId' => $sessionId]);
-			return;
+		$this->cancelTasksByCustomId($userId, 'chatty-title:' . $sessionId, 'title generation');
+	}
+
+	/**
+	 * Cancel the scheduled and running message generation tasks of a session.
+	 *
+	 * Used by the Talk integration when a new human message supersedes the one
+	 * currently being answered, or when the requester stops the generation:
+	 * the result of a task cancelled while running is dropped, so no stale
+	 * answer will be generated or posted for it.
+	 *
+	 * @return int The number of tasks that were cancelled
+	 */
+	public function cancelPendingGenerationTasks(?string $userId, int $sessionId): int {
+		$cancelledCount = 0;
+		foreach ($this->getSessionGenerationCustomIds($sessionId) as $customId) {
+			$cancelledCount += $this->cancelTasksByCustomId($userId, $customId, 'message generation');
 		}
+		return $cancelledCount;
+	}
+
+	/**
+	 * The custom ids under which the message generation tasks of a session are scheduled:
+	 * 'chatty-llm:<sessionId>' for text, multimodal and agency tasks and
+	 * 'chatty-llm:<sessionId>:<queryMessageId>' for audio tasks.
+	 *
+	 * An audio task can only be pending for one of the latest human messages:
+	 * a newer message supersedes and cancels the pending generation.
+	 *
+	 * @return list<string>
+	 */
+	private function getSessionGenerationCustomIds(int $sessionId): array {
+		$customIds = ['chatty-llm:' . $sessionId];
+		try {
+			$humanMessages = $this->messageMapper->getMessages($sessionId, 0, self::GENERATION_MESSAGE_LOOKBACK, Message::ROLE_HUMAN);
+		} catch (\OCP\DB\Exception $e) {
+			// degrade to the text task id, which is the common case
+			$this->logger->warning('Could not load the latest human messages of a chat session to look for pending audio tasks', ['exception' => $e]);
+			return $customIds;
+		}
+		foreach ($humanMessages as $humanMessage) {
+			$customIds[] = 'chatty-llm:' . $sessionId . ':' . $humanMessage->getId();
+		}
+		return $customIds;
+	}
+
+	/**
+	 * Cancel the scheduled and running tasks of the app matching the given custom id
+	 *
+	 * @return int The number of tasks that were actually cancelled
+	 */
+	private function cancelTasksByCustomId(?string $userId, string $customId, string $logContext): int {
+		try {
+			$tasks = $this->taskProcessingManager->getUserTasksByApp($userId, Application::APP_ID . ':chatty-llm', $customId);
+		} catch (\OCP\TaskProcessing\Exception\Exception|\JsonException $e) {
+			$this->logger->warning('Failed to get the ' . $logContext . ' tasks of a chat session', ['exception' => $e]);
+			return 0;
+		}
+		$cancelledCount = 0;
 		foreach ($tasks as $task) {
 			if ($task->getStatus() !== Task::STATUS_SCHEDULED && $task->getStatus() !== Task::STATUS_RUNNING) {
 				continue;
 			}
 			try {
 				$this->taskProcessingManager->cancelTask((int)$task->getId());
+				// cancelTask silently ignores a task that completed in the meantime:
+				// only count it when its status is actually cancelled now
+				$cancelledTask = $this->taskProcessingManager->getTask((int)$task->getId());
+				if ($cancelledTask->getStatus() === Task::STATUS_CANCELLED) {
+					$cancelledCount++;
+				}
 			} catch (\OCP\TaskProcessing\Exception\Exception|\OCP\TaskProcessing\Exception\NotFoundException $e) {
-				$this->logger->warning('Failed to cancel a title generation task', ['exception' => $e, 'taskId' => $task->getId()]);
+				$this->logger->warning('Failed to cancel a ' . $logContext . ' task', ['exception' => $e, 'taskId' => $task->getId()]);
 			}
 		}
+		return $cancelledCount;
 	}
 
 	/**
@@ -256,6 +330,30 @@ class ChatService {
 	}
 
 	/**
+	 * Delete the team agent sessions of a deleted human requester with their messages.
+	 * These sessions are owned by the team agent user, the requester is only recorded
+	 * in the requester_user_id column.
+	 *
+	 * Pending generations are cancelled first: they belong to the team agent user and
+	 * would otherwise post their answers into the Talk rooms of the deleted user.
+	 *
+	 * @param string $requesterUserId
+	 * @throws InternalException
+	 */
+	public function deleteAllTeamAgentChatDataOfRequester(string $requesterUserId): void {
+		try {
+			$sessions = $this->sessionMapper->getTeamAgentSessionsByRequester($requesterUserId);
+			foreach ($sessions as $session) {
+				$this->cancelPendingGenerationTasks($session->getUserId(), (int)$session->getId());
+				$this->messageMapper->deleteMessagesBySession($session->getId());
+			}
+			$this->sessionMapper->deleteAllSessionsForRequester($requesterUserId);
+		} catch (Exception|\RuntimeException $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
 	 * @return list<Session>
 	 * @throws InternalException
 	 * @throws UnauthorizedException
@@ -321,7 +419,7 @@ class ChatService {
 			$timestamp = intdiv($timestamp, 1000);
 		}
 
-		// refuse empty text content if context agent is not available (we do classic chat) AND there is no attachment
+		// refuse empty text content if context team agent is not available (we do classic chat) AND there is no attachment
 		// in other words: accept empty content if we are using agency OR there are attachments
 		$content = trim($content);
 		if (empty($content)
@@ -445,7 +543,7 @@ class ChatService {
 	 * Create a chat session that starts with a copy of an assistant message of another session,
 	 * e.g. to talk about the output of a scheduled task run.
 	 * The Context Agent continues the conversation of the task that generated the message.
-	 * If there is none to continue, the message is quoted in the instructions so that the agent knows it.
+	 * If there is none to continue, the message is quoted in the instructions so that the team agent knows it.
 	 *
 	 * @throws BadRequestException
 	 * @throws InternalException
@@ -528,7 +626,7 @@ class ChatService {
 	}
 
 	/**
-	 * Quote the message a conversation starts with, for an agent that does not get it from a previous conversation
+	 * Quote the message a conversation starts with, for a team agent that does not get it from a previous conversation
 	 */
 	private static function getCopiedMessageContext(Message $message): string {
 		return "The conversation starts with this message of yours:\n\n"
@@ -566,6 +664,9 @@ class ChatService {
 	 * Schedule the generation of a new answer to the user message before an assistant message, then delete it.
 	 * The message is only deleted once the generation is scheduled.
 	 *
+	 * Not for scheduled tasks: their runs act unattended, so generating an answer again would run the task
+	 * once more, or reject the actions a run waits to have confirmed.
+	 *
 	 * @return int The ID of the generation task
 	 * @throws RegenerationRefusedException If the message cannot be regenerated
 	 * @throws BadRequestException
@@ -574,7 +675,20 @@ class ChatService {
 	 * @throws UnauthorizedException
 	 */
 	public function regenerateMessage(?string $userId, int $sessionId, int $messageId): int {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
 		$message = $this->getSessionMessage($userId, $sessionId, $messageId);
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($session->getAssignmentId() !== null) {
+			throw new RegenerationRefusedException($this->l10n->t('The runs of a scheduled task cannot be regenerated'));
+		}
 		try {
 			$hasUserMessage = $this->messageMapper->hasHumanMessagesBefore($sessionId, $message->getId());
 		} catch (Exception $e) {
@@ -619,20 +733,34 @@ class ChatService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function scheduleMessageGeneration(?string $userId, int $sessionId, int $agencyConfirm = 0): int {
+	public function scheduleMessageGeneration(?string $userId, int $sessionId, int $agencyConfirm = 0, ?string $originRoomInfo = null, bool $cancelRunningTask = false): int {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
 		try {
-			$sessionExists = $this->sessionMapper->exists($userId, $sessionId);
-		} catch (Exception $e) {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if (!$sessionExists) {
-			throw new NotFoundException($this->l10n->t('Session not found'));
+		// team agent sessions belong to the team agent user account: the memories to inject
+		// come from the human requester, not from the team agent
+		$memoriesUserId = $session->getRequesterUserId() ?? $userId;
+		// team agent sessions are scheduled with the team agent's current personality,
+		// regular sessions use the instructions stored in the session
+		$sessionUserInstructions = $this->getTeamAgentSessionUserInstructions($session);
+
+		// in the Talk integration a new human message supersedes the one currently
+		// being answered: the pending generation is cancelled (the task processing
+		// manager drops the result of a task cancelled while running) and a new one
+		// is scheduled below, so that only the latest message gets an answer
+		if ($cancelRunningTask) {
+			$this->cancelPendingGenerationTasks($userId, $sessionId);
 		}
 
 		if ($this->isContextAgentAvailable()) {
+			$identityLine = $this->getIdentityLine($session, $originRoomInfo);
 			try {
 				$lastUserMessage = $this->messageMapper->getLastHumanMessage($sessionId);
 			} catch (DoesNotExistException $e) {
@@ -641,14 +769,19 @@ class ChatService {
 				throw new InternalException(previous: $e);
 			}
 
-			try {
-				$session = $this->sessionMapper->getUserSession($userId, $sessionId);
-			} catch (DoesNotExistException $e) {
-				throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
-			} catch (MultipleObjectsReturnedException|Exception $e) {
-				throw new InternalException(previous: $e);
-			}
 			$lastConversationToken = $session->getAgencyConversationToken() ?? self::EMPTY_CONVERSATION_TOKEN;
+
+			// e.g. a confirmation sent from another tab after the run was cancelled
+			if ($agencyConfirm !== 0 && $session->getAgencyPendingActions() === null) {
+				throw new BadRequestException('no_pending_actions');
+			}
+
+			if ($session->getAssignmentId() !== null) {
+				// a scheduled task run that waits for its actions to be answered goes on the way it started,
+				// anything else (e.g. a retry) starts fresh like a run does, not in the previous run's conversation
+				$assignmentToken = $session->getAgencyPendingActions() !== null ? $lastConversationToken : self::EMPTY_CONVERSATION_TOKEN;
+				return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), $agencyConfirm, $assignmentToken, $sessionId, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
+			}
 
 			$lastAttachments = $lastUserMessage->jsonSerialize()['attachments'];
 			$audioAttachment = $lastAttachments[0] ?? null;
@@ -660,22 +793,25 @@ class ChatService {
 			) {
 				// audio agency
 				$fileId = $audioAttachment['file_id'];
-				$taskId = $this->scheduleAgencyAudioTask($userId, $fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId());
+				$taskId = $this->scheduleAgencyAudioTask($userId, $fileId, $agencyConfirm, $lastConversationToken, $sessionId, $lastUserMessage->getId(), $memoriesUserId, $identityLine, $sessionUserInstructions);
 			} elseif ($this->isMultimodalContextAgentAvailable()) {
 				// multimodal agency
-				$prompt = $lastUserMessage->getContent();
-				$inputAttachments = array_map(static function (array $attachment) {
-					return $attachment['file_id'];
-				}, $lastAttachments);
-				$taskId = $this->scheduleAgencyMultimodalTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, $inputAttachments);
+				$turnMessages = $this->getAgencyTurnMessages($session);
+				$prompt = $this->getAgencyTurnInput($turnMessages, $lastUserMessage->getContent());
+				$inputAttachments = $this->getAgencyTurnAttachmentFileIds($turnMessages, $lastAttachments);
+				$taskId = $this->scheduleAgencyMultimodalTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, $inputAttachments, $memoriesUserId, $identityLine, $sessionUserInstructions);
 			} else {
 				// classic agency
-				$prompt = $lastUserMessage->getContent();
-				$taskId = $this->scheduleAgencyTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId);
+				$prompt = $this->getAgencyTurnInput($this->getAgencyTurnMessages($session), $lastUserMessage->getContent());
+				$taskId = $this->scheduleAgencyTask($userId, $prompt, $agencyConfirm, $lastConversationToken, $sessionId, userInstructions: $sessionUserInstructions, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
 			}
 		} else {
 			// classic chat
-			$systemPrompt = $this->getSessionSystemPrompt($sessionId);
+			$identityLine = $this->getIdentityLine($session, $originRoomInfo);
+			$systemPrompt = $sessionUserInstructions ?? $this->getSessionSystemPrompt($sessionId);
+			if ($identityLine !== null) {
+				$systemPrompt = $identityLine . "\n\n" . $systemPrompt;
+			}
 			try {
 				$history = $this->getRawLastMessages($sessionId);
 			} catch (Exception|AppConfigTypeConflictException $e) {
@@ -703,7 +839,7 @@ class ChatService {
 				// for an audio chat task, let's try to get the remote audio IDs for all the previous audio messages
 				$history = $this->getAudioHistory($history);
 				$fileId = $audioAttachment['file_id'];
-				$taskId = $this->scheduleAudioChatTask($userId, $fileId, $systemPrompt, $history, $sessionId, $lastUserMessage->getId());
+				$taskId = $this->scheduleAudioChatTask($userId, $fileId, $systemPrompt, $history, $sessionId, $lastUserMessage->getId(), $memoriesUserId);
 			} else {
 				if ($this->isMultimodalChatAvailable()) {
 					// for a multimodal chat also attachments need to be added to the history
@@ -728,7 +864,7 @@ class ChatService {
 					$lastAttachments = array_map(static function (array $attachment) {
 						return $attachment['file_id'];
 					}, $lastAttachments);
-					$taskId = $this->scheduleMultimodalChatTask($userId, $lastUserMessage->getContent(), $systemPrompt, $historyMessages, $sessionId, $lastAttachments);
+					$taskId = $this->scheduleMultimodalChatTask($userId, $lastUserMessage->getContent(), $systemPrompt, $historyMessages, $sessionId, $lastAttachments, $memoriesUserId);
 				} else {
 					// for a text chat task only use text in the history
 					$historyMessages = array_map(static function (Message $message) {
@@ -737,7 +873,7 @@ class ChatService {
 							'content' => $message->getContent(),
 						]);
 					}, $history);
-					$taskId = $this->scheduleLLMChatTask($userId, $lastUserMessage->getContent(), $systemPrompt, $historyMessages, $sessionId);
+					$taskId = $this->scheduleLLMChatTask($userId, $lastUserMessage->getContent(), $systemPrompt, $historyMessages, $sessionId, memoriesUserId: $memoriesUserId);
 				}
 			}
 		}
@@ -783,17 +919,81 @@ class ChatService {
 		}
 		// We reset the context for each interaction, because this is an assignment,
 		// the assistant does not remember things between assignment runs
-		$lastConversationToken = self::EMPTY_CONVERSATION_TOKEN;
+		// team agent sessions belong to the team agent user account: the memories to inject
+		// come from the human requester, not from the team agent
+		$memoriesUserId = $session->getRequesterUserId() ?? $userId;
+		// the run is still performed by the team agent, it must know who it is and
+		// who ordered the task, even though it runs unattended
+		$identityLine = $this->getIdentityLine($session, null);
+		return $this->scheduleAssignmentAgencyTask($userId, $lastUserMessage->getContent(), 0, self::EMPTY_CONVERSATION_TOKEN, $sessionId, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
+	}
 
+	/**
+	 * Schedule a step of an assignment run: its start or its continuation after a confirmation
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	private function scheduleAssignmentAgencyTask(string $userId, string $prompt, int $confirmation, string $conversationToken, int $sessionId, ?string $memoriesUserId = null, ?string $identityLine = null): int {
 		// classic agency
 		// The chat user instructions are meant for interactive chats (e.g. asking for clarification),
 		// an assignment runs unattended with its own prompt and gets the scheduled task instructions instead.
 		// They are built at every run so that changes to the settings apply to existing assignments.
-		$prompt = $lastUserMessage->getContent();
+		// team agent sessions are owned by the team agent user account:
+		// the {user} placeholder and the UI language address the human requester
 		$user = $this->userManager->get($userId);
-		$assignmentInstructions = $this->getInstructions($userId, $user, 'assignment');
-		$taskId = $this->scheduleAgencyTask($userId, $prompt, 0, $lastConversationToken, $sessionId, userInstructions: $assignmentInstructions);
-		return $taskId;
+		$requesterUser = $memoriesUserId !== null && $memoriesUserId !== $userId ? $this->userManager->get($memoriesUserId) : null;
+		$assignmentInstructions = $this->getInstructions($userId, $requesterUser ?? $user, 'assignment');
+		return $this->scheduleAgencyTask($userId, $prompt, $confirmation, $conversationToken, $sessionId, userInstructions: $assignmentInstructions, memoriesUserId: $memoriesUserId, identityLine: $identityLine);
+	}
+
+	/**
+	 * Cancel an assignment run that waits for the user to confirm its actions
+	 *
+	 * Asking the team agent to go on without the actions would leave an unattended run to try them again,
+	 * and an assignment run is not continued by the next one anyway, so the run just ends.
+	 *
+	 * @return Message The message telling the user that the run was cancelled
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function cancelAssignmentRun(?string $userId, int $sessionId): Message {
+		if ($userId === null) {
+			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
+		}
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException $e) {
+			throw new NotFoundException($this->l10n->t('Session not found'), previous: $e);
+		} catch (MultipleObjectsReturnedException|Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($session->getAssignmentId() === null) {
+			throw new BadRequestException('not_an_assignment');
+		}
+		if ($session->getAgencyPendingActions() === null) {
+			throw new BadRequestException('no_pending_actions');
+		}
+		$this->checkIfSessionIsThinking($userId, $sessionId);
+
+		$session->setAgencyConversationToken(null);
+		$session->setAgencyPendingActions(null);
+		try {
+			// if the user cannot be told, the run keeps waiting for its confirmation as before
+			return $this->atomic(function () use ($userId, $sessionId, $session): Message {
+				$this->sessionMapper->update($session);
+				return $this->createMessage(
+					$userId,
+					$sessionId,
+					Message::ROLE_ASSISTANT,
+					$this->l10n->t('This run was cancelled. The next run starts as scheduled.'),
+				);
+			}, $this->db);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
 	}
 
 	/**
@@ -991,19 +1191,109 @@ class ChatService {
 	}
 
 	/**
-	 * Pass the session's user instructions to an agency task if its provider supports them.
-	 * The agent appends them to its own system prompt, they do not replace it.
-	 * If they cannot be read, the task is scheduled without them.
+	 * The user instructions to use when scheduling a generation of a team agent session:
+	 * the team agent's current personality, so that a personality change also applies
+	 * to the sessions that were created with the previous one.
+	 * A cleared personality gets the default chat instructions, the stored
+	 * system message would still contain the previous personality.
+	 * The stored system message is only used as a fallback, e.g. when the team agent
+	 * user or the team agent row is gone.
+	 *
+	 * @param Session $session
+	 * @return string|null Null when the session is not a team agent session or the team agent row is gone
 	 */
-	private function addAgencyUserInstructions(array &$taskInput, array $optionalInputShape, int $sessionId): void {
+	private function getTeamAgentSessionUserInstructions(Session $session): ?string {
+		$requesterUserId = $session->getRequesterUserId();
+		if ($requesterUserId === null) {
+			return null;
+		}
+		try {
+			$teamAgent = $this->teamAgentMapper->getByUserId($session->getUserId());
+		} catch (DoesNotExistException|Exception $e) {
+			return null;
+		}
+		$personality = $teamAgent->getPersonality();
+		if ($personality === null || trim($personality) === '') {
+			// the personality was cleared: the stored system message still
+			// contains the previous one, so use the default chat instructions
+			// like the sessions created after the same edit do
+			return $this->getInstructions($requesterUserId, $this->userManager->get($requesterUserId), 'chat');
+		}
+		// team agent personalities can also address the human requester with {user}
+		$personality = str_replace('{user}', $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId, $personality);
+		// the personality may have been changed during the conversation: state
+		// its precedence so the model does not keep the style of the messages
+		// that were generated with the previous personality
+		return $personality
+			. "\nThese instructions may have changed during this conversation. They take precedence"
+			. ' over the tone, style and behavior seen in the earlier messages: follow them now,'
+			. ' instead of continuing how the conversation has gone so far.';
+	}
+
+	/**
+	 * TeamAgent sessions are owned by the team agent user account: without an explicit
+	 * statement, the model neither knows which team agent it is, nor which human
+	 * user it is talking with. This describes both identities.
+	 *
+	 * The agency tools run under the team agent user account, so their data is the
+	 * team agent's: the line also tells the model that "my" refers to the requester
+	 * and that it must not pass off the tool results as the requester's data.
+	 *
+	 * @param Session $session
+	 * @param string|null $originRoomInfo The name of the Talk room where the
+	 *                                    conversation started, when it is not
+	 *                                    a 1-1 conversation
+	 * @return string|null Null for sessions that are not team agent sessions
+	 */
+	private function getIdentityLine(Session $session, ?string $originRoomInfo): ?string {
+		$requesterUserId = $session->getRequesterUserId();
+		if ($requesterUserId === null) {
+			return null;
+		}
+		$teamAgentUserId = $session->getUserId();
+		$teamAgentDisplayName = $this->userManager->get($teamAgentUserId)?->getDisplayName() ?: $teamAgentUserId;
+		$requesterDisplayName = $this->userManager->get($requesterUserId)?->getDisplayName() ?: $requesterUserId;
+		$identityLine = sprintf('You, the assistant, are "%s" (account "@%s").', $teamAgentDisplayName, $teamAgentUserId)
+			. ' ' . sprintf('You are assisting %s (account "@%s") through Talk.', $requesterDisplayName, $requesterUserId)
+			. ' When asked who you are talking with, e.g. "who am I" or "who are you talking to", refer to the human identity. When asked "who are you", refer to your own assistant identity.'
+			. ' When the user says "my", "mine" or "me", they mean themselves, not you.'
+			. ' Your tools run under your own account: data listed or found by a tool (conversations, calendar events, mails, files, ...) is your data, not the data of the user you are assisting.'
+			. ' When the user asks about their own data, say that you cannot access their account, and do not present your own data as theirs.';
+		if ($originRoomInfo !== null) {
+			$identityLine .= ' ' . sprintf('The conversation started in the Talk room "%s".', $originRoomInfo);
+		}
+		return $identityLine;
+	}
+
+	/**
+	 * Pass the session's user instructions to an agency task if its provider supports them.
+	 * The team agent appends them to its own system prompt, they do not replace it.
+	 * If they cannot be read, the task is scheduled without them, but a team agent
+	 * session still gets its identity line: the model must not lose track of
+	 * which human user it is talking with and whose account runs its tools.
+	 * The identity line is passed by team agent sessions, so the model knows
+	 * which assistant team agent it is and which human user it is talking with.
+	 * When $withUserInstructions is false (unattended assignment runs), only
+	 * the identity line is passed, the session's own instructions are not.
+	 */
+	private function addAgencyUserInstructions(array &$taskInput, array $optionalInputShape, ?string $identityLine, int $sessionId, ?string $userInstructions = null): void {
 		if (!isset($optionalInputShape['user_instructions'])) {
 			return;
 		}
-		try {
-			$userInstructions = $this->getSessionSystemPrompt($sessionId);
-		} catch (InternalException $e) {
-			$this->logger->warning('Could not get the user instructions of the session, the agent will run without them', ['exception' => $e, 'sessionId' => $sessionId]);
-			return;
+		if ($userInstructions === null) {
+			// use the instructions stored in the session
+			try {
+				$userInstructions = $this->getSessionSystemPrompt($sessionId);
+			} catch (InternalException $e) {
+				$this->logger->warning('Could not get the user instructions of the session, the team agent will run without them', ['exception' => $e, 'sessionId' => $sessionId]);
+				// an unreadable prompt must not drop the identity line
+				$userInstructions = '';
+			}
+		}
+		if ($identityLine !== null) {
+			$userInstructions = $userInstructions === ''
+				? $identityLine
+				: $identityLine . "\n\n" . $userInstructions;
 		}
 		if ($userInstructions !== '') {
 			$taskInput['user_instructions'] = $userInstructions;
@@ -1058,13 +1348,104 @@ class ChatService {
 	}
 
 	/**
-	 * @param string|null $userId
-	 * @param string $customId
-	 * @return void
+	 * The human messages pending without an answer in between at the end of
+	 * the session's history (e.g. they were sent while a generation was
+	 * running, which was then superseded): they all belong to the same turn.
+	 * Only team agent sessions are conversational: in the regular Assistant chat, a
+	 * human message left unanswered by a failed generation must not be
+	 * joined with the next one.
+	 *
+	 * @param Session $session
+	 * @return list<Message> Empty when the session is not a team agent session or the history cannot be read
+	 */
+	private function getAgencyTurnMessages(Session $session): array {
+		if ($session->getRequesterUserId() === null) {
+			return [];
+		}
+		try {
+			$history = $this->getRawLastMessages($session->getId());
+		} catch (Exception|AppConfigTypeConflictException $e) {
+			return [];
+		}
+		$pending = [];
+		for ($i = count($history) - 1; $i >= 0; $i--) {
+			if ($history[$i]->getRole() !== Message::ROLE_HUMAN) {
+				break;
+			}
+			$pending[] = $history[$i];
+		}
+		return array_reverse($pending);
+	}
+
+	/**
+	 * The input of an agency interaction is the content of the last human message.
+	 * When several human messages are pending without an answer in between
+	 * (e.g. they were sent while a generation was running, which was then
+	 * superseded), they all belong to the same turn: their contents are joined
+	 * so that the team agent receives the whole input, not only the latest message.
+	 *
+	 * @param list<Message> $turnMessages The pending messages of the turn
+	 * @param string $lastContent The content of the last human message
+	 * @return string
+	 */
+	private function getAgencyTurnInput(array $turnMessages, string $lastContent): string {
+		$contents = array_values(array_filter(array_map(static fn (Message $message) => trim($message->getContent()), $turnMessages), static fn (string $content) => $content !== ''));
+		if ($contents === []) {
+			return $lastContent;
+		}
+		return implode("\n\n", $contents);
+	}
+
+	/**
+	 * The file ids of the attachments carried by the messages merged into the
+	 * agency turn: a message left pending while a generation ran and was then
+	 * superseded keeps its attachments, otherwise the team agent would only see
+	 * the attachments of the latest message of the turn.
+	 *
+	 * @param list<Message> $turnMessages The pending messages of the turn
+	 * @param list<array<string, mixed>> $lastAttachments The attachments of the last human message
+	 * @return list<int>
+	 */
+	private function getAgencyTurnAttachmentFileIds(array $turnMessages, array $lastAttachments): array {
+		if ($turnMessages === []) {
+			return array_values(array_filter(array_map(static fn (array $attachment) => $attachment['file_id'] ?? null, $lastAttachments), static fn ($fileId) => $fileId !== null));
+		}
+		$fileIds = [];
+		foreach ($turnMessages as $message) {
+			foreach ($message->jsonSerialize()['attachments'] as $attachment) {
+				$fileId = $attachment['file_id'] ?? null;
+				if ($fileId !== null) {
+					$fileIds[] = $fileId;
+				}
+			}
+		}
+		return $fileIds;
+	}
+
+	/**
+	 * Check that no message generation task is scheduled or running for a session.
+	 *
+	 * The message generation tasks of a session use two custom id shapes,
+	 * 'chatty-llm:<sessionId>' and 'chatty-llm:<sessionId>:<queryMessageId>'
+	 * for audio, so all of them must be checked to prevent concurrent
+	 * generations in one session.
+	 *
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
-	private function checkIfSessionIsThinking(?string $userId, string $customId): void {
+	private function checkIfSessionIsThinking(?string $userId, int $sessionId): void {
+		foreach ($this->getSessionGenerationCustomIds($sessionId) as $customId) {
+			$this->checkIfTaskIsPending($userId, $customId);
+		}
+	}
+
+	/**
+	 * Check that no task with the given custom id is scheduled or running for the user.
+	 *
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	private function checkIfTaskIsPending(?string $userId, string $customId): void {
 		try {
 			$tasks = $this->taskProcessingManager->getUserTasksByApp($userId, Application::APP_ID . ':chatty-llm', $customId);
 		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
@@ -1072,12 +1453,11 @@ class ChatService {
 		} catch (\JsonException $e) {
 			throw new InternalException(previous: $e);
 		}
-		$tasks = array_filter($tasks, static function (Task $task) {
-			return $task->getStatus() === Task::STATUS_RUNNING || $task->getStatus() === Task::STATUS_SCHEDULED;
-		});
-		// prevent scheduling multiple llm tasks simultaneously for one session
-		if (!empty($tasks)) {
-			throw new BadRequestException('session_already_thinking');
+		foreach ($tasks as $task) {
+			if ($task->getStatus() === Task::STATUS_RUNNING || $task->getStatus() === Task::STATUS_SCHEDULED) {
+				// prevent scheduling multiple llm tasks simultaneously for one session
+				throw new BadRequestException('session_already_thinking');
+			}
 		}
 	}
 
@@ -1094,18 +1474,24 @@ class ChatService {
 		array $history,
 		int $sessionId,
 		bool $isMessage = true,
+		?string $memoriesUserId = null,
 	): int {
 		$customId = ($isMessage
 				? 'chatty-llm:'
 				: 'chatty-title:') . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		if ($isMessage) {
+			$this->checkIfSessionIsThinking($userId, $sessionId);
+		} else {
+			// don't schedule a second title generation while one is pending
+			$this->checkIfTaskIsPending($userId, $customId);
+		}
 		$input = [
 			'input' => $newPrompt,
 			'system_prompt' => $systemPrompt,
 			'history' => $history,
 		];
 		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[TextToTextChat::ID]['optionalInputShape']['memories'])) {
-			$input['memories'] = $this->sessionSummaryService->getMemories($userId);
+			$input['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		}
 		$task = new Task(TextToTextChat::ID, $input, Application::APP_ID . ':chatty-llm', $userId, $customId);
 		/** @psalm-suppress UndefinedMethod */
@@ -1138,9 +1524,10 @@ class ChatService {
 		array $history,
 		int $sessionId,
 		array $attachmentsHistory,
+		?string $memoriesUserId = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$input = [
 			'input' => $content,
 			'system_prompt' => $systemPrompt,
@@ -1171,7 +1558,7 @@ class ChatService {
 	/**
 	 * Schedule an agency chat task
 	 *
-	 * @param string|null $userInstructions Instructions to pass to the agent, null to use the ones stored in the session
+	 * @param string|null $userInstructions Instructions to pass to the team agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1182,9 +1569,11 @@ class ChatService {
 		string $conversationToken,
 		int $sessionId,
 		?string $userInstructions = null,
+		?string $memoriesUserId = null,
+		?string $identityLine = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$taskInput = [
 			'input' => $content,
 			'confirmation' => $confirmation,
@@ -1193,14 +1582,9 @@ class ChatService {
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID]['optionalInputShape'] ?? [];
 		if (isset($optionalInputShape['memories'])) {
-			$taskInput['memories'] = $this->sessionSummaryService->getMemories($userId);
+			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		}
-		if ($userInstructions === null) {
-			// use the instructions stored in the session
-			$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $sessionId);
-		} elseif ($userInstructions !== '' && isset($optionalInputShape['user_instructions'])) {
-			$taskInput['user_instructions'] = $userInstructions;
-		}
+		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
 			\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID,
@@ -1230,6 +1614,7 @@ class ChatService {
 	 * Schedule a multimodal agency chat task
 	 *
 	 * @param list<int> $inputAttachments
+	 * @param string|null $userInstructions Instructions to pass to the team agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1240,19 +1625,22 @@ class ChatService {
 		string $conversationToken,
 		int $sessionId,
 		array $inputAttachments,
+		?string $memoriesUserId = null,
+		?string $identityLine = null,
+		?string $userInstructions = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$taskInput = [
 			'input' => $content,
 			'input_attachments' => $inputAttachments,
 			'confirmation' => $confirmation,
 			'conversation_token' => $conversationToken,
 		];
-		$taskInput['memories'] = $this->sessionSummaryService->getMemories($userId);
+		$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID]['optionalInputShape'] ?? [];
-		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $sessionId);
+		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
 			\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID,
@@ -1290,9 +1678,10 @@ class ChatService {
 		array $history,
 		int $sessionId,
 		int $queryMessageId,
+		?string $memoriesUserId = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$input = [
 			'input' => $audioFileId,
 			'system_prompt' => $systemPrompt,
@@ -1300,7 +1689,7 @@ class ChatService {
 		];
 		/** @psalm-suppress UndefinedClass */
 		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID]['optionalInputShape']['memories'])) {
-			$input['memories'] = $this->sessionSummaryService->getMemories($userId);
+			$input['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		}
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
@@ -1327,6 +1716,8 @@ class ChatService {
 
 	/**
 	 * Schedule an agency audio chat task
+	 *
+	 * @param string|null $userInstructions Instructions to pass to the team agent, null to use the ones stored in the session
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
@@ -1337,9 +1728,12 @@ class ChatService {
 		string $conversationToken,
 		int $sessionId,
 		int $queryMessageId,
+		?string $memoriesUserId = null,
+		?string $identityLine = null,
+		?string $userInstructions = null,
 	): int {
 		$customId = 'chatty-llm:' . $sessionId . ':' . $queryMessageId;
-		$this->checkIfSessionIsThinking($userId, $customId);
+		$this->checkIfSessionIsThinking($userId, $sessionId);
 		$taskInput = [
 			'input' => $audioFileId,
 			'confirmation' => $confirmation,
@@ -1348,9 +1742,9 @@ class ChatService {
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID]['optionalInputShape'] ?? [];
 		if (isset($optionalInputShape['memories'])) {
-			$taskInput['memories'] = $this->sessionSummaryService->getMemories($userId);
+			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
 		}
-		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $sessionId);
+		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
 			\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID,

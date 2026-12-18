@@ -1,4 +1,4 @@
-/**
+/*!
  * SPDX-FileCopyrightText: 2023 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -30,6 +30,32 @@ export function parseSpecialSymbols(text) {
 		.replace(/^\s+|\s+$/g, '') // remove trailing and leading whitespaces
 		.replace(/\r\n|\n|\r/gm, '\n') // remove line breaks
 	return text
+}
+
+/**
+ * Turn the HTML of an NcRichContenteditable into the text it shows.
+ * NcRichContenteditable's own parseContent decodes &nbsp; and &amp; only, so a typed < or >
+ * would reach the task as &lt; or &gt;. Here the tags are removed first and every entity is
+ * decoded once afterwards, so a typed "<" and a typed "&lt;" stay distinct.
+ * FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
+ * Remove together with the "&" escape in TextInput's editorValue once fixed.
+ *
+ * @param {string} html The innerHTML of the contenteditable element
+ * @return {string}
+ */
+export function richEditorHtmlToText(html) {
+	const withoutTags = html
+		.replace(/<br>/gmi, '\n')
+		.replace(/<\/div>/gmi, '\n')
+		// Stops at the first ">", which is enough here: the editor only takes plain text (plaintext-only,
+		// or pasting (not dropping) as text where that is unsupported) and gets no user data for mention
+		// bubbles, so no markup with attributes reaches it
+		.replace(/<[^>]*>/gm, '')
+	const textarea = document.createElement('textarea')
+	textarea.innerHTML = withoutTags
+	return textarea.value
+		.replace(/\u00a0/gm, ' ')
+		.replace(/^\n$/, '')
 }
 
 /**

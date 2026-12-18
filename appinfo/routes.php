@@ -43,6 +43,11 @@ return [
 		['name' => 'agentSkillsApi#storeSkill', 'url' => '/api/{apiVersion}/skills', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'agentSkillsApi#loadSkill', 'url' => '/api/{apiVersion}/skills/{skillName}', 'verb' => 'GET', 'requirements' => $requirements],
 
+		['name' => 'teamAgentsApi#listTeamAgents', 'url' => '/api/{apiVersion}/team-agents', 'verb' => 'GET', 'requirements' => $requirements],
+		['name' => 'teamAgentsApi#createTeamAgent', 'url' => '/api/{apiVersion}/team-agents', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'teamAgentsApi#updateTeamAgent', 'url' => '/api/{apiVersion}/team-agents/{id}', 'verb' => 'PUT', 'requirements' => $requirements],
+		['name' => 'teamAgentsApi#deleteTeamAgent', 'url' => '/api/{apiVersion}/team-agents/{id}', 'verb' => 'DELETE', 'requirements' => $requirements],
+
 		['name' => 'mcpServersApi#listServers', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServer', 'url' => '/api/{apiVersion}/mcp-servers', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#createServerFromPreset', 'url' => '/api/{apiVersion}/mcp-servers/from-preset', 'verb' => 'POST', 'requirements' => $requirements],
@@ -69,6 +74,7 @@ return [
 		['name' => 'chattyLLM#getMessage', 'url' => '/chat/sessions/{sessionId}/messages/{messageId}', 'verb' => 'GET'],
 		['name' => 'chattyLLM#newSessionFromMessage', 'url' => '/chat/sessions/{sessionId}/messages/{messageId}/new_session', 'verb' => 'POST'],
 		['name' => 'chattyLLM#generateForSession', 'url' => '/chat/generate', 'verb' => 'GET'],
+		['name' => 'chattyLLM#cancelAssignmentRun', 'url' => '/chat/sessions/{sessionId}/cancel_run', 'verb' => 'POST'],
 		['name' => 'chattyLLM#regenerateForSession', 'url' => '/chat/regenerate', 'verb' => 'GET'],
 		['name' => 'chattyLLM#checkSession', 'url' => '/chat/check_session', 'verb' => 'GET'],
 		['name' => 'chattyLLM#checkMessageGenerationTask', 'url' => '/chat/check_generation', 'verb' => 'GET'],

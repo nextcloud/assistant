@@ -12,6 +12,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\ResponseDefinitions;
+use OCA\Assistant\Service\AgencyActionService;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
@@ -44,7 +45,6 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
-	private array $agencyActionData;
 
 	public function __construct(
 		string $appName,
@@ -60,140 +60,21 @@ class ChattyLLMController extends OCSController {
 		private ChatService $chatService,
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
+		private AgencyActionService $agencyActionService,
 	) {
 		parent::__construct($appName, $request);
-		$this->agencyActionData = [
-			// talk
-			'send_message_to_conversation' => [
-				'title' => $this->l10n->t('Send a message to a Talk conversation'),
-				'icon' => 'Send',
-			],
-			'create_public_conversation' => [
-				'title' => $this->l10n->t('Create a conversation'),
-				'icon' => 'ChatPlus',
-			],
-			// mail
-			'send_email' => [
-				'title' => $this->l10n->t('Send an email'),
-				'icon' => 'EmailPlus',
-			],
-			// calendar
-			'schedule_event' => [
-				'title' => $this->l10n->t('Schedule a calendar event'),
-				'icon' => 'CalendarPlus',
-			],
-			'add_task' => [
-				'title' => $this->l10n->t('Add a calendar task'),
-				'icon' => 'CalendarCheck',
-			],
-			// deck
-			'add_card' => [
-				'title' => $this->l10n->t('Create a Deck card'),
-				'icon' => 'CardPlus',
-			],
-			'upload_file' => [
-				'title' => $this->l10n->t('Upload file'),
-				'icon' => 'Upload',
-			],
-			'create_folder' => [
-				'title' => $this->l10n->t('Create folder'),
-				'icon' => 'FolderPlus',
-			],
-			'move_file' => [
-				'title' => $this->l10n->t('Move file'),
-				'icon' => 'FileMove',
-			],
-			'copy_file' => [
-				'title' => $this->l10n->t('Copy file'),
-				'icon' => 'FileCopy',
-			],
-			'delete_file' => [
-				'title' => $this->l10n->t('Delete file'),
-				'icon' => 'Delete',
-			],
-			'create_bookmark' => [
-				'title' => $this->l10n->t('Create bookmark'),
-				'icon' => 'BookmarkPlus',
-			],
-			'update_bookmark' => [
-				'title' => $this->l10n->t('Update bookmark'),
-				'icon' => 'BookmarkEdit',
-			],
-			'delete_bookmark' => [
-				'title' => $this->l10n->t('Delete bookmark'),
-				'icon' => 'BookmarkRemove',
-			],
-			'create_bookmark_folder' => [
-				'title' => $this->l10n->t('Create bookmark folder'),
-				'icon' => 'FolderPlus',
-			],
-			'create_circle' => [
-				'title' => $this->l10n->t('Create team'),
-				'icon' => 'AccountGroupPlus',
-			],
-			'add_member_to_circle' => [
-				'title' => $this->l10n->t('Add member to team'),
-				'icon' => 'AccountPlus',
-			],
-			'remove_member_from_circle' => [
-				'title' => $this->l10n->t('Remove member from team'),
-				'icon' => 'AccountRemove',
-			],
-			'update_circle' => [
-				'title' => $this->l10n->t('Update team'),
-				'icon' => 'AccountGroupEdit',
-			],
-			'delete_circle' => [
-				'title' => $this->l10n->t('Delete team'),
-				'icon' => 'AccountGroupRemove',
-			],
-			'share_with_circle' => [
-				'title' => $this->l10n->t('Share with team'),
-				'icon' => 'ShareVariant',
-			],
-			'create_form' => [
-				'title' => $this->l10n->t('Create form'),
-				'icon' => 'FormTextbox',
-			],
-			'add_question_to_form' => [
-				'title' => $this->l10n->t('Add question to form'),
-				'icon' => 'CommentPlus',
-			],
-			'delete_form' => [
-				'title' => $this->l10n->t('Delete form'),
-				'icon' => 'Delete',
-			],
-			'update_form_settings' => [
-				'title' => $this->l10n->t('Update form settings'),
-				'icon' => 'Cog',
-			],
-			'share_with_user' => [
-				'title' => $this->l10n->t('Share with user'),
-				'icon' => 'AccountShare',
-			],
-			'share_with_group' => [
-				'title' => $this->l10n->t('Share with group'),
-				'icon' => 'AccountGroup',
-			],
-			'update_share_permissions' => [
-				'title' => $this->l10n->t('Update share permissions'),
-				'icon' => 'LockOpen',
-			],
-			'delete_share' => [
-				'title' => $this->l10n->t('Delete share'),
-				'icon' => 'Delete',
-			],
-		];
 	}
 
 	private function improveAgencyActionNames(array $actions): array {
 		return array_map(function ($action) {
-			if (isset($action->name, $this->agencyActionData[$action->name])) {
-				if (isset($this->agencyActionData[$action->name]['icon'])) {
-					$action->icon = $this->agencyActionData[$action->name]['icon'];
+			if (isset($action->name)) {
+				$icon = $this->agencyActionService->getActionIcon($action->name);
+				$title = $this->agencyActionService->getActionTitle($action->name);
+				if ($icon !== null) {
+					$action->icon = $icon;
 				}
-				if (isset($this->agencyActionData[$action->name]['title'])) {
-					$action->name = $this->agencyActionData[$action->name]['title'];
+				if ($title !== null) {
+					$action->name = $title;
 				}
 			}
 			return $action;
@@ -609,10 +490,42 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
+	 * Cancel a scheduled task run
+	 *
+	 * End a scheduled task run that waits for its actions to be confirmed, instead of asking the agent to go on without them
+	 *
+	 * @param int $sessionId The session ID of the scheduled task
+	 * @return JSONResponse<Http::STATUS_OK, AssistantChatMessage, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
+	 *
+	 * 200: The run has been cancelled, the message telling so is returned
+	 * 401: Not logged in
+	 * 404: Session was not found
+	 * 400: The session is no scheduled task, has no run waiting for a confirmation or is generating a message
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function cancelAssignmentRun(int $sessionId): JSONResponse {
+		try {
+			$message = $this->chatService->cancelAssignmentRun($this->userId, $sessionId);
+			return new JSONResponse($message->jsonSerialize());
+		} catch (InternalException $e) {
+			$this->logger->warning('Failed to cancel the scheduled task run', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to cancel the scheduled task run')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (BadRequestException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
 	 * Regenerate response for a message
 	 *
 	 * Delete the message with the given message ID and all following ones,
-	 * then schedule a task to generate a new message for the session
+	 * then schedule a task to generate a new message for the session.
+	 * The runs of a scheduled task cannot be regenerated.
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
@@ -625,7 +538,7 @@ class ChattyLLMController extends OCSController {
 	 * 200: The task has been successfully scheduled
 	 * 401: Not logged in
 	 * 404: Session was not found
-	 * 400: The message cannot be regenerated or the task was not scheduled, the message is not deleted then
+	 * 400: The message cannot be regenerated, e.g. because the session belongs to a scheduled task, or the task was not scheduled, the message is not deleted then
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]

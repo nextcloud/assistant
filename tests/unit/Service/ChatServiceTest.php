@@ -153,7 +153,7 @@ class ChatServiceTest extends TestCase {
 		$messages = $this->getAllMessages($session->getId());
 		$this->assertCount(2, $messages);
 		$this->assertSame(Message::ROLE_SYSTEM, $messages[0]->getRole());
-		$this->assertStringNotContainsString($sourceMessage->getContent(), $messages[0]->getContent(), 'the agent gets the message from its conversation');
+		$this->assertStringNotContainsString($sourceMessage->getContent(), $messages[0]->getContent(), 'the team agent gets the message from its conversation');
 		$message = $messages[1];
 		$this->assertSame(Message::ROLE_ASSISTANT, $message->getRole());
 		$this->assertSame($sourceMessage->getContent(), $message->getContent());
@@ -200,7 +200,7 @@ class ChatServiceTest extends TestCase {
 		$this->assertStringNotContainsString('scheduled task', $this->getAllMessages($session->getId())[0]->getContent());
 	}
 
-	public function testCreateSessionFromMessageWithoutAgentConversation(): void {
+	public function testCreateSessionFromMessageWithoutTeamAgentConversation(): void {
 		$sourceSession = $this->createSession(self::TEST_USER);
 		$withoutTask = $this->createAssistantMessage($sourceSession->getId(), null);
 		$withDeletedTask = $this->createAssistantMessage($sourceSession->getId(), 999999999);
@@ -219,7 +219,7 @@ class ChatServiceTest extends TestCase {
 		}
 	}
 
-	public function testCreateSessionFromMessageWithoutAgentConversationShortensTheQuotedMessage(): void {
+	public function testCreateSessionFromMessageWithoutTeamAgentConversationShortensTheQuotedMessage(): void {
 		$sourceSession = $this->createSession(self::TEST_USER);
 		$sourceMessage = $this->createAssistantMessage($sourceSession->getId(), null, str_repeat('a', 4500));
 
@@ -299,9 +299,45 @@ class ChatServiceTest extends TestCase {
 		$this->assertSame($answer->getId(), end($messages)->getId());
 	}
 
+	public function testRegenerateMessageRefusesScheduledTaskRuns(): void {
+		$session = $this->createSession(self::TEST_USER, null, 7);
+		$this->createMessage($session->getId());
+		$answer = $this->createAssistantMessage($session->getId(), null);
+
+		try {
+			$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $answer->getId());
+			$this->fail('A scheduled task run must not be regenerated');
+		} catch (RegenerationRefusedException) {
+		}
+		$messages = $this->getAllMessages($session->getId());
+		$this->assertSame($answer->getId(), end($messages)->getId());
+	}
+
 	public function testRegenerateMessageWithoutUser(): void {
 		$this->expectException(UnauthorizedException::class);
 		$this->service->regenerateMessage(null, 1, 1);
+	}
+
+	public function testCreateChatSessionStoresTheRoomToken(): void {
+		$session = $this->service->createChatSession(
+			self::TEST_USER,
+			title: 'My session',
+			requesterUserId: self::OTHER_USER,
+			roomToken: 'the-room-token',
+		);
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertSame('the-room-token', $stored->getRoomToken());
+		$this->assertSame(self::OTHER_USER, $stored->getRequesterUserId());
+	}
+
+	public function testCreateChatSessionWithoutRoomToken(): void {
+		$session = $this->service->createChatSession(self::TEST_USER, title: 'My session');
+		$this->createdSessionIds[self::TEST_USER][] = $session->getId();
+
+		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
+		$this->assertNull($stored->getRoomToken());
 	}
 
 	public function testDeleteSessions(): void {
@@ -400,6 +436,8 @@ class ChatServiceTest extends TestCase {
 		$messageId = $otherMessage->getId();
 
 		$calls = [
+			'cancelAssignmentRun' => fn () => $this->service->cancelAssignmentRun(self::TEST_USER, $sessionId),
+			'cancelPendingGenerationTasks' => fn () => $this->service->cancelPendingGenerationTasks(self::TEST_USER, $sessionId),
 			'createSessionFromMessage' => fn () => $this->service->createSessionFromMessage(self::TEST_USER, $sessionId, $messageId),
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
@@ -429,7 +467,9 @@ class ChatServiceTest extends TestCase {
 		foreach ($calls as $name => $call) {
 			try {
 				$result = $call();
-				$this->assertNull($result, $name . ' returned data of another user');
+				// cancelPendingGenerationTasks returns the number of cancelled tasks,
+				// a non-zero count would mean it cancelled another user's tasks
+				$this->assertTrue($result === null || (is_int($result) && $result === 0), $name . ' returned data of another user');
 			} catch (NotFoundException) {
 				// refused
 			}
@@ -529,5 +569,26 @@ class ChatServiceTest extends TestCase {
 		$this->createMessage($session->getId(), 'Où est le café ?');
 
 		$this->assertSame([$session->getId() => 1], $this->searchCounts(self::TEST_USER, ' afé '));
+	}
+
+	/**
+	 * The team agent sessions of a deleted human requester are owned by the team agent
+	 * user: they are deleted through the requester_user_id column, while the
+	 * requester's own sessions are left alone by this method.
+	 */
+	public function testDeleteAllTeamAgentChatDataOfRequester(): void {
+		$teamAgentSession = $this->createSession(self::OTHER_USER);
+		$teamAgentSession->setRequesterUserId(self::TEST_USER);
+		$this->sessionMapper->update($teamAgentSession);
+		$requesterSession = $this->createSession(self::TEST_USER);
+		$this->createMessage($teamAgentSession->getId());
+		$this->createMessage($requesterSession->getId());
+
+		$this->service->deleteAllTeamAgentChatDataOfRequester(self::TEST_USER);
+
+		$this->assertCount(0, $this->messageMapper->getMessages($teamAgentSession->getId(), 0, 100));
+		$this->assertCount(0, $this->sessionMapper->getUserSessions(self::OTHER_USER, false));
+		$remainingRequesterIds = array_map(static fn (Session $session) => $session->getId(), $this->sessionMapper->getUserSessions(self::TEST_USER, false));
+		$this->assertSame([$requesterSession->getId()], $remainingRequesterIds);
 	}
 }
