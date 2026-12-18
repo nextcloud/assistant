@@ -377,11 +377,13 @@ import {
 } from '../../assistant.js'
 
 import navAutoCollapse from '../../mixins/navAutoCollapse.js'
-import { requestBrowserNotificationPermission } from '../../utils.js'
+import { isTemporaryRequestError, requestBrowserNotificationPermission } from '../../utils.js'
 
 // future: type (text, image, file, etc), attachments, etc support
 
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
+// how long the generation poll goes on while its requests keep failing temporarily
+const GENERATION_POLL_FAILURE_LIMIT = 5 * 60 * 1000
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
@@ -1925,6 +1927,8 @@ export default {
 			console.debug('[assistant] HAS PUSH', hasPush)
 
 			return new Promise((resolve, reject) => {
+				// when the requests started to fail temporarily, they are retried up to a limit
+				let failingSince = null
 				const timerId = setInterval(() => {
 					if (this.active === null || sessionId !== this.active.id) {
 						console.debug('Stop polling messages for session ' + sessionId + ' because it is not selected anymore')
@@ -1976,6 +1980,16 @@ export default {
 							this.pollMessageGenerationCancel = null
 							reject(new TaskPollCancelledError('generation task was cancelled'))
 							return
+						}
+						// the task goes on while Nextcloud or the network fails for a moment, so keep polling
+						if (isTemporaryRequestError(error)) {
+							failingSince ??= Date.now()
+							if (Date.now() - failingSince < GENERATION_POLL_FAILURE_LIMIT) {
+								console.warn('[assistant] generation poll temporary failure, will retry', error)
+								return
+							}
+						} else {
+							failingSince = null
 						}
 						// do not reject if response code is Http::STATUS_EXPECTATION_FAILED (417)
 						if (error.response?.status !== 417) {
@@ -2169,16 +2183,15 @@ export default {
 							settle(reject, new TaskPollCancelledError('Title generation poll cancelled'))
 							return
 						}
-						const status = error.response?.status
 						// Http::STATUS_EXPECTATION_FAILED (417): the task is still scheduled or running
-						if (status === 417) {
+						if (error.response?.status === 417) {
 							console.debug('checkTitleGeneration, task is still scheduled or running')
 							retryDelay = 5000
 							scheduleNext(pollInterval)
 							return
 						}
 						// network errors and server errors are retried with a backoff
-						if (status === undefined || status >= 500) {
+						if (isTemporaryRequestError(error)) {
 							console.warn('[assistant] title generation poll temporary failure, will retry in ' + retryDelay + 'ms', error)
 							scheduleNext(retryDelay)
 							retryDelay = Math.min(retryDelay * 2, maxRetryDelay)

@@ -10,6 +10,20 @@ import { PLAYLIST_MIME_TYPES } from './constants.js'
 
 const uploadEndpointUrl = generateOcsUrl('/apps/assistant/api/v1/input-file')
 
+/**
+ * Whether a failed request may succeed when it is sent again:
+ * a request that got no response (network error) or a server error
+ *
+ * @param {object} error The error of an axios request, anything else is not temporary
+ * @return {boolean}
+ */
+export function isTemporaryRequestError(error) {
+	if (error?.response) {
+		return error.response.status >= 500
+	}
+	return error?.request !== undefined
+}
+
 let mytimer = 0
 export function delay(callback, ms = 0) {
 	clearTimeout(mytimer)
