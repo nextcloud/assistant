@@ -20,6 +20,9 @@ use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\Files\File;
+use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\IDateTimeZone;
 use OCP\IUserManager;
 use OCP\Server;
@@ -83,6 +86,12 @@ class ChatServiceTest extends TestCase {
 			}
 		}
 		parent::tearDown();
+	}
+
+	private function createExportFolder(): Folder {
+		$this->loginAsUser(self::TEST_USER);
+		$userFolder = Server::get(IRootFolder::class)->getUserFolder(self::TEST_USER);
+		return $userFolder->newFolder('chat_service_export_' . bin2hex(random_bytes(5)));
 	}
 
 	private function createSession(string $userId, ?string $title = null, ?int $assignmentId = null): Session {
@@ -425,6 +434,137 @@ class ChatServiceTest extends TestCase {
 		$this->assertCount(1, $this->messageMapper->getMessages($otherSession->getId(), 0, 100));
 	}
 
+	public function testExportSessionWritesMarkdownWithoutOverwriting(): void {
+		$session = $this->createSession(self::TEST_USER, title: 'Title/ test');
+		$this->createMessage($session->getId(), 'system prompt', Message::ROLE_SYSTEM);
+		$this->createMessage($session->getId(), 'first question', Message::ROLE_HUMAN);
+		$this->createMessage($session->getId(), 'first answer', Message::ROLE_ASSISTANT);
+		$folder = $this->createExportFolder();
+
+		try {
+			$firstPath = $this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
+			$this->assertSame('/' . $folder->getName() . '/Title_ test.md', $firstPath);
+
+			$file = $folder->get('Title_ test.md');
+			$this->assertInstanceOf(File::class, $file);
+			$content = $file->getContent();
+			$this->assertStringStartsWith("# Title/ test\n\n## User (", $content);
+			$this->assertStringContainsString('## Assistant (', $content);
+			$this->assertStringNotContainsString('system prompt', $content);
+			$questionPosition = strpos($content, 'first question');
+			$answerPosition = strpos($content, 'first answer');
+			$this->assertNotFalse($questionPosition);
+			$this->assertNotFalse($answerPosition);
+			$this->assertLessThan($answerPosition, $questionPosition);
+
+			$secondPath = $this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
+			$this->assertSame('/' . $folder->getName() . '/Title_ test (2).md', $secondPath);
+			$this->assertSame($content, $file->getContent());
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testExportSessionOfAssignmentOnlyContainsAssistantMessages(): void {
+		$session = $this->createSession(self::TEST_USER, 'Assignment', 999999);
+		$this->createMessage($session->getId(), 'assignment prompt', Message::ROLE_HUMAN);
+		$this->createMessage($session->getId(), 'assignment result', Message::ROLE_ASSISTANT);
+		$folder = $this->createExportFolder();
+
+		try {
+			$this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
+			$content = $folder->get('Assignment.md')->getContent();
+			$this->assertStringContainsString('assignment result', $content);
+			$this->assertStringNotContainsString('assignment prompt', $content);
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testExportSessionToUserRootFolder(): void {
+		$title = 'export_root_' . bin2hex(random_bytes(5));
+		$session = $this->createSession(self::TEST_USER, title: $title);
+		$this->loginAsUser(self::TEST_USER);
+		$userFolder = Server::get(IRootFolder::class)->getUserFolder(self::TEST_USER);
+
+		$path = $this->service->exportSession(self::TEST_USER, $session->getId(), $userFolder->getId());
+		try {
+			$this->assertSame('/' . $title . '.md', $path);
+			$this->assertTrue($userFolder->nodeExists($title . '.md'));
+		} finally {
+			$userFolder->get($path)->delete();
+		}
+	}
+
+	public function testExportSessionPutsMultilineTitleOnOneLine(): void {
+		$session = $this->createSession(self::TEST_USER, title: "First line\nsecond\tline");
+		$folder = $this->createExportFolder();
+
+		try {
+			$path = $this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
+			$this->assertSame('First line second line.md', basename($path));
+			$this->assertSame("# First line second line\n", $folder->get(basename($path))->getContent());
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testExportSessionRejectsUnknownFolder(): void {
+		$session = $this->createSession(self::TEST_USER, title: 'Title');
+		$folder = $this->createExportFolder();
+		$folderId = $folder->getId();
+		$folder->delete();
+
+		$this->expectException(NotFoundException::class);
+		$this->expectExceptionMessage('The selected folder was not found');
+		$this->service->exportSession(self::TEST_USER, $session->getId(), $folderId);
+	}
+
+	public function testExportSessionRejectsFile(): void {
+		$session = $this->createSession(self::TEST_USER, title: 'Title');
+		$folder = $this->createExportFolder();
+
+		try {
+			$file = $folder->newFile('file.txt', 'content');
+			$this->expectException(BadRequestException::class);
+			$this->service->exportSession(self::TEST_USER, $session->getId(), $file->getId());
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testExportSessionShortensLongMultibyteTitle(): void {
+		$session = $this->createSession(self::TEST_USER, title: str_repeat('ž', 150));
+		$folder = $this->createExportFolder();
+
+		try {
+			$path = $this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
+			$fileName = basename($path);
+			$this->assertSame(str_repeat('ž', ChatService::EXPORT_BASENAME_MAX_BYTES / 2) . '.md', $fileName);
+			$this->assertTrue(mb_check_encoding($fileName, 'UTF-8'));
+
+			$secondPath = $this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId());
+			$this->assertSame(str_repeat('ž', ChatService::EXPORT_BASENAME_MAX_BYTES / 2) . ' (2).md', basename($secondPath));
+		} finally {
+			$folder->delete();
+		}
+	}
+
+	public function testExportSessionDoesNotSplitMultibyteCharacter(): void {
+		// 'a' shifts the 3-byte characters so the byte limit falls inside one of them
+		$session = $this->createSession(self::TEST_USER, title: 'a' . str_repeat('€', 100));
+		$folder = $this->createExportFolder();
+
+		try {
+			$fileName = basename($this->service->exportSession(self::TEST_USER, $session->getId(), $folder->getId()));
+			$this->assertTrue(mb_check_encoding($fileName, 'UTF-8'));
+			$this->assertLessThanOrEqual(ChatService::EXPORT_BASENAME_MAX_BYTES + strlen('.md'), strlen($fileName));
+			$this->assertSame('a' . str_repeat('€', 66) . '.md', $fileName);
+		} finally {
+			$folder->delete();
+		}
+	}
+
 	/**
 	 * Every public method that takes a session ID must leave a session of another user alone.
 	 * The list of calls is compared with the class, so a new method has to be added here.
@@ -442,6 +582,7 @@ class ChatServiceTest extends TestCase {
 			'createMessage' => fn () => $this->service->createMessage(self::TEST_USER, $sessionId, Message::ROLE_ASSISTANT, 'planted'),
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
 			'deleteSessionMessage' => fn () => $this->service->deleteSessionMessage(self::TEST_USER, $sessionId, $messageId),
+			'exportSession' => fn () => $this->service->exportSession(self::TEST_USER, $sessionId, 0),
 			'getSessionMessage' => fn () => $this->service->getSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'getSessionMessages' => fn () => $this->service->getSessionMessages(self::TEST_USER, $sessionId),
 			'regenerateMessage' => fn () => $this->service->regenerateMessage(self::TEST_USER, $sessionId, $messageId),
