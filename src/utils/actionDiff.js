@@ -25,15 +25,36 @@ const DIFF_TIMEOUT_MS = 750
 const PAGE_EDIT_NOTE = '> ℹ️ **This page was edited with the help of Nextcloud AI Assistant.**'
 
 // context_agent's _DISCLAIMER_RE: the note on a line of its own, tolerant of
-// a dropped emoji or variation selector and of backslash-escaped emphasis
-const PAGE_EDIT_NOTE_RE = /(\n*)^[ \t]*>[ \t]*(?:ℹ️?[ \t]*)?\\?\*\\?\*This page was edited with the help of Nextcloud AI Assistant\.?\\?\*\\?\*[ \t]*\r?$(\n*)/gm
+// a dropped emoji or variation selector and of backslash-escaped emphasis.
+// Newline runs are not part of the match: capturing them in the regex makes
+// stripping quadratic on long newline runs, they are scanned linearly below
+const PAGE_EDIT_NOTE_RE = /^[ \t]*>[ \t]*(?:ℹ️?[ \t]*)?\\?\*\\?\*This page was edited with the help of Nextcloud AI Assistant\.?\\?\*\\?\*[ \t]*\r?$/gm
 
 // context_agent's _close_gap: one blank line when the note sat between two
 // blocks, nothing when it sat at the very start or end
-const stripPageEditNote = (markdown) => markdown.replace(
-	PAGE_EDIT_NOTE_RE,
-	(match, before, after) => (before && after ? '\n\n' : ''),
-)
+const stripPageEditNote = (markdown) => {
+	let result = ''
+	let last = 0
+	PAGE_EDIT_NOTE_RE.lastIndex = 0
+	let match = PAGE_EDIT_NOTE_RE.exec(markdown)
+	while (match !== null) {
+		// the newline run right before and after the note forms the gap it
+		// leaves, bounded so consecutive notes never consume the same newline
+		let before = 0
+		while (markdown[match.index - before - 1] === '\n') {
+			before++
+		}
+		before = Math.min(before, match.index - last)
+		let after = 0
+		while (markdown[match.index + match[0].length + after] === '\n') {
+			after++
+		}
+		result += markdown.slice(last, match.index - before) + (before > 0 && after > 0 ? '\n\n' : '')
+		last = match.index + match[0].length + after
+		match = PAGE_EDIT_NOTE_RE.exec(markdown)
+	}
+	return result + markdown.slice(last)
+}
 
 // mirrors the tool's stamped = body + note (body rstripped, note-only when empty)
 const stampPageEditNote = (content) => {

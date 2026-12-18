@@ -4,11 +4,11 @@
 -->
 <template>
 	<div class="agency-actions">
-		<AgencyAction v-for="action in actions"
-			:key="action.id"
+		<AgencyAction v-for="(action, index) in actions"
+			:key="index"
 			:action="action"
 			class="action"
-			@review-loading="onReviewLoading(action.id, $event)" />
+			@review-loading="onReviewLoading(index, $event)" />
 	</div>
 </template>
 
@@ -44,7 +44,7 @@ export default {
 		// an action leaving the list while loading never emits its
 		// completion: dropping its hold, or it disables confirm forever
 		actions(actions) {
-			const ids = new Set(actions.map((action) => action.id))
+			const ids = new Set(actions.map((_, index) => index))
 			const before = this.loadingActions.size
 			for (const id of this.loadingActions) {
 				if (!ids.has(id)) {
