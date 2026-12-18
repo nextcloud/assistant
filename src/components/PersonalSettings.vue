@@ -109,7 +109,7 @@
 							{{ t('assistant', 'No skills yet') }}
 						</p>
 						<NcFormBox v-else>
-							<NcFormBoxButton v-for="(skill, index) in agentContent.skills.user"
+							<NcFormBoxButton v-for="(skill, index) in agentContent.skills.user.slice(0, shown.userSkills)"
 								:key="`user-${skill.name}-${index}`"
 								:label="skill.name"
 								:description="skill.description"
@@ -120,6 +120,8 @@
 								</template>
 							</NcFormBoxButton>
 						</NcFormBox>
+						<ShowMoreButton :remaining="agentContent.skills.user.length - shown.userSkills"
+							@click="showMore('userSkills')" />
 						<NcButton v-if="agentContent.skillsFolderId !== null"
 							variant="tertiary"
 							:href="getFileUrl(agentContent.skillsFolderId)"
@@ -132,7 +134,7 @@
 						<template v-if="agentContent.skills.global.length > 0">
 							<h4>{{ t('assistant', 'Provided by your administrator') }}</h4>
 							<NcFormBox>
-								<NcFormBoxButton v-for="(skill, index) in agentContent.skills.global"
+								<NcFormBoxButton v-for="(skill, index) in agentContent.skills.global.slice(0, shown.globalSkills)"
 									:key="`global-${skill.name}-${index}`"
 									:label="skill.name"
 									:description="skill.description">
@@ -141,29 +143,58 @@
 									</template>
 								</NcFormBoxButton>
 							</NcFormBox>
+							<ShowMoreButton :remaining="agentContent.skills.global.length - shown.globalSkills"
+								@click="showMore('globalSkills')" />
 						</template>
 					</template>
 				</div>
 				<div class="agent-content">
-					<h3>{{ t('assistant', 'Memories') }}</h3>
+					<h3 ref="memoriesHeading" tabindex="-1">
+						{{ t('assistant', 'Memories') }}
+					</h3>
 					<p>{{ t('assistant', 'What the assistant remembers about you across conversations. They are stored in your files and managed by the assistant.') }}</p>
 					<NcNoteCard v-if="agentContent.memories === null" type="error">
 						{{ t('assistant', 'Failed to load the memories') }}
 					</NcNoteCard>
-					<p v-else-if="agentContent.memories.length === 0" class="agent-content__empty">
-						{{ t('assistant', 'No memories yet') }}
-					</p>
-					<NcFormBox v-else>
-						<NcFormBoxButton v-for="memory in agentContent.memories"
-							:key="memory.fileId"
-							:label="memory.path"
-							:href="getFileUrl(memory.fileId)"
-							target="_blank">
+					<template v-else>
+						<NcButton v-if="memoryPath !== ''"
+							ref="memoryBackButton"
+							variant="tertiary"
+							:aria-label="t('assistant', '{path}, back to the parent folder', { path: memoryPath })"
+							:disabled="loadingMemories"
+							@click="loadMemories(memoryPath.split('/').slice(0, -1).join('/'), 0)">
 							<template #icon>
-								<MemoryIcon />
+								<ArrowLeftIcon :size="20" />
 							</template>
-						</NcFormBoxButton>
-					</NcFormBox>
+							{{ memoryPath }}
+						</NcButton>
+						<p v-if="agentContent.memories.entries.length === 0" class="agent-content__empty">
+							{{ memoryPath === '' ? t('assistant', 'No memories yet') : t('assistant', 'No memories in this folder') }}
+						</p>
+						<NcFormBox v-else ref="memoryList">
+							<template v-for="memory in agentContent.memories.entries" :key="memory.fileId">
+								<NcFormBoxButton v-if="memory.type === 'folder'"
+									:label="memory.name"
+									:disabled="loadingMemories"
+									@click="loadMemories(memory.path, 0)">
+									<template #icon>
+										<FolderOutlineIcon />
+									</template>
+								</NcFormBoxButton>
+								<NcFormBoxButton v-else
+									:label="memory.name"
+									:href="getFileUrl(memory.fileId)"
+									target="_blank">
+									<template #icon>
+										<MemoryIcon />
+									</template>
+								</NcFormBoxButton>
+							</template>
+						</NcFormBox>
+						<ShowMoreButton :remaining="agentContent.memories.total - agentContent.memories.entries.length"
+							:disabled="loadingMemories"
+							@click="loadMemories(memoryPath, agentContent.memories.entries.length)" />
+					</template>
 					<NcButton v-if="agentContent.memoriesFolderId !== null"
 						variant="tertiary"
 						:href="getFileUrl(agentContent.memoriesFolderId)"
@@ -198,7 +229,7 @@
 				<h3>{{ t('assistant', 'Remembered conversations') }}</h3>
 				<p>{{ t('assistant', 'The following conversations are remembered by the Assistant Chat and will be taken into account for every new conversation:') }}</p>
 				<NcFormBox>
-					<NcFormBoxButton v-for="conversation in rememberedConversations"
+					<NcFormBoxButton v-for="conversation in rememberedConversations.slice(0, shown.conversations)"
 						:key="conversation.id"
 						:label="conversation.title"
 						:description="conversation.summary">
@@ -207,6 +238,8 @@
 						</template>
 					</NcFormBoxButton>
 				</NcFormBox>
+				<ShowMoreButton :remaining="rememberedConversations.length - shown.conversations"
+					@click="showMore('conversations')" />
 			</div>
 		</div>
 	</div>
@@ -215,6 +248,7 @@
 <script>
 import AssistantIcon from './icons/AssistantIcon.vue'
 import McpServersSettings from './McpServersSettings.vue'
+import ShowMoreButton from './ShowMoreButton.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcFormGroup from '@nextcloud/vue/components/NcFormGroup'
@@ -225,16 +259,21 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
+import ArrowLeftIcon from 'vue-material-design-icons/ArrowLeft.vue'
 import CheckIcon from 'vue-material-design-icons/Check.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
+import FolderOutlineIcon from 'vue-material-design-icons/FolderOutline.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 
 import { loadState } from '@nextcloud/initial-state'
 import { delay } from '../utils.js'
-import { generateUrl } from '@nextcloud/router'
+import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
 import { showSuccess, showError } from '@nextcloud/dialogs'
+
+// how many more skills or conversations each "Show more" reveals
+const REVEAL_STEP = 20
 
 export default {
 	name: 'PersonalSettings',
@@ -242,6 +281,7 @@ export default {
 	components: {
 		AssistantIcon,
 		McpServersSettings,
+		ShowMoreButton,
 		NcButton,
 		NcFormGroup,
 		NcFormBox,
@@ -250,8 +290,10 @@ export default {
 		NcNoteCard,
 		NcTextArea,
 		NcTextField,
+		ArrowLeftIcon,
 		CheckIcon,
 		ContentCopyIcon,
+		FolderOutlineIcon,
 		LightbulbOutlineIcon,
 		MemoryIcon,
 	},
@@ -267,6 +309,13 @@ export default {
 			mcpServers: loadState('assistant', 'mcpServers', false),
 			contextAgentMcpUrl: loadState('assistant', 'contextAgentMcpUrl', null),
 			mcpUrlCopied: false,
+			memoryPath: '',
+			loadingMemories: false,
+			shown: {
+				userSkills: REVEAL_STEP,
+				globalSkills: REVEAL_STEP,
+				conversations: REVEAL_STEP,
+			},
 			optionsToSave: {},
 		}
 	},
@@ -288,6 +337,56 @@ export default {
 	methods: {
 		getFileUrl(fileId) {
 			return generateUrl('/f/{fileId}', { fileId })
+		},
+		showMore(list) {
+			this.shown[list] += REVEAL_STEP
+		},
+		async fetchMemoryPage(path, offset) {
+			const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/memories'), {
+				params: { path, offset },
+			})
+			return response.data.ocs.data
+		},
+		async loadMemories(path, offset) {
+			this.loadingMemories = true
+			let openedFolder = false
+			let firstNewEntry = null
+			try {
+				let page = await this.fetchMemoryPage(path, offset)
+				if (offset > 0) {
+					// a new page that repeats loaded entries means they shifted, e.g. after a memory was overwritten
+					const loadedIds = new Set(this.agentContent.memories.entries.map(memory => memory.fileId))
+					if (page.total === this.agentContent.memories.total
+						&& !page.entries.some(memory => loadedIds.has(memory.fileId))) {
+						page.entries = [...this.agentContent.memories.entries, ...page.entries]
+						firstNewEntry = offset
+					} else {
+						// the folder changed since the last page, so the offset no longer fits: start over
+						page = await this.fetchMemoryPage(path, 0)
+						firstNewEntry = 0
+					}
+				}
+				this.agentContent.memories = page
+				openedFolder = offset === 0
+				this.memoryPath = path
+			} catch (error) {
+				console.error('Failed to load the memories', error)
+				showError(t('assistant', 'Failed to load the memories'))
+			} finally {
+				this.loadingMemories = false
+			}
+			// the clicked folder, back or "Show more" button can be gone after loading, so focus would fall back to the page
+			if (openedFolder) {
+				await this.$nextTick()
+				if (this.memoryPath !== '') {
+					this.$refs.memoryBackButton?.$el?.focus()
+				} else {
+					this.$refs.memoriesHeading?.focus()
+				}
+			} else if (firstNewEntry !== null) {
+				await this.$nextTick()
+				this.$refs.memoryList?.$el?.querySelectorAll('a, button')[firstNewEntry]?.focus()
+			}
 		},
 		async copyMcpUrl() {
 			try {
