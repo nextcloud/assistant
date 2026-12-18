@@ -1490,8 +1490,8 @@ class ChatService {
 			'system_prompt' => $systemPrompt,
 			'history' => $history,
 		];
-		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[TextToTextChat::ID]['optionalInputShape']['memories'])) {
-			$input['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
+		if ($isMessage && isset($this->taskProcessingManager->getAvailableTaskTypes()[TextToTextChat::ID]['optionalInputShape']['memories'])) {
+			$input['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId, $sessionId);
 		}
 		$task = new Task(TextToTextChat::ID, $input, Application::APP_ID . ':chatty-llm', $userId, $customId);
 		/** @psalm-suppress UndefinedMethod */
@@ -1582,7 +1582,7 @@ class ChatService {
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID]['optionalInputShape'] ?? [];
 		if (isset($optionalInputShape['memories'])) {
-			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
+			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId, $sessionId);
 		}
 		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
@@ -1637,7 +1637,7 @@ class ChatService {
 			'confirmation' => $confirmation,
 			'conversation_token' => $conversationToken,
 		];
-		$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
+		$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId, $sessionId);
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID]['optionalInputShape'] ?? [];
 		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
@@ -1689,7 +1689,7 @@ class ChatService {
 		];
 		/** @psalm-suppress UndefinedClass */
 		if (isset($this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID]['optionalInputShape']['memories'])) {
-			$input['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
+			$input['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId, $sessionId);
 		}
 		/** @psalm-suppress UndefinedClass */
 		$task = new Task(
@@ -1742,7 +1742,7 @@ class ChatService {
 		/** @psalm-suppress UndefinedClass */
 		$optionalInputShape = $this->taskProcessingManager->getAvailableTaskTypes()[\OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID]['optionalInputShape'] ?? [];
 		if (isset($optionalInputShape['memories'])) {
-			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId);
+			$taskInput['memories'] = $this->sessionSummaryService->getMemories($memoriesUserId ?? $userId, $sessionId);
 		}
 		$this->addAgencyUserInstructions($taskInput, $optionalInputShape, $identityLine, $sessionId, $userInstructions);
 		/** @psalm-suppress UndefinedClass */
