@@ -9,13 +9,17 @@ namespace OCA\Assistant\Controller;
 
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\BadRequestException;
+use OCA\Assistant\Service\DocumentTranslationService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
+use OCP\AppFramework\Http\Attribute\ApiRoute;
 use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
+use OCP\AppFramework\Http\Attribute\UserRateLimit;
 use OCP\AppFramework\Http\DataDownloadResponse;
 use OCP\AppFramework\Http\DataResponse;
 use OCP\AppFramework\Http\RedirectResponse;
@@ -46,6 +50,7 @@ class AssistantApiController extends OCSController {
 		private IL10N $l10n,
 		private AssistantService $assistantService,
 		private TaskProcessingService $taskProcessingService,
+		private DocumentTranslationService $documentTranslationService,
 		private LoggerInterface $logger,
 		private ?string $userId,
 	) {
@@ -491,6 +496,31 @@ class AssistantApiController extends OCSController {
 				'tooltip' => $message,
 			]);
 		} catch (Exception|Throwable $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		}
+	}
+
+	/**
+	 * Translate a document
+	 *
+	 * Queue the translation of a .docx or .odt file. A translated copy is created next to the original file
+	 * and the user gets a notification when it is ready. The original file is not modified.
+	 *
+	 * @param int $fileId The ID of the document to translate
+	 * @param string $targetLanguage The language to translate to, one of the target languages of the translation task type
+	 * @return DataResponse<Http::STATUS_OK, list<empty>, array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 *
+	 * 200: The translation has been queued
+	 * 400: The document cannot be translated
+	 */
+	#[NoAdminRequired]
+	#[UserRateLimit(limit: 10, period: 60)]
+	#[ApiRoute(verb: 'POST', url: '/api/{apiVersion}/file/{fileId}/translate', requirements: ['apiVersion' => '(v1)'])]
+	public function translateDocument(int $fileId, string $targetLanguage): DataResponse {
+		try {
+			$this->documentTranslationService->scheduleTranslation($this->userId, $fileId, $targetLanguage);
+			return new DataResponse([]);
+		} catch (BadRequestException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		}
 	}
