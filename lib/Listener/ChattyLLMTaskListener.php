@@ -12,6 +12,8 @@ namespace OCA\Assistant\Listener;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AssignmentsService;
@@ -23,8 +25,10 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
+use OCP\IDBConnection;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
+use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use Psr\Log\LoggerInterface;
 
@@ -35,13 +39,16 @@ class ChattyLLMTaskListener implements IEventListener {
 
 	public function __construct(
 		private MessageMapper $messageMapper,
+		private MessagePersistenceMapper $messagePersistenceMapper,
 		private SessionMapper $sessionMapper,
+		private IDBConnection $db,
 		private TaskProcessingService $taskProcessingService,
 		private TeamAgentTalkService $teamAgentTalkService,
 		private AssignmentsService $assignmentsService,
 		private LoggerInterface $logger,
 		private NotificationService $notificationService,
 		private ChatService $chatService,
+		private IManager $taskProcessingManager,
 	) {
 	}
 
@@ -86,12 +93,26 @@ class ChattyLLMTaskListener implements IEventListener {
 			if (preg_match('/^chatty-llm:(\d+)/', $customId, $matches)) {
 				$sessionId = (int)$matches[1];
 				$session = $this->getTaskSession($task, $sessionId);
-				if ($session !== null && $session->getAssignmentId() !== null && $session->getRequesterUserId() === null) {
-					// assignments ordered through a team agent in Talk are not
-					// notified: the failure is posted in the task's Talk thread
-					$this->notificationService->sendAssignmentNotification(
-						$task->getUserId(), $task, $session
-					);
+				if ($session !== null) {
+					$taskId = $task->getId();
+					if ($taskId !== null) {
+						try {
+							$this->messageMapper->clearReplacementTaskId($sessionId, $taskId);
+						} catch (\Exception $e) {
+							$this->logger->warning('Failed to clear a chat regeneration marker', [
+								'exception' => $e,
+								'sessionId' => $sessionId,
+								'taskId' => $taskId,
+							]);
+						}
+					}
+					if ($session->getAssignmentId() !== null && $session->getRequesterUserId() === null) {
+						// assignments ordered through a team agent in Talk are not
+						// notified: the failure is posted in the task's Talk thread
+						$this->notificationService->sendAssignmentNotification(
+							$task->getUserId(), $task, $session
+						);
+					}
 				}
 				// in the team agent-as-a-user feature, a failure notice is posted
 				// in the team agent 1-1 conversation when the generation failed
@@ -146,6 +167,42 @@ class ChattyLLMTaskListener implements IEventListener {
 				// the message was not stored yet, continue with the normal handling
 			}
 
+			// the task is already marked successful while its message is still
+			// being built (synchronous post-processing like TTS can take a while).
+			// Record the persistence in the app's own table instead of touching
+			// the task: check_generation answers 417 while the record exists, so
+			// the delay cannot be mistaken for a persistence failure. A duplicate
+			// worker of this event holds the record already and owns the store;
+			// without the record nothing bounds a long post-processing, so do not
+			// continue either way.
+			$claim = $this->beginMessagePersistence($sessionId, (int)$task->getId());
+			if ($claim === null) {
+				// the record could not be written at all: run the failure path
+				// anyway so the regeneration marker is freed and Talk is told
+				$this->failMessagePersistence($task->getUserId(), $sessionId, (int)$task->getId());
+				return;
+			}
+			if (!$claim) {
+				return;
+			}
+			// a worker that stored the reply releases the record on commit: this
+			// claim can have been acquired on a stale miss. Recheck before paying
+			// for post-processing again.
+			try {
+				$this->messageMapper->getMessageByTaskId($sessionId, $task->getId());
+				try {
+					$this->messagePersistenceMapper->deleteByTaskId((int)$task->getId());
+				} catch (\Throwable $e) {
+					$this->logger->warning('Failed to release a redundant message persistence record', [
+						'exception' => $e,
+						'taskId' => $task->getId(),
+					]);
+				}
+				return;
+			} catch (DoesNotExistException) {
+				// no stored reply yet: continue with the normal handling
+			}
+
 			$isAgency = class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentInteraction')
 				&& $taskTypeId === \OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID;
 			$isAudioChat = class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToAudioChat')
@@ -183,83 +240,30 @@ class ChattyLLMTaskListener implements IEventListener {
 				}
 			}
 
-			$message = new Message();
-			$message->setSessionId($sessionId);
-			$message->setOcpTaskId($task->getId());
-			$message->setRole(Message::ROLE_ASSISTANT);
-			$message->setTimestamp(time());
-			$sources = json_encode($taskOutput['sources'] ?? []);
-			$message->setSources($sources ?: '[]');
-			$message->setAttachments('[]');
-			if ($isAudioChat || $isAgencyAudioChat) {
-				$outputTranscript = trim($taskOutput['output_transcript'] ?? '');
-				$message->setContent($outputTranscript);
-				// agency might not return any output but just ask for confirmation
-				if ($outputTranscript !== '') {
-					$attachment = ['type' => 'Audio', 'file_id' => $taskOutput['output']];
-					if (isset($taskOutput['audio_id'])) {
-						$attachment['remote_audio_id'] = $taskOutput['audio_id'];
-						if (isset($taskOutput['audio_expires_at'])) {
-							$attachment['remote_audio_expires_at'] = $taskOutput['audio_expires_at'];
-						}
-					}
-					$message->setAttachments(json_encode([$attachment]));
-				}
-				// now we have the transcription of the user audio input
-				if (preg_match('/^chatty-llm:\d+:(\d+)$/', $customId, $matches)) {
-					$queryMessageId = (int)$matches[1];
-					$queryMessage = $this->messageMapper->getMessageById($sessionId, $queryMessageId);
-					$queryMessageContent = trim($taskOutput['input_transcript'] ?? '');
-					$queryMessage->setContent($queryMessageContent);
-					$this->messageMapper->update($queryMessage);
-					// update session title if it's the first human message (the session also contains a system message)
-					// and the user did not set a title manually while the response was generated:
-					// the title of an audio-first session stays empty until we have the transcript
-					$isFirstHumanMessage = !$this->messageMapper->hasHumanMessagesBefore($sessionId, $queryMessageId);
-					// read the title from the database, the user may have set one while the task was running
-					$currentTitle = $isFirstHumanMessage
-						? $this->sessionMapper->getUserSession($task->getUserId(), $sessionId)->getTitle()
-						: null;
-					if ($isFirstHumanMessage && trim($currentTitle ?? '') === '') {
-						$this->sessionMapper->updateSessionTitle($task->getUserId(), $sessionId, $this->chatService->truncateTitle($queryMessageContent));
-						// the frontend can only generate a title from a text message, generate it now that we have the transcript
-						if ($queryMessageContent !== '' && $this->chatService->isAutoTitleGenerationEnabled()) {
-							$this->scheduleTitleGeneration($task->getUserId(), $sessionId);
-						}
-					}
-				}
-			} else {
-				$content = trim($taskOutput['output'] ?? '');
-				$message->setContent($content);
-				$reasoning = trim($taskOutput['reasoning'] ?? '');
-				$message->setReasoning($reasoning);
-				// the task is not an audio one, but we might still need to Tts the answer
-				// if it is a response to a ContextAgentInteraction confirmation that was asked about an audio message
-				$this->runTtsIfNeeded($sessionId, $message, $taskTypeId, $task->getUserId());
-				if ($isMultimodalChat || $isMultimodalAgencyChat) {
-					$attachments = $taskOutput['output_attachments'] ?? [];
-					$attachments = array_map(function ($attachment) use ($task) {
-						return [
-							'type' => 'File',
-							'file_id' => $attachment,
-							'ocp_task_id' => $task->getId(),
-						];
-					}, $attachments);
-					$message->setAttachments(json_encode($attachments));
-				}
-			}
+			$message = null;
 			try {
-				$this->messageMapper->insert($message);
-			} catch (\OCP\DB\Exception $e) {
-				$this->logger->error('Message insertion error in chattyllm task listener', ['exception' => $e]);
+				$message = $this->persistGeneratedMessage($sessionId, $task, $taskTypeId, $customId);
+			} catch (\Throwable $e) {
+				$this->logger->error('Failed to persist the generated chat message', [
+					'exception' => $e,
+					'taskId' => $task->getId(),
+				]);
 			}
-
+			if ($message === null) {
+				// a flagged record is a clean stop, not a failed store: the
+				// cancellation is what check_generation reports
+				if (!$this->isMessagePersistenceCancelled((int)$task->getId())) {
+					$this->failMessagePersistence($task->getUserId(), $sessionId, (int)$task->getId());
+				}
+				return;
+			}
 			// re-read the session, the user may have changed it while this task was handled
 			$session = $this->sessionMapper->getUserSession($task->getUserId(), $sessionId);
 
 			// store the conversation token and the actions if we are using the agency feature
 			$pendingActions = null;
 			if ($isAgency || $isAgencyAudioChat || $isMultimodalAgencyChat) {
+				$taskOutput = $task->getOutput();
 				$conversationToken = ($taskOutput['conversation_token'] ?? null) ?: null;
 				$pendingActions = ($taskOutput['actions'] ?? null) ?: null;
 				$session->setAgencyConversationToken($conversationToken);
@@ -341,6 +345,230 @@ class ChattyLLMTaskListener implements IEventListener {
 				'sessionId' => $sessionId,
 			]);
 			return null;
+		}
+	}
+
+	/**
+	 * Record in the app's own table that the message of a task is being
+	 * persisted. A second worker of a duplicated success event already holds
+	 * the record and owns the store; it is left to finish alone.
+	 *
+	 * @return bool|null true when this worker owns the persistence, false when
+	 *                   another worker does and is left to finish alone, null
+	 *                   when the record could not be written at all
+	 */
+	private function beginMessagePersistence(int $sessionId, int $taskId): ?bool {
+		for ($attempt = 1; $attempt <= 3; $attempt++) {
+			try {
+				$this->messagePersistenceMapper->insertRecord($sessionId, $taskId);
+				return true;
+			} catch (\Throwable $e) {
+				try {
+					$this->messagePersistenceMapper->getByTaskId($taskId);
+					return false;
+				} catch (\Throwable) {
+					// nobody holds the record: retry
+				}
+				$this->logger->error('Failed to record the start of a chat message persistence', [
+					'exception' => $e,
+					'attempt' => $attempt,
+				]);
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Build the chat message of a successful task and store it.
+	 *
+	 * @param int $sessionId
+	 * @param Task $task
+	 * @param string $taskTypeId
+	 * @param string $customId
+	 * @return Message|null the stored message, null when nothing was stored
+	 */
+	private function persistGeneratedMessage(int $sessionId, Task $task, string $taskTypeId, string $customId): ?Message {
+		$isAudioChat = class_exists('OCP\\TaskProcessing\\TaskTypes\\AudioToAudioChat')
+			&& $taskTypeId === \OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID;
+		$isAgencyAudioChat = class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentAudioInteraction')
+			&& $taskTypeId === \OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction::ID;
+		$isMultimodalChat = class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalChatWithTools')
+			&& $taskTypeId === \OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID;
+		$isMultimodalAgencyChat = class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction')
+			&& $taskTypeId === \OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID;
+
+		$taskOutput = $task->getOutput();
+
+		$message = new Message();
+		$message->setSessionId($sessionId);
+		$message->setOcpTaskId($task->getId());
+		$message->setRole(Message::ROLE_ASSISTANT);
+		$message->setTimestamp(time());
+		$sources = json_encode($taskOutput['sources'] ?? []);
+		$message->setSources($sources ?: '[]');
+		$message->setAttachments('[]');
+		if ($isAudioChat || $isAgencyAudioChat) {
+			$outputTranscript = trim($taskOutput['output_transcript'] ?? '');
+			$message->setContent($outputTranscript);
+			// agency might not return any output but just ask for confirmation
+			if ($outputTranscript !== '') {
+				$attachment = ['type' => 'Audio', 'file_id' => $taskOutput['output']];
+				if (isset($taskOutput['audio_id'])) {
+					$attachment['remote_audio_id'] = $taskOutput['audio_id'];
+					if (isset($taskOutput['audio_expires_at'])) {
+						$attachment['remote_audio_expires_at'] = $taskOutput['audio_expires_at'];
+					}
+				}
+				$message->setAttachments(json_encode([$attachment]));
+			}
+			// now we have the transcription of the user audio input
+			if (preg_match('/^chatty-llm:\d+:(\d+)$/', $customId, $matches)) {
+				$queryMessageId = (int)$matches[1];
+				$queryMessage = $this->messageMapper->getMessageById($sessionId, $queryMessageId);
+				$queryMessageContent = trim($taskOutput['input_transcript'] ?? '');
+				$queryMessage->setContent($queryMessageContent);
+				$this->messageMapper->update($queryMessage);
+				// update session title if it's the first human message (the session also contains a system message)
+				// and the user did not set a title manually while the response was generated:
+				// the title of an audio-first session stays empty until we have the transcript
+				$isFirstHumanMessage = !$this->messageMapper->hasHumanMessagesBefore($sessionId, $queryMessageId);
+				// read the title from the database, the user may have set one while the task was running
+				$currentTitle = $isFirstHumanMessage
+					? $this->sessionMapper->getUserSession($task->getUserId(), $sessionId)->getTitle()
+					: null;
+				if ($isFirstHumanMessage && trim($currentTitle ?? '') === '') {
+					$this->sessionMapper->updateSessionTitle($task->getUserId(), $sessionId, $this->chatService->truncateTitle($queryMessageContent));
+					// the frontend can only generate a title from a text message, generate it now that we have the transcript
+					if ($queryMessageContent !== '' && $this->chatService->isAutoTitleGenerationEnabled()) {
+						$this->scheduleTitleGeneration($task->getUserId(), $sessionId);
+					}
+				}
+			}
+		} else {
+			$content = trim($taskOutput['output'] ?? '');
+			$message->setContent($content);
+			$reasoning = trim($taskOutput['reasoning'] ?? '');
+			$message->setReasoning($reasoning);
+			// the task is not an audio one, but we might still need to Tts the answer
+			// if it is a response to a ContextAgentInteraction confirmation that was asked about an audio message
+			$this->runTtsIfNeeded($sessionId, $message, $taskTypeId, $task->getUserId());
+			if ($isMultimodalChat || $isMultimodalAgencyChat) {
+				$attachments = $taskOutput['output_attachments'] ?? [];
+				$attachments = array_map(function ($attachment) use ($task) {
+					return [
+						'type' => 'File',
+						'file_id' => $attachment,
+						'ocp_task_id' => $task->getId(),
+					];
+				}, $attachments);
+				$message->setAttachments(json_encode($attachments));
+			}
+		}
+		// best effort: a Stop accepted while the message was being built should
+		// not let the replacement commit and delete the original. The status
+		// read is not locked against the transaction below, so a cancel that
+		// lands in between still goes through and keeps the stored message.
+		try {
+			$taskEntity = $this->taskProcessingManager->getTask((int)$task->getId());
+		} catch (\Exception $e) {
+			return null;
+		}
+		if ($taskEntity->getStatus() !== Task::STATUS_RUNNING && $taskEntity->getStatus() !== Task::STATUS_SUCCESSFUL) {
+			return null;
+		}
+		// the insert, the deletion of the replaced message and the end of the
+		// persistence record stay atomic: the whole transaction is retried when
+		// a transient error rolls it back. A fresh entity is inserted each time,
+		// a rolled-back attempt would carry the id of the failed insert.
+		$storedMessage = null;
+		for ($attempt = 1; $attempt <= 3 && $storedMessage === null; $attempt++) {
+			$insert = clone $message;
+			try {
+				$this->db->beginTransaction();
+				// the persistence record doubles as the cancellation channel
+				// for a finished generation: an accepted Stop flags it, so the
+				// store aborts instead of replacing the original answer
+				try {
+					$persistence = $this->messagePersistenceMapper->getByTaskId((int)$task->getId());
+				} catch (\Throwable) {
+					$persistence = null;
+				}
+				if ($persistence === null || $persistence->getStatus() !== MessagePersistence::STATUS_PENDING) {
+					$this->db->rollBack();
+					// release the regeneration marker so the original answer stands
+					$this->messageMapper->clearReplacementTaskId($sessionId, (int)$task->getId());
+					return null;
+				}
+				$this->messageMapper->insert($insert);
+				$this->messageMapper->deleteByReplacementTaskId($sessionId, (int)$task->getId());
+				$this->messagePersistenceMapper->deleteByTaskId((int)$task->getId());
+				$this->db->commit();
+				$storedMessage = $insert;
+			} catch (\Throwable $e) {
+				if ($this->db->inTransaction()) {
+					$this->db->rollBack();
+				}
+				$this->logger->error('Failed to store the generated chat message', [
+					'exception' => $e,
+					'attempt' => $attempt,
+				]);
+			}
+		}
+		return $storedMessage;
+	}
+
+	/**
+	 * The outcome of a message that could not be stored is written on the
+	 * persistence record so check_generation can report a terminal failure,
+	 * and the marker of a message it was replacing is released. The task
+	 * itself keeps the status its provider gave it: it did finish, only the
+	 * storing failed.
+	 *
+	 * @param string|null $userId
+	 * @param int $sessionId
+	 * @param int $taskId
+	 * @return void
+	 */
+	private function failMessagePersistence(?string $userId, int $sessionId, int $taskId): void {
+		try {
+			$this->messagePersistenceMapper->markFailed($taskId);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to record a chat message persistence as failed', [
+				'exception' => $e,
+				'taskId' => $taskId,
+			]);
+		}
+		// free the original from a marker that will never be consumed
+		try {
+			$this->messageMapper->clearReplacementTaskId($sessionId, $taskId);
+		} catch (\Exception $e) {
+			$this->logger->warning('Failed to clear a chat regeneration marker', [
+				'exception' => $e,
+				'sessionId' => $sessionId,
+				'taskId' => $taskId,
+			]);
+		}
+		// in the team agent-as-a-user feature, a failure notice is posted in the
+		// team agent 1-1 conversation, like for a failed task
+		try {
+			$this->teamAgentTalkService->markGenerationFailed($userId, $sessionId);
+		} catch (\Throwable $e) {
+			$this->logger->error('Failed to mark the team agent message as failed in Talk', ['exception' => $e]);
+		}
+	}
+
+	/**
+	 * Whether the persistence of the given task was flagged cancelled: the
+	 * aborted store left the record so check_generation reports the stop.
+	 *
+	 * @param int $taskId
+	 * @return bool
+	 */
+	private function isMessagePersistenceCancelled(int $taskId): bool {
+		try {
+			return $this->messagePersistenceMapper->getByTaskId($taskId)->getStatus() === MessagePersistence::STATUS_CANCELLED;
+		} catch (\Throwable) {
+			return false;
 		}
 	}
 

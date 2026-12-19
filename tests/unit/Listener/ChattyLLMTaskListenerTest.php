@@ -11,6 +11,8 @@ namespace OCA\Assistant\Tests\Unit\Listener;
 
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Listener\ChattyLLMTaskListener;
@@ -20,8 +22,10 @@ use OCA\Assistant\Service\NotificationService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\IDBConnection;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
+use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
@@ -43,19 +47,25 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	private const TASK_ID = 91;
 
 	private MessageMapper&MockObject $messageMapper;
+	private MessagePersistenceMapper&MockObject $messagePersistenceMapper;
 	private SessionMapper&MockObject $sessionMapper;
+	private IDBConnection&MockObject $db;
 	private ChatService&MockObject $chatService;
 	private NotificationService&MockObject $notificationService;
 	private LoggerInterface&MockObject $logger;
+	private IManager&MockObject $taskProcessingManager;
 	private ChattyLLMTaskListener $listener;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->messageMapper = $this->createMock(MessageMapper::class);
+		$this->messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		$this->db = $this->createMock(IDBConnection::class);
 		$this->chatService = $this->createMock(ChatService::class);
 		$this->notificationService = $this->createMock(NotificationService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->taskProcessingManager = $this->createMock(IManager::class);
 
 		$session = new Session();
 		$session->setId(self::SESSION_ID);
@@ -82,13 +92,16 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	): void {
 		$this->listener = new ChattyLLMTaskListener(
 			$this->messageMapper,
+			$this->messagePersistenceMapper,
 			$sessionMapper ?? $this->sessionMapper,
+			$this->db,
 			$this->createMock(TaskProcessingService::class),
 			$teamAgentTalkService,
 			$assignmentsService ?? $this->createMock(AssignmentsService::class),
 			$this->logger,
 			$notificationService ?? $this->notificationService,
 			$this->chatService,
+			$this->taskProcessingManager,
 		);
 	}
 
@@ -114,11 +127,42 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->listener->handle($event);
 	}
 
+	/**
+	 * The listener checks the task status right before storing the message,
+	 * so a Stop accepted while it was built cancels the store
+	 */
+	private function mockTaskEntity(): Task {
+		$taskEntity = $this->makeTask();
+		$taskEntity->setStatus(Task::STATUS_SUCCESSFUL);
+		$this->taskProcessingManager->method('getTask')->willReturn($taskEntity);
+		return $taskEntity;
+	}
+
+	/**
+	 * The storing transaction re-reads the persistence record to catch a Stop
+	 * flagged while the message was built: still pending, so the store commits
+	 */
+	private function mockPendingPersistence(): void {
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$record->setSessionId(self::SESSION_ID);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
+	}
+
 	public function testMessageIsStored(): void {
 		$this->messageMapper->method('getMessageByTaskId')
 			->with(self::SESSION_ID, self::TASK_ID)
 			->willThrowException(new DoesNotExistException('Message not found'));
 		$storedMessage = null;
+		$this->messageMapper->expects($this->once())
+			->method('deleteByReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->db->expects($this->once())->method('beginTransaction');
+		$this->db->expects($this->once())->method('commit');
+		$this->db->expects($this->never())->method('rollBack');
 		$this->messageMapper->expects($this->once())
 			->method('insert')
 			->willReturnCallback(static function (Message $message) use (&$storedMessage): Message {
@@ -126,7 +170,25 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				$message->setId(3);
 				return $message;
 			});
+		// the persistence record opens when the listener starts and closes in
+		// the same transaction as the message insert
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('insertRecord')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('deleteByTaskId')
+			->with(self::TASK_ID);
+		// the transaction re-reads the record: a still pending one lets the store commit
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$record->setSessionId(self::SESSION_ID);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
 		$this->sessionMapper->expects($this->once())->method('update');
+		$this->mockTaskEntity();
+		$this->taskProcessingManager->expects($this->never())->method('setTaskStatus');
 
 		$this->handleTask();
 
@@ -137,6 +199,262 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
 	}
 
+	/**
+	 * A Stop accepted while the message is being built flags the persistence
+	 * record: the storing transaction aborts, nothing is inserted or deleted,
+	 * and the regeneration marker on the original is released
+	 */
+	public function testCancelledPersistenceAbortsTheStore(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('insertRecord')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$record->setSessionId(self::SESSION_ID);
+		$record->setStatus(MessagePersistence::STATUS_CANCELLED);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
+
+		$this->db->expects($this->once())->method('beginTransaction');
+		$this->db->expects($this->once())->method('rollBack');
+		$this->db->expects($this->never())->method('commit');
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->messageMapper->expects($this->never())->method('deleteByReplacementTaskId');
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		// a cancelled persistence is a clean stop: it is not marked failed
+		$this->messagePersistenceMapper->expects($this->never())->method('markFailed');
+		$this->sessionMapper->expects($this->never())->method('update');
+		$this->mockTaskEntity();
+
+		$this->handleTask();
+	}
+
+	/**
+	 * The unique task record makes a success event dispatched to two workers
+	 * safe: the second one cannot open the record and leaves the store to the first
+	 */
+	public function testDuplicateWorkerDoesNotStoreTheMessage(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messagePersistenceMapper->method('insertRecord')
+			->willThrowException(new \OCP\DB\Exception('duplicate task_id'));
+		$record = new MessagePersistence();
+		$record->setTaskId(self::TASK_ID);
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturn($record);
+
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$this->handleTask();
+	}
+
+	/**
+	 * Without its record nothing bounds a long post-processing for the poller:
+	 * the handler stops before building the message, but the failure path
+	 * still runs so the marker is freed and Talk is notified
+	 */
+	public function testUnwritablePersistenceRecordStopsTheHandling(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messagePersistenceMapper->expects($this->exactly(3))
+			->method('insertRecord')
+			->willThrowException(new \OCP\DB\Exception('database error'));
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->willThrowException(new DoesNotExistException('Record not found'));
+		$this->logger->expects($this->exactly(3))->method('error');
+
+		// no post-processing happens without the record, however slow it may be
+		$this->taskProcessingManager->expects($this->never())->method('getTask');
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->messagePersistenceMapper->expects($this->once())->method('markFailed');
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$this->handleTask();
+	}
+
+	/**
+	 * The claim can be acquired after the other worker committed: its reply is
+	 * the one to keep, the redundant record is released
+	 */
+	public function testDuplicateStoreAfterClaimIsSkipped(): void {
+		$this->messageMapper->expects($this->exactly(2))
+			->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willReturnOnConsecutiveCalls(
+				$this->throwException(new DoesNotExistException('Message not found')),
+				$this->returnValue(new Message()),
+			);
+		$this->messagePersistenceMapper->expects($this->once())->method('insertRecord');
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('deleteByTaskId')
+			->with(self::TASK_ID);
+
+		// no post-processing happens for a reply another worker already stored
+		$this->taskProcessingManager->expects($this->never())->method('getTask');
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$this->handleTask();
+	}
+
+	public function testFailedTaskClearsTheReplacementMarker(): void {
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+
+		$this->listener->handle(new TaskFailedEvent($this->makeTask(), 'failed'));
+	}
+
+	public function testReplacementDeletionFailureRollsBackTheInsert(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->expects($this->exactly(3))
+			->method('insert')
+			->willReturnCallback(static function (Message $message): Message {
+				$message->setId(3);
+				return $message;
+			});
+		$this->messageMapper->method('deleteByReplacementTaskId')
+			->willThrowException(new \OCP\DB\Exception('database error'));
+		$this->db->expects($this->exactly(3))->method('beginTransaction');
+		$this->db->expects($this->never())->method('commit');
+		$this->db->method('inTransaction')->willReturn(true);
+		$this->db->expects($this->exactly(3))->method('rollBack');
+		$this->logger->expects($this->exactly(3))->method('error');
+		$taskEntity = $this->mockTaskEntity();
+		// nothing was stored: the record carries the terminal failure so the
+		// poller stops waiting, the marker is released and the success
+		// bookkeeping is skipped. The task itself keeps its status.
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('insertRecord')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('markFailed')
+			->with(self::TASK_ID);
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->sessionMapper->expects($this->never())->method('update');
+		$this->notificationService->expects($this->never())->method('sendAssignmentNotification');
+		$this->taskProcessingManager->expects($this->never())->method('setTaskStatus');
+
+		$this->mockPendingPersistence();
+		$this->handleTask();
+
+		$this->assertSame(Task::STATUS_SUCCESSFUL, $taskEntity->getStatus());
+	}
+
+	public function testTransientStorageFailureIsRetried(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$inserts = 0;
+		$this->messageMapper->expects($this->exactly(2))
+			->method('insert')
+			->willReturnCallback(static function (Message $message) use (&$inserts): Message {
+				$inserts++;
+				$message->setId(3);
+				return $message;
+			});
+		$this->messageMapper->expects($this->exactly(2))
+			->method('deleteByReplacementTaskId')
+			->willReturnCallback(static function () use (&$inserts): void {
+				if ($inserts === 1) {
+					throw new \OCP\DB\Exception('deadlock');
+				}
+			});
+		$this->db->expects($this->exactly(2))->method('beginTransaction');
+		$this->db->expects($this->once())->method('commit');
+		$this->db->method('inTransaction')->willReturn(true);
+		$this->db->expects($this->once())->method('rollBack');
+		$this->logger->expects($this->once())->method('error');
+		// the record is opened once and closed by the transaction that commits
+		$this->messagePersistenceMapper->expects($this->once())->method('insertRecord');
+		$this->messagePersistenceMapper->expects($this->once())->method('deleteByTaskId');
+		$this->messagePersistenceMapper->expects($this->never())->method('markFailed');
+		$this->sessionMapper->expects($this->once())->method('update');
+		$this->mockTaskEntity();
+
+		$this->mockPendingPersistence();
+		$this->handleTask();
+	}
+
+	/**
+	 * A Stop accepted while the message was being built must not let the
+	 * replacement commit and delete the original
+	 */
+	public function testCancelledTaskDoesNotReplaceTheOriginal(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$cancelledEntity = $this->makeTask();
+		$cancelledEntity->setStatus(Task::STATUS_CANCELLED);
+		// the task is cancelled before the storage check
+		$this->taskProcessingManager->method('getTask')->willReturn($cancelledEntity);
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->messageMapper->expects($this->never())->method('deleteByReplacementTaskId');
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('markFailed')
+			->with(self::TASK_ID);
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$this->handleTask();
+
+		$this->assertSame(Task::STATUS_CANCELLED, $cancelledEntity->getStatus());
+	}
+
+	/**
+	 * A listener exit before the insert releases the marker so the original is
+	 * not stuck as being regenerated, and records the failure so polling
+	 * terminates
+	 */
+	public function testEarlyExitMarksThePersistenceFailedAndReleasesTheMarker(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->method('getMessageById')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('markFailed')
+			->with(self::TASK_ID);
+		$taskEntity = $this->mockTaskEntity();
+		$this->taskProcessingManager->expects($this->never())->method('setTaskStatus');
+
+		$task = new Task(
+			\OCP\TaskProcessing\TaskTypes\AudioToAudioChat::ID,
+			['input' => 1],
+			'assistant:chatty-llm',
+			'admin',
+			'chatty-llm:' . self::SESSION_ID . ':7',
+		);
+		$task->setId(self::TASK_ID);
+		$task->setOutput(['output' => 1, 'output_transcript' => 'reply', 'input_transcript' => 'question']);
+		$this->listener->handle(new TaskSuccessfulEvent($task));
+
+		$this->assertSame(Task::STATUS_SUCCESSFUL, $taskEntity->getStatus());
+	}
+
 	public function testMessageIsStoredOnlyOnce(): void {
 		$storedMessage = new Message();
 		$storedMessage->setSessionId(self::SESSION_ID);
@@ -144,6 +462,8 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->messageMapper->method('getMessageByTaskId')
 			->with(self::SESSION_ID, self::TASK_ID)
 			->willReturn($storedMessage);
+		// the message exists already, no persistence record is opened either
+		$this->messagePersistenceMapper->expects($this->never())->method('insertRecord');
 		$this->messageMapper->expects($this->never())->method('insert');
 		$this->sessionMapper->expects($this->never())->method('update');
 
@@ -208,6 +528,9 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				$message->setId(3);
 				return $message;
 			});
+		$taskEntity = $this->makeTask();
+		$taskEntity->setStatus(Task::STATUS_SUCCESSFUL);
+		$this->taskProcessingManager->method('getTask')->willReturn($taskEntity);
 	}
 
 	private function givenTeamAgentSession(SessionMapper&MockObject $sessionMapper, Session $session): void {
@@ -246,6 +569,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'input_transcript' => 'Hello team agent, what do you hear?',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -280,6 +604,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'input_transcript' => 'Hello team agent, what do you hear?',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -323,6 +648,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			'output' => 'Here is your image.',
 			'output_attachments' => [789, 790],
 		]);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -396,6 +722,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'conversation_token' => 'new-token',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -436,6 +763,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 				'conversation_token' => 'new-token',
 			],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 
@@ -489,6 +817,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			['input' => 'Make the weekly report', 'confirmation' => 0, 'conversation_token' => ''],
 			['output' => 'The result', 'actions' => '', 'conversation_token' => 'new-token'],
 		);
+		$this->mockPendingPersistence();
 		$this->listener->handle(new TaskSuccessfulEvent($task));
 	}
 

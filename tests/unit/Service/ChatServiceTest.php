@@ -20,6 +20,7 @@ use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IDateTimeZone;
 use OCP\IUserManager;
 use OCP\Server;
@@ -297,6 +298,7 @@ class ChatServiceTest extends TestCase {
 		}
 		$messages = $this->getAllMessages($session->getId());
 		$this->assertSame($answer->getId(), end($messages)->getId());
+		$this->assertNull(end($messages)->getReplacementTaskId());
 	}
 
 	public function testRegenerateMessageRefusesScheduledTaskRuns(): void {
@@ -338,6 +340,41 @@ class ChatServiceTest extends TestCase {
 
 		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
 		$this->assertNull($stored->getRoomToken());
+	}
+
+	public function testGetMessagesExcludesAMessageBeforeApplyingTheLimit(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$first = $this->createMessage($session->getId(), 'first');
+		$second = $this->createMessage($session->getId(), 'second');
+		$third = $this->createMessage($session->getId(), 'third');
+		$excluded = $this->createAssistantMessage($session->getId(), null, 'excluded');
+
+		$messages = $this->messageMapper->getMessages($session->getId(), 0, 2, '', $excluded->getId());
+
+		$this->assertSame([$second->getId(), $third->getId()], array_map(static function (Message $message): int {
+			return $message->getId();
+		}, $messages));
+	}
+
+	public function testReplacementTaskIdMarkerCanBeWrittenClearedAndDeleted(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$answer = $this->createAssistantMessage($session->getId(), null);
+		$replacementTaskId = 123456;
+
+		$answer->setReplacementTaskId($replacementTaskId);
+		$this->messageMapper->update($answer);
+		$this->assertSame($replacementTaskId, $this->messageMapper->getMessageById($session->getId(), $answer->getId())->getReplacementTaskId());
+
+		$this->messageMapper->clearReplacementTaskId($session->getId(), $replacementTaskId);
+		$this->assertNull($this->messageMapper->getMessageById($session->getId(), $answer->getId())->getReplacementTaskId());
+
+		$answer = $this->messageMapper->getMessageById($session->getId(), $answer->getId());
+		$answer->setReplacementTaskId($replacementTaskId);
+		$this->messageMapper->update($answer);
+		$this->messageMapper->deleteByReplacementTaskId($session->getId(), $replacementTaskId);
+
+		$this->expectException(DoesNotExistException::class);
+		$this->messageMapper->getMessageById($session->getId(), $answer->getId());
 	}
 
 	public function testDeleteSessions(): void {

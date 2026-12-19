@@ -86,10 +86,11 @@ class MessageMapper extends QBMapper {
 	 * @param int $cursor
 	 * @param int $limit
 	 * @param string $filterByRole Only include messages with this role (empty to include all)
+	 * @param int|null $excludeMessageId Exclude this message before applying the limit
 	 * @return list<Message>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getMessages(int $sessionId, int $cursor, int $limit, string $filterByRole = ''): array {
+	public function getMessages(int $sessionId, int $cursor, int $limit, string $filterByRole = '', ?int $excludeMessageId = null): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Message::$columns)
 			->from($this->getTableName())
@@ -99,6 +100,10 @@ class MessageMapper extends QBMapper {
 
 		if ($filterByRole !== '') {
 			$qb->andWhere($qb->expr()->eq('role', $qb->createPositionalParameter($filterByRole, IQueryBuilder::PARAM_STR)));
+		}
+
+		if ($excludeMessageId !== null) {
+			$qb->andWhere($qb->expr()->neq('id', $qb->createPositionalParameter($excludeMessageId, IQueryBuilder::PARAM_INT)));
 		}
 
 		if ($limit > 0) {
@@ -270,6 +275,42 @@ class MessageMapper extends QBMapper {
 			$qb->setParameter('ids', $chunk, IQueryBuilder::PARAM_INT_ARRAY);
 			$qb->executeStatement();
 		}
+	}
+
+	/**
+	 * Delete the message whose regeneration replacement is the given task.
+	 * A missing marker is not an error: the task may have been cancelled or the user may have deleted the message.
+	 *
+	 * @param int $sessionId
+	 * @param int $replacementTaskId
+	 * @return void
+	 * @throws Exception
+	 */
+	public function deleteByReplacementTaskId(int $sessionId, int $replacementTaskId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('replacement_task_id', $qb->createPositionalParameter($replacementTaskId, IQueryBuilder::PARAM_INT)));
+
+		$qb->executeStatement();
+	}
+
+	/**
+	 * Clear the regeneration marker of a failed replacement task.
+	 *
+	 * @param int $sessionId
+	 * @param int $replacementTaskId
+	 * @return void
+	 * @throws Exception
+	 */
+	public function clearReplacementTaskId(int $sessionId, int $replacementTaskId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('replacement_task_id', $qb->createPositionalParameter(null, IQueryBuilder::PARAM_NULL))
+			->where($qb->expr()->eq('session_id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('replacement_task_id', $qb->createPositionalParameter($replacementTaskId, IQueryBuilder::PARAM_INT)));
+
+		$qb->executeStatement();
 	}
 
 	/**
