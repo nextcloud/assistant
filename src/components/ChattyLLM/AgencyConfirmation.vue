@@ -9,7 +9,8 @@
 			<span>
 				{{ t('assistant', 'The Assistant wants to perform sensitive actions on your behalf.') }}
 			</span>
-			<AgencyActions :actions="actions" />
+			<AgencyActions :actions="actions"
+				@review-loading="reviewLoading = $event" />
 			<div class="footer">
 				<div class="footer-left">
 					<NcPopover v-if="radiusInfo">
@@ -98,6 +99,7 @@
 					</template>
 				</NcButton>
 				<NcButton variant="primary"
+					:disabled="reviewLoading"
 					@click="$emit('confirm')">
 					{{ t('assistant', 'Confirm those actions') }}
 					<template #icon>
@@ -209,6 +211,14 @@ export default {
 		'confirm',
 		'reject',
 	],
+
+	data: () => {
+		return {
+			// an action's reviewable content is still loading: approving
+			// before it settles would bypass the content review
+			reviewLoading: false,
+		}
+	},
 
 	computed: {
 		hint() {

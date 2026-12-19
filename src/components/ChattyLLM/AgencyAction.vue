@@ -23,6 +23,12 @@
 			class="highlighted">
 			<strong>{{ getHighlightName(argName) }}:</strong> {{ getParamValue(argValue) }}
 		</span>
+		<!-- a whole-content replacement is reviewed as a diff, not as raw text -->
+		<AgencyContentDiff v-if="diffVisible"
+			:rows="diff?.rows ?? []"
+			:added="diff?.added ?? 0"
+			:removed="diff?.removed ?? 0"
+			:loading="diffLoading" />
 		<span v-for="(argValue, argName) in previewArguments"
 			ref="params"
 			:key="argName"
@@ -61,6 +67,11 @@
 			<div :class="{ 'details-arguments': isGrouped }"
 				:role="isGrouped ? 'group' : undefined"
 				:aria-label="isGrouped ? t('assistant', 'Parameters') : undefined">
+				<AgencyContentDiff v-if="diffVisible"
+					:rows="diff?.rows ?? []"
+					:added="diff?.added ?? 0"
+					:removed="diff?.removed ?? 0"
+					:loading="diffLoading" />
 				<p v-for="(argValue, argName) in restArguments"
 					:key="argName"
 					class="details-param">
@@ -105,6 +116,10 @@ import {
 	mdiUpload,
 } from '@mdi/js'
 import ArrowExpandIcon from 'vue-material-design-icons/ArrowExpand.vue'
+
+import AgencyContentDiff from './AgencyContentDiff.vue'
+
+import { getContentReplacement, buildContentDiff } from '../../utils/actionDiff.js'
 
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -228,6 +243,10 @@ const highlightNames = {
 	name: t('assistant', 'Name'),
 }
 
+// bounds the whole preview read (metadata + file fetches): past it the read
+// aborts, the approval hold is released and the raw-content fallback shows
+const DIFF_READ_TIMEOUT_MS = 15000
+
 export default {
 	name: 'AgencyAction',
 
@@ -236,6 +255,7 @@ export default {
 		NcButton,
 		NcDialog,
 		ArrowExpandIcon,
+		AgencyContentDiff,
 	},
 
 	props: {
@@ -245,10 +265,19 @@ export default {
 		},
 	},
 
+	emits: [
+		// whether a content the confirmation shows is still being fetched:
+		// a supported replacement under load must hold the approval back
+		'review-loading',
+	],
+
 	data: () => {
 		return {
 			detailsOpen: false,
 			hasTruncatedParams: false,
+			diff: null,
+			diffLoading: false,
+			diffFailed: false,
 		}
 	},
 
@@ -286,18 +315,30 @@ export default {
 		isGrouped() {
 			return this.labels !== null || Object.keys(this.highlightedArguments).length > 0
 		},
+		// a whole-content replacement (upload_file, update_page_content) is
+		// reviewed as a diff instead of the raw replacement text
+		contentReplacement() {
+			return getContentReplacement(this.action)
+		},
+		diffVisible() {
+			return this.contentReplacement !== null && (this.diffLoading || (this.diff !== null && !this.diffFailed))
+		},
 		previewArguments() {
 			if (this.isGrouped) {
 				return {}
 			}
-			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
+			return Object.fromEntries(Object.entries(this.action.args)
+				.filter(([argName]) => !(this.diffVisible && argName === 'content'))
+				.slice(0, maxDisplayedArgs))
 		},
 		restArguments() {
 			return Object.fromEntries(Object.entries(this.action.args)
-				.filter(([argName]) => !Object.hasOwn(this.highlightedArguments, argName)))
+				.filter(([argName]) => !Object.hasOwn(this.highlightedArguments, argName))
+				.filter(([argName]) => !(this.diffVisible && argName === 'content')))
 		},
 		shownArgsCount() {
 			return Object.keys(this.previewArguments).length + Object.keys(this.highlightedArguments).length
+				+ (this.diffVisible ? 1 : 0)
 		},
 		hiddenArgsCount() {
 			return Object.keys(this.action.args).length - this.shownArgsCount
@@ -313,14 +354,36 @@ export default {
 		},
 	},
 
+	watch: {
+		// another action on the same card needs its own read
+		contentReplacement(replacement, previous) {
+			if (replacement === previous) {
+				return
+			}
+			this.diffAbortController?.abort()
+			this.diffAbortController = undefined
+			this.diff = null
+			this.diffFailed = false
+			this.loadDiff()
+		},
+	},
+
 	mounted() {
 		// the observer callback also runs once right after observe(), which covers the initial render
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
 		this.resizeObserver.observe(this.$el)
+		this.loadDiff()
 	},
 
 	beforeUnmount() {
 		this.resizeObserver?.disconnect()
+		this.diffAbortController?.abort()
+		if (this.diffLoading) {
+			// the load's rejection resolves after the unmount, so its
+			// review-loading event would never be delivered: release the
+			// approval hold synchronously
+			this.$emit('review-loading', false)
+		}
 	},
 
 	methods: {
@@ -353,6 +416,47 @@ export default {
 				this.hasTruncatedParams = (this.$refs.params?.some(el => el.scrollWidth > el.clientWidth) ?? false)
 					|| (this.$refs.highlighted?.some(el => el.scrollHeight > el.clientHeight) ?? false)
 			})
+		},
+		async loadDiff() {
+			const replacement = this.contentReplacement
+			if (replacement === null) {
+				if (this.diffLoading) {
+					this.diffLoading = false
+					this.$emit('review-loading', false)
+				}
+				return
+			}
+			// a later load supersedes a pending one: its late settle must not
+			// release the fresh hold, flag a failure or overwrite the new diff
+			const controller = new AbortController()
+			this.diffAbortController = controller
+			let timedOut = false
+			// a read that never settles must still release the approval hold:
+			// the timeout bounds the whole fetch, not each axios call in it
+			const timeoutId = window.setTimeout(() => {
+				timedOut = true
+				controller.abort()
+			}, DIFF_READ_TIMEOUT_MS)
+			this.diffLoading = true
+			this.$emit('review-loading', true)
+			try {
+				const oldContent = await replacement.fetchOldContent(controller.signal)
+				if (controller !== this.diffAbortController) {
+					return
+				}
+				this.diff = buildContentDiff(oldContent, replacement.newContent)
+			} catch {
+				// an aborted read is the card unmounting, not a failed one
+				if (controller === this.diffAbortController && (timedOut || !controller.signal.aborted)) {
+					this.diffFailed = true
+				}
+			} finally {
+				window.clearTimeout(timeoutId)
+				if (controller === this.diffAbortController) {
+					this.diffLoading = false
+					this.$emit('review-loading', false)
+				}
+			}
 		},
 	},
 }
