@@ -96,6 +96,26 @@ class MessagePersistenceMapper extends QBMapper {
 	}
 
 	/**
+	 * Delete the record only while it still carries the expected status: a
+	 * concurrent flag (a Stop flipping it to cancelled, a retry marking it
+	 * failed) loses the row to the status condition, and the caller aborts
+	 * instead of erasing a decision it did not see.
+	 *
+	 * @param int $taskId
+	 * @param string $status
+	 * @return bool true when a record in the expected status was deleted
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteByTaskIdIfStatus(int $taskId, string $status): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('task_id', $qb->createPositionalParameter($taskId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createPositionalParameter($status, IQueryBuilder::PARAM_STR)));
+
+		return $qb->executeStatement() > 0;
+	}
+
+	/**
 	 * Record the terminal outcome of a persistence whose retries are
 	 * exhausted: the task stays untouched, check_generation reads the record.
 	 *

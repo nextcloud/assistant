@@ -1663,13 +1663,18 @@ export default {
 					const olderMessages = (this.messages ?? []).filter((message) => message.id < oldestLatestMessageId
 						&& (message.replacement_task_id === null || !replacedTaskIds.has(message.replacement_task_id))
 						&& !this.deletedMessageIds.has(message.id))
-					// the merged-out messages were fetched rows the server deleted:
-					// the older-page offset moves with them
+					// the merged-out messages were fetched rows the server deleted,
+					// and rows the page brings that the list did not have shift the
+					// window too: the older-page offset moves with both
 					const mergedIds = new Set([...olderMessages, ...latestMessages].map((message) => message.id))
+					const fetchedIds = new Set((this.messages ?? [])
+						.filter((message) => !this.pendingOptimisticMessages.has(message))
+						.map((message) => message.id))
 					const droppedFetchedCount = (this.messages ?? [])
 						.filter((message) => !this.pendingOptimisticMessages.has(message) && !mergedIds.has(message.id))
 						.length
-					this.msgCursor = Math.max(0, this.msgCursor - droppedFetchedCount)
+					const addedFetchedCount = latestMessages.filter((message) => !fetchedIds.has(message.id)).length
+					this.msgCursor = Math.max(0, this.msgCursor + addedFetchedCount - droppedFetchedCount)
 					this.messages = [...olderMessages, ...latestMessages, ...pendingOptimistic]
 					return
 				} catch (error) {
