@@ -525,17 +525,20 @@ class ChattyLLMTaskListener implements IEventListener {
 					$this->messageMapper->clearReplacementTaskId($sessionId, (int)$task->getId());
 					return null;
 				}
-				// a Stop accepted between the re-read and this point already
-				// flipped the record: the conditional delete loses it and the
-				// store aborts, so the cancelled tombstone outlives the abort
-				// and check_generation still reports the stop
+				$this->messageMapper->insert($insert);
+				$this->messageMapper->deleteByReplacementTaskId($sessionId, (int)$task->getId());
+				// The record claim comes last so the locks line up with session
+				// deletion (messages before task bookkeeping): acquiring them in
+				// the opposite order could deadlock with deleteSessions. A Stop
+				// accepted between the re-read and this point already flipped
+				// the record: the conditional delete loses it and the rollback
+				// undoes the writes above, so the cancelled tombstone outlives
+				// the abort and check_generation still reports the stop
 				if (!$this->messagePersistenceMapper->deleteByTaskIdIfStatus((int)$task->getId(), MessagePersistence::STATUS_PENDING)) {
 					$this->db->rollBack();
 					$this->messageMapper->clearReplacementTaskId($sessionId, (int)$task->getId());
 					return null;
 				}
-				$this->messageMapper->insert($insert);
-				$this->messageMapper->deleteByReplacementTaskId($sessionId, (int)$task->getId());
 				$this->db->commit();
 				$storedMessage = $insert;
 			} catch (\Throwable $e) {
