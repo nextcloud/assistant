@@ -130,6 +130,46 @@ class ChattyLLMControllerTest extends TestCase {
 		$this->assertSame(['error' => 'session_already_thinking'], $response->getData());
 	}
 
+	/**
+	 * A poll that misses both the message and the record right at the end of
+	 * the grace window can still be early: the worker may have claimed the
+	 * record between the two reads. Its outcome, not the grace, applies.
+	 */
+	public function testCheckMessageGenerationHonoursAClaimAcquiredAtTheBoundary(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+
+		$task = new Task('core:text2text', ['input' => 'hi'], 'assistant:chatty-llm', 'alice', 'chatty-llm:7');
+		$task->setId(123);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$task->setEndedAt(time() - 400);
+		$taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$taskProcessingManager->method('getUserTask')->with(123, 'alice')->willReturn($task);
+
+		$messageMapper = $this->createMock(MessageMapper::class);
+		$messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('not stored'));
+
+		$record = new MessagePersistence();
+		$record->setSessionId(7);
+		$record->setTaskId(123);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$record->setCreatedAt(time());
+		$messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		// the first read misses the record, the re-read after the grace sees it
+		$messagePersistenceMapper->method('getByTaskId')
+			->willReturnOnConsecutiveCalls(
+				$this->throwException(new DoesNotExistException('no record')),
+				$this->returnValue($record),
+			);
+
+		$controller = $this->makeControllerWith($sessionMapper, $taskProcessingManager, $messagePersistenceMapper, $messageMapper);
+		$response = $controller->checkMessageGenerationTask(123, 7);
+
+		$this->assertSame(Http::STATUS_EXPECTATION_FAILED, $response->getStatus());
+		$this->assertSame(Task::STATUS_SUCCESSFUL, $response->getData()['task_status']);
+	}
+
 	private function makeControllerWith(
 		SessionMapper&MockObject $sessionMapper,
 		ITaskProcessingManager&MockObject $taskProcessingManager,

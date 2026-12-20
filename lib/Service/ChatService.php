@@ -57,6 +57,10 @@ class ChatService {
 
 	public const EXPORT_BASENAME_MAX_BYTES = 200;
 
+	// seconds a scheduling call waits for a message persistence record to be
+	// released before reporting the session as busy
+	private const PERSISTENCE_DRAIN_WAIT_SECONDS = 10;
+
 	public function __construct(
 		private readonly IUserManager $userManager,
 		private readonly IAppConfig $appConfig,
@@ -1625,15 +1629,25 @@ class ChatService {
 		}
 		// a successful task keeps its status while the listener stores its
 		// message: a fresh pending record means that persistence is still
-		// running, and a new generation would overwrite its regeneration marker
-		try {
-			$persistence = $this->messagePersistenceMapper->getActiveBySessionId($sessionId);
-		} catch (Exception $e) {
-			throw new InternalException(previous: $e);
+		// running, and a new generation would overwrite its regeneration
+		// marker. The record usually clears within seconds, so wait for it in
+		// a bounded window instead of failing a message that arrived just
+		// then; only a persistence that is still open after the wait is
+		// reported as busy.
+		for ($attempt = 0; $attempt <= self::PERSISTENCE_DRAIN_WAIT_SECONDS; $attempt++) {
+			try {
+				$persistence = $this->messagePersistenceMapper->getActiveBySessionId($sessionId);
+			} catch (Exception $e) {
+				throw new InternalException(previous: $e);
+			}
+			if ($persistence === null) {
+				return;
+			}
+			if ($attempt < self::PERSISTENCE_DRAIN_WAIT_SECONDS) {
+				sleep(1);
+			}
 		}
-		if ($persistence !== null) {
-			throw new BadRequestException('session_already_thinking');
-		}
+		throw new BadRequestException('session_already_thinking');
 	}
 
 	/**
