@@ -108,12 +108,25 @@ export default {
 	&__sources {
 		display: flex;
 		flex-direction: column;
+		width: 100%;
 
 		:deep(.v-select) {
-			min-width: 400px !important;
+			min-width: min(400px, 100%) !important;
+			margin-inline: 0 !important;
 
-			> div {
+			.vs__dropdown-toggle {
+				max-height: min(240px, 35vh);
+				overflow-y: auto !important;
+				padding-inline-end: var(--default-grid-baseline) !important;
 				border: 2px solid var(--color-primary-element) !important;
+			}
+
+			.vs__selected {
+				height: auto;
+			}
+
+			.vs__selected ~ .vs__search {
+				overflow: clip;
 			}
 
 			.avatardiv {
@@ -136,6 +149,7 @@ export default {
 
 		.multiselect-name {
 			margin-left: 8px;
+			overflow-wrap: anywhere;
 		}
 	}
 }
