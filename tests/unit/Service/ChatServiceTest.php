@@ -13,6 +13,8 @@ use OC\TaskProcessing\Db\Task as TaskEntity;
 use OC\TaskProcessing\Db\TaskMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\BadRequestException;
@@ -308,6 +310,33 @@ class ChatServiceTest extends TestCase {
 		$messages = $this->getAllMessages($session->getId());
 		$this->assertSame($answer->getId(), end($messages)->getId());
 		$this->assertNull(end($messages)->getReplacementTaskId());
+	}
+
+	/**
+	 * A pending record older than its bound is a dead worker's leftover, not
+	 * a live persistence: the session schedules generations again
+	 */
+	public function testStalePersistenceRecordDoesNotBlockRegeneration(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId());
+		$answer = $this->createAssistantMessage($session->getId(), null);
+
+		$record = new MessagePersistence();
+		$record->setSessionId($session->getId());
+		$record->setTaskId(999999);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$record->setCreatedAt(time() - MessagePersistence::PENDING_MAX_AGE_SECONDS - 60);
+		Server::get(MessagePersistenceMapper::class)->insert($record);
+
+		// no session_already_thinking: the stale record does not even start
+		// the drain wait. Scheduling goes on and may fail on the test setup's
+		// missing provider — never on the stale record
+		try {
+			$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $answer->getId());
+		} catch (BadRequestException $e) {
+			$this->assertNotSame('session_already_thinking', $e->getMessage());
+		} catch (\Exception) {
+		}
 	}
 
 	public function testRegenerateMessageRefusesScheduledTaskRuns(): void {

@@ -478,6 +478,9 @@ export default {
 			pendingCancelSeq: null,
 			generationRequestSeq: 0,
 			sessionActivationSeq: 0,
+			// human messages pushed locally whose PUT is still in flight: a
+			// reconciliation keeps them and the PUT result targets them
+			pendingOptimisticMessages: new Set(),
 			// notify-when-ready toggle state of the tracked generation task
 			isNotifyEnabled: false,
 			// one toggle request at a time: overlapping requests could complete out
@@ -779,6 +782,9 @@ export default {
 			// a session activation in between (A -> B -> A) makes this run stale:
 			// it must not touch the state of the newer activation
 			const activationSeq = this.sessionActivationSeq
+			// a generation scheduled while this check is in flight owns the
+			// loading flags: the sequence tells it apart from an idle session
+			const generationSeq = this.generationRequestSeq
 			let checkTaskId = null
 			try {
 				if (this.active?.id === null || this.active?.id !== sessionId) {
@@ -887,7 +893,7 @@ export default {
 				// check was running keeps its tracking and its loading flags
 				if (this.sessionActivationSeq === activationSeq) {
 					const ownsGeneration = this.generationTaskId === checkTaskId
-					if (ownsGeneration || this.generationTaskId === null) {
+					if (ownsGeneration || (this.generationTaskId === null && this.generationRequestSeq === generationSeq)) {
 						if (ownsGeneration) {
 							this.generationTaskId = null
 						}
@@ -1064,10 +1070,12 @@ export default {
 				this.markAgencyAnswered()
 			}
 
-			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
+			const optimisticMessage = { role, content, timestamp, session_id: this.active.id, attachments }
+			this.messages.push(optimisticMessage)
+			this.pendingOptimisticMessages.add(optimisticMessage)
 			this.chatContent = ''
 			this.scrollToLastMessage()
-			await this.newMessage(role, content, timestamp, this.active.id, attachments)
+			await this.newMessage(role, content, timestamp, this.active.id, attachments, true, null, optimisticMessage)
 		},
 
 		async handleSubmitAudio(fileId) {
@@ -1087,10 +1095,12 @@ export default {
 				this.markAgencyAnswered()
 			}
 
-			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
+			const optimisticMessage = { role, content, timestamp, session_id: this.active.id, attachments }
+			this.messages.push(optimisticMessage)
+			this.pendingOptimisticMessages.add(optimisticMessage)
 			this.chatContent = ''
 			this.scrollToLastMessage()
-			await this.newMessage(role, content, timestamp, this.active.id, attachments)
+			await this.newMessage(role, content, timestamp, this.active.id, attachments, true, null, optimisticMessage)
 		},
 
 		async onExportSession() {
@@ -1628,9 +1638,16 @@ export default {
 							latestMessages[completedMessageIndex] = completedMessage
 						}
 					}
+					// an optimistic prompt whose PUT is still in flight is not in
+					// the page and has no id: it survives the merge as itself,
+					// unless the page already carries its stored copy
+					const pendingOptimistic = (this.messages ?? [])
+						.filter((message) => this.pendingOptimisticMessages.has(message))
+						.filter((pending) => !latestMessages.some((message) => message.role === pending.role
+							&& message.content === pending.content && message.timestamp === pending.timestamp))
 
 					if (latestMessages.length === 0) {
-						this.messages = []
+						this.messages = pendingOptimistic
 						return
 					}
 
@@ -1646,7 +1663,14 @@ export default {
 					const olderMessages = (this.messages ?? []).filter((message) => message.id < oldestLatestMessageId
 						&& (message.replacement_task_id === null || !replacedTaskIds.has(message.replacement_task_id))
 						&& !this.deletedMessageIds.has(message.id))
-					this.messages = [...olderMessages, ...latestMessages]
+					// the merged-out messages were fetched rows the server deleted:
+					// the older-page offset moves with them
+					const mergedIds = new Set([...olderMessages, ...latestMessages].map((message) => message.id))
+					const droppedFetchedCount = (this.messages ?? [])
+						.filter((message) => !this.pendingOptimisticMessages.has(message) && !mergedIds.has(message.id))
+						.length
+					this.msgCursor = Math.max(0, this.msgCursor - droppedFetchedCount)
+					this.messages = [...olderMessages, ...latestMessages, ...pendingOptimistic]
 					return
 				} catch (error) {
 					// retry once: a single failed request must not discard the
@@ -1746,7 +1770,7 @@ export default {
 			}
 		},
 
-		async newMessage(role, content, timestamp, sessionId, attachments = null, replaceLastMessage = true, agencyConfirm = null) {
+		async newMessage(role, content, timestamp, sessionId, attachments = null, replaceLastMessage = true, agencyConfirm = null, optimisticMessage = null) {
 			try {
 				this.loading.newHumanMessage = true
 				const firstHumanMessage = this.messages.length === 1 && this.messages[0].role === Roles.HUMAN
@@ -1763,12 +1787,29 @@ export default {
 				console.debug('newMessage response:', newMessageResponseData)
 				this.loading.newHumanMessage = false
 
-				// we need the ID of the messages, even right after they have been added
-				this.messages[this.messages.length - 1].id = newMessageResponseData.id
-
-				if (replaceLastMessage) {
-					// replace the last message with the response that contains the id
-					this.messages[this.messages.length - 1] = newMessageResponseData
+				// we need the ID of the messages, even right after they have been added.
+				// The result applies to the optimistic message itself: a reconciliation
+				// that ran while the PUT was pending may have moved it off the last row.
+				if (optimisticMessage !== null) {
+					this.pendingOptimisticMessages.delete(optimisticMessage)
+					const optimisticIndex = this.messages.indexOf(optimisticMessage)
+					if (optimisticIndex === -1) {
+						// a reconciliation dropped the optimistic copy: the stored
+						// message is pushed back where the refresh left the list
+						if (!this.messages.some((message) => message.id === newMessageResponseData.id)) {
+							this.messages.push(newMessageResponseData)
+						}
+					} else if (replaceLastMessage) {
+						this.messages[optimisticIndex] = newMessageResponseData
+					} else {
+						this.messages[optimisticIndex].id = newMessageResponseData.id
+					}
+				} else {
+					this.messages[this.messages.length - 1].id = newMessageResponseData.id
+					if (replaceLastMessage) {
+						// replace the last message with the response that contains the id
+						this.messages[this.messages.length - 1] = newMessageResponseData
+					}
 				}
 
 				if (firstHumanMessage) {
@@ -1890,7 +1931,7 @@ export default {
 				// this one (or started after its scheduling failed) keeps its
 				// tracking and its loading flags
 				const ownsGeneration = (taskId !== null && this.generationTaskId === taskId)
-					|| (taskId === null && this.generationTaskId === null)
+					|| (taskId === null && this.generationTaskId === null && this.generationRequestSeq === requestSeq)
 				if (ownsGeneration) {
 					if (taskId !== null) {
 						this.generationTaskId = null
@@ -1965,7 +2006,7 @@ export default {
 				// this one (or started after its scheduling failed) keeps its
 				// tracking and its loading flags
 				const ownsGeneration = (taskId !== null && this.generationTaskId === taskId)
-					|| (taskId === null && this.generationTaskId === null)
+					|| (taskId === null && this.generationTaskId === null && this.generationRequestSeq === requestSeq)
 				if (ownsGeneration) {
 					if (taskId !== null) {
 						this.generationTaskId = null

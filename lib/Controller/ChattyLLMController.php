@@ -706,6 +706,22 @@ class ChattyLLMController extends OCSController {
 						return new JSONResponse($this->messageToJson($message, $sessionId));
 					} catch (DoesNotExistException) {
 					}
+					// a worker may also have claimed the record between our two
+					// reads: reporting a failure while it is still building the
+					// reply would be wrong, so its outcome applies instead
+					try {
+						$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+						if ($persistence->getStatus() === MessagePersistence::STATUS_PENDING) {
+							return new JSONResponse(['task_status' => $task->getstatus()], Http::STATUS_EXPECTATION_FAILED);
+						}
+						if ($persistence->getStatus() === MessagePersistence::STATUS_CANCELLED) {
+							return new JSONResponse([
+								'error' => 'task_failed_or_canceled',
+								'task_status' => Task::STATUS_CANCELLED,
+							], Http::STATUS_BAD_REQUEST);
+						}
+					} catch (DoesNotExistException) {
+					}
 					$this->logger->warning('No chat message was stored for a successful task', [
 						'taskId' => $taskId,
 						'sessionId' => $sessionId,

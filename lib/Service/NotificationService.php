@@ -174,11 +174,13 @@ class NotificationService {
 		$manager->notify($notification);
 	}
 
-	public function sendAssignmentNotification(?string $userId, Task $task, Session $session): void {
+	public function sendAssignmentNotification(?string $userId, Task $task, Session $session, ?bool $taskSuccessful = null): void {
 		if ($userId === null) {
 			return;
 		}
-		$taskSuccessful = $task->getStatus() === Task::STATUS_SUCCESSFUL;
+		// a caller that knows the run failed after the task status was fixed
+		// (e.g. its message could not be stored) passes the outcome itself
+		$taskSuccessful ??= $task->getStatus() === Task::STATUS_SUCCESSFUL;
 		$pendingActions = $session->getAgencyPendingActions();
 
 		$params = [

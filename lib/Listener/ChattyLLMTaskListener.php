@@ -179,7 +179,7 @@ class ChattyLLMTaskListener implements IEventListener {
 			if ($claim === null) {
 				// the record could not be written at all: run the failure path
 				// anyway so the regeneration marker is freed and Talk is told
-				$this->failMessagePersistence($task->getUserId(), $sessionId, (int)$task->getId());
+				$this->failMessagePersistence($task, $sessionId);
 				return;
 			}
 			if (!$claim) {
@@ -201,6 +201,16 @@ class ChattyLLMTaskListener implements IEventListener {
 				return;
 			} catch (DoesNotExistException) {
 				// no stored reply yet: continue with the normal handling
+			} catch (\Throwable $e) {
+				// this worker holds the claim: a failed lookup must not leave
+				// the record pending, it would block the session for its
+				// whole bound
+				$this->logger->error('Failed to recheck a stored chat message while holding its persistence record', [
+					'exception' => $e,
+					'taskId' => $task->getId(),
+				]);
+				$this->failMessagePersistence($task, $sessionId);
+				return;
 			}
 
 			$isAgency = class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentInteraction')
@@ -253,7 +263,7 @@ class ChattyLLMTaskListener implements IEventListener {
 				// a flagged record is a clean stop, not a failed store: the
 				// cancellation is what check_generation reports
 				if (!$this->isMessagePersistenceCancelled((int)$task->getId())) {
-					$this->failMessagePersistence($task->getUserId(), $sessionId, (int)$task->getId());
+					$this->failMessagePersistence($task, $sessionId);
 				}
 				return;
 			}
@@ -472,10 +482,22 @@ class ChattyLLMTaskListener implements IEventListener {
 		// not let the replacement commit and delete the original. The status
 		// read is not locked against the transaction below, so a cancel that
 		// lands in between still goes through and keeps the stored message.
-		try {
-			$taskEntity = $this->taskProcessingManager->getTask((int)$task->getId());
-		} catch (\Exception $e) {
-			return null;
+		// A transient read failure gets one retry: a single flake must not
+		// discard a reply the next transaction would have stored.
+		$taskEntity = null;
+		for ($attempt = 1; $attempt <= 2 && $taskEntity === null; $attempt++) {
+			try {
+				$taskEntity = $this->taskProcessingManager->getTask((int)$task->getId());
+			} catch (\Exception $e) {
+				if ($attempt === 2) {
+					$this->logger->warning('Could not re-read a chat task before storing its message', [
+						'exception' => $e,
+						'taskId' => $task->getId(),
+					]);
+					return null;
+				}
+				usleep(200000);
+			}
 		}
 		if ($taskEntity->getStatus() !== Task::STATUS_RUNNING && $taskEntity->getStatus() !== Task::STATUS_SUCCESSFUL) {
 			return null;
@@ -533,7 +555,9 @@ class ChattyLLMTaskListener implements IEventListener {
 	 * @param int $taskId
 	 * @return void
 	 */
-	private function failMessagePersistence(?string $userId, int $sessionId, int $taskId): void {
+	private function failMessagePersistence(Task $task, int $sessionId): void {
+		$taskId = (int)$task->getId();
+		$userId = $task->getUserId();
 		try {
 			$this->messagePersistenceMapper->markFailed($taskId);
 		} catch (\Throwable $e) {
@@ -558,6 +582,21 @@ class ChattyLLMTaskListener implements IEventListener {
 			$this->teamAgentTalkService->markGenerationFailed($userId, $sessionId);
 		} catch (\Throwable $e) {
 			$this->logger->error('Failed to mark the team agent message as failed in Talk', ['exception' => $e]);
+		}
+		// the task itself stayed successful, so a notify-enabled web assignment
+		// would silently miss its reply: report the store failure like a
+		// failed task does
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+			if ($session->getAssignmentId() !== null && $session->getRequesterUserId() === null) {
+				$this->notificationService->sendAssignmentNotification($userId, $task, $session, false);
+			}
+		} catch (\Throwable $e) {
+			$this->logger->error('Failed to send the persistence failure notification of a chat assignment', [
+				'exception' => $e,
+				'sessionId' => $sessionId,
+				'taskId' => $taskId,
+			]);
 		}
 	}
 

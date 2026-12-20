@@ -338,6 +338,63 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->handleTask();
 	}
 
+	/**
+	 * The second message lookup can fail for another reason than a missing
+	 * row while this worker owns the record: the claim is released as failed
+	 * so the session is not blocked by a record nobody works on
+	 */
+	public function testFailedMessageLookupReleasesTheClaim(): void {
+		$this->messageMapper->expects($this->exactly(2))
+			->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willReturnOnConsecutiveCalls(
+				$this->throwException(new DoesNotExistException('Message not found')),
+				$this->throwException(new \OCP\DB\Exception('database error')),
+			);
+		$this->messagePersistenceMapper->expects($this->once())->method('insertRecord');
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('markFailed')
+			->with(self::TASK_ID);
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->sessionMapper->expects($this->never())->method('update');
+
+		$this->handleTask();
+	}
+
+	/**
+	 * A notify-enabled assignment ordered on the web has no Talk fallback:
+	 * the store failure is notified like a failed task, with the failure
+	 * subject even though the task itself stayed successful
+	 */
+	public function testStorageFailureNotifiesAWebAssignment(): void {
+		$session = new Session();
+		$session->setId(self::SESSION_ID);
+		$session->setUserId('admin');
+		$session->setAssignmentId(42);
+		$session->setRequesterUserId(null);
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('getUserSession')->willReturn($session);
+		$this->rebuildListener($this->createMock(TeamAgentTalkService::class), $sessionMapper);
+
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->method('insert')
+			->willThrowException(new \OCP\DB\Exception('database error'));
+		$this->db->method('inTransaction')->willReturn(true);
+		$this->mockTaskEntity();
+		$this->mockPendingPersistence();
+		$this->messagePersistenceMapper->expects($this->once())->method('markFailed');
+		$this->notificationService->expects($this->once())
+			->method('sendAssignmentNotification')
+			->with('admin', $this->isInstanceOf(Task::class), $session, false);
+
+		$this->handleTask();
+	}
+
 	public function testFailedTaskClearsTheReplacementMarker(): void {
 		$this->messageMapper->expects($this->once())
 			->method('clearReplacementTaskId')

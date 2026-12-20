@@ -22,7 +22,7 @@
 			<ChatMessage v-for="(message, idx) in messages"
 				:id="'message' + idx"
 				:key="'message' + idx"
-				:class="{ 'convo-box__message--dim': regeneratingMessageId && regeneratingMessageId <= message.id }"
+				:class="{ 'convo-box__message--dim': message.id === regeneratingMessageId }"
 				:message="message"
 				:show-chat-about="showChatAbout && canChatAbout(message)"
 				:show-regenerate="canRegenerate && message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
