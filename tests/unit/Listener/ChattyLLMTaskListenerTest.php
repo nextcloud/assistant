@@ -300,8 +300,10 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->db->expects($this->once())->method('beginTransaction');
 		$this->db->expects($this->once())->method('rollBack');
 		$this->db->expects($this->never())->method('commit');
-		$this->messageMapper->expects($this->never())->method('insert');
-		$this->messageMapper->expects($this->never())->method('deleteByReplacementTaskId');
+		// the message writes run before the claim so the lock order matches
+		// session deletion; the rollback undoes them when the claim loses
+		$this->messageMapper->expects($this->once())->method('insert');
+		$this->messageMapper->expects($this->once())->method('deleteByReplacementTaskId');
 		$this->messageMapper->expects($this->once())
 			->method('clearReplacementTaskId')
 			->with(self::SESSION_ID, self::TASK_ID);
@@ -515,10 +517,10 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->db->method('inTransaction')->willReturn(true);
 		$this->db->expects($this->once())->method('rollBack');
 		$this->logger->expects($this->once())->method('error');
-		// the record is opened once and the claim delete re-runs on each
-		// transaction attempt
+		// the record is opened once; the claim delete runs after the message
+		// writes, so the failed first attempt never reaches it
 		$this->messagePersistenceMapper->expects($this->once())->method('insertRecord');
-		$this->messagePersistenceMapper->expects($this->exactly(2))
+		$this->messagePersistenceMapper->expects($this->once())
 			->method('deleteByTaskIdIfStatus')
 			->with(self::TASK_ID, MessagePersistence::STATUS_PENDING)
 			->willReturn(true);
