@@ -345,6 +345,92 @@ class ChattyLLMControllerTest extends TestCase {
 	}
 
 	/**
+	 * A poll that finds a cancelled record must not report the stop when the
+	 * reply did get stored: a tombstone written around the listener's commit
+	 * is stale, and the stored message wins
+	 */
+	public function testCheckMessageGenerationPrefersAStoredMessageOverAStaleTombstone(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+		$session = Session::fromRow(['id' => 7, 'user_id' => 'alice', 'title' => 'Chat', 'timestamp' => 1767225600]);
+		$sessionMapper->method('getUserSession')->with('alice', 7)->willReturn($session);
+
+		$task = new Task('core:text2text', ['input' => 'hi'], 'assistant:chatty-llm', 'alice', 'chatty-llm:7');
+		$task->setId(123);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$task->setEndedAt(time());
+		$taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$taskProcessingManager->method('getUserTask')->with(123, 'alice')->willReturn($task);
+
+		$message = new Message();
+		$message->setSessionId(7);
+		$message->setOcpTaskId(123);
+		$message->setRole(Message::ROLE_ASSISTANT);
+		$message->setContent('A cat is an animal.');
+		$messageMapper = $this->createMock(MessageMapper::class);
+		// the first lookup misses the commit, the tombstone re-check finds it
+		$messageMapper->method('getMessageByTaskId')
+			->willReturnOnConsecutiveCalls(
+				$this->throwException(new DoesNotExistException('not stored')),
+				$this->returnValue($message),
+			);
+
+		$record = new MessagePersistence();
+		$record->setSessionId(7);
+		$record->setTaskId(123);
+		$record->setStatus(MessagePersistence::STATUS_CANCELLED);
+		$record->setCreatedAt(time());
+		$messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		$messagePersistenceMapper->method('getByTaskId')->willReturn($record);
+
+		$controller = $this->makeControllerWith($sessionMapper, $taskProcessingManager, $messagePersistenceMapper, $messageMapper);
+		$response = $controller->checkMessageGenerationTask(123, 7);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame('A cat is an animal.', $response->getData()['content']);
+	}
+
+	/**
+	 * A commit landing between the message lookup and the tombstone insert
+	 * makes the record stale: it is dropped instead of cancelling a store
+	 * that already happened
+	 */
+	public function testCancelMessagePersistenceDropsAStaleTombstone(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+
+		$task = new Task('core:text2text', ['input' => 'hi'], 'assistant:chatty-llm', 'alice', 'chatty-llm:7');
+		$task->setId(123);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$taskProcessingManager->method('getUserTask')->with(123, 'alice')->willReturn($task);
+
+		$messageMapper = $this->createMock(MessageMapper::class);
+		$messageMapper->method('getMessageByTaskId')
+			->willReturnOnConsecutiveCalls(
+				$this->throwException(new DoesNotExistException('not stored')),
+				$this->returnValue(new Message()),
+			);
+		$messageMapper->expects(self::never())->method('clearReplacementTaskId');
+
+		$messagePersistenceMapper = $this->createMock(MessagePersistenceMapper::class);
+		$messagePersistenceMapper->method('getByTaskId')
+			->willThrowException(new DoesNotExistException('no record'));
+		$messagePersistenceMapper->expects(self::once())
+			->method('insertCancelledRecord')
+			->with(7, 123);
+		$messagePersistenceMapper->expects(self::once())
+			->method('deleteByTaskIdIfStatus')
+			->with(123, MessagePersistence::STATUS_CANCELLED);
+
+		$controller = $this->makeControllerWith($sessionMapper, $taskProcessingManager, $messagePersistenceMapper, $messageMapper);
+		$response = $controller->cancelMessagePersistence(123, 7);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$this->assertSame(['cancelled' => false], $response->getData());
+	}
+
+	/**
 	 * Without a record the session can only be trusted through the task's
 	 * own custom id: a task of another session gets no tombstone
 	 */

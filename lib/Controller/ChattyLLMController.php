@@ -673,6 +673,13 @@ class ChattyLLMController extends OCSController {
 					// a persistence the user stopped reads like a cancelled task:
 					// the poller treats it as a clean stop, not a storage failure
 					if ($persistence->getStatus() === MessagePersistence::STATUS_CANCELLED) {
+						// a tombstone can outlive a store that committed around
+						// it: the stored reply wins over the cancellation flag
+						try {
+							$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+							return new JSONResponse($this->messageToJson($message, $sessionId));
+						} catch (DoesNotExistException) {
+						}
 						return new JSONResponse([
 							'error' => 'task_failed_or_canceled',
 							'task_status' => Task::STATUS_CANCELLED,
@@ -715,6 +722,11 @@ class ChattyLLMController extends OCSController {
 							return new JSONResponse(['task_status' => $task->getstatus()], Http::STATUS_EXPECTATION_FAILED);
 						}
 						if ($persistence->getStatus() === MessagePersistence::STATUS_CANCELLED) {
+							try {
+								$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+								return new JSONResponse($this->messageToJson($message, $sessionId));
+							} catch (DoesNotExistException) {
+							}
 							return new JSONResponse([
 								'error' => 'task_failed_or_canceled',
 								'task_status' => Task::STATUS_CANCELLED,
@@ -823,8 +835,16 @@ class ChattyLLMController extends OCSController {
 					&& (int)$matches[1] === $sessionId) {
 					try {
 						$this->messagePersistenceMapper->insertCancelledRecord($sessionId, $taskId);
-						$this->messageMapper->clearReplacementTaskId($sessionId, $taskId);
-						$cancelled = true;
+						// a commit between the earlier message lookup and this
+						// insert means the reply is stored after all: the
+						// tombstone is stale and must not outlive it
+						try {
+							$this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+							$this->messagePersistenceMapper->deleteByTaskIdIfStatus($taskId, MessagePersistence::STATUS_CANCELLED);
+						} catch (DoesNotExistException) {
+							$this->messageMapper->clearReplacementTaskId($sessionId, $taskId);
+							$cancelled = true;
+						}
 					} catch (\Throwable) {
 						// raced with the listener's claim: flag its pending record
 						try {

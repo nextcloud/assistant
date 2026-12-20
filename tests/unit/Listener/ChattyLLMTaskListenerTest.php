@@ -153,6 +153,9 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->messagePersistenceMapper->method('getByTaskId')
 			->with(self::TASK_ID)
 			->willReturn($record);
+		// a pending record survives the conditional claim delete
+		$this->messagePersistenceMapper->method('deleteByTaskIdIfStatus')
+			->willReturn(true);
 	}
 
 	public function testMessageIsStored(): void {
@@ -179,8 +182,9 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			->method('insertRecord')
 			->with(self::SESSION_ID, self::TASK_ID);
 		$this->messagePersistenceMapper->expects($this->once())
-			->method('deleteByTaskId')
-			->with(self::TASK_ID);
+			->method('deleteByTaskIdIfStatus')
+			->with(self::TASK_ID, MessagePersistence::STATUS_PENDING)
+			->willReturn(true);
 		// the transaction re-reads the record: a still pending one lets the store commit
 		$record = new MessagePersistence();
 		$record->setTaskId(self::TASK_ID);
@@ -257,6 +261,50 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			->with(self::SESSION_ID, self::TASK_ID);
 		// a cancelled persistence is a clean stop: it is not marked failed
 		$this->messagePersistenceMapper->expects($this->never())->method('markFailed');
+		$this->sessionMapper->expects($this->never())->method('update');
+		$this->mockTaskEntity();
+
+		$this->handleTask();
+	}
+
+	/**
+	 * A Stop accepted after the transaction re-read the record flips it to
+	 * cancelled before the claim delete runs: the conditional delete loses the
+	 * row, the store aborts and the original answer is untouched
+	 */
+	public function testStopFlaggedDuringStoreAbortsTheCommit(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->with(self::SESSION_ID, self::TASK_ID)
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('insertRecord')
+			->with(self::SESSION_ID, self::TASK_ID);
+		$pendingRecord = new MessagePersistence();
+		$pendingRecord->setTaskId(self::TASK_ID);
+		$pendingRecord->setSessionId(self::SESSION_ID);
+		$pendingRecord->setStatus(MessagePersistence::STATUS_PENDING);
+		$cancelledRecord = new MessagePersistence();
+		$cancelledRecord->setTaskId(self::TASK_ID);
+		$cancelledRecord->setSessionId(self::SESSION_ID);
+		$cancelledRecord->setStatus(MessagePersistence::STATUS_CANCELLED);
+		// the in-transaction re-read still sees it pending; the outcome
+		// re-read afterwards sees the flag the Stop committed
+		$this->messagePersistenceMapper->method('getByTaskId')
+			->with(self::TASK_ID)
+			->willReturnOnConsecutiveCalls($pendingRecord, $cancelledRecord);
+		$this->messagePersistenceMapper->expects($this->once())
+			->method('deleteByTaskIdIfStatus')
+			->with(self::TASK_ID, MessagePersistence::STATUS_PENDING)
+			->willReturn(false);
+
+		$this->db->expects($this->once())->method('beginTransaction');
+		$this->db->expects($this->once())->method('rollBack');
+		$this->db->expects($this->never())->method('commit');
+		$this->messageMapper->expects($this->never())->method('insert');
+		$this->messageMapper->expects($this->never())->method('deleteByReplacementTaskId');
+		$this->messageMapper->expects($this->once())
+			->method('clearReplacementTaskId')
+			->with(self::SESSION_ID, self::TASK_ID);
 		$this->sessionMapper->expects($this->never())->method('update');
 		$this->mockTaskEntity();
 
@@ -467,9 +515,13 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->db->method('inTransaction')->willReturn(true);
 		$this->db->expects($this->once())->method('rollBack');
 		$this->logger->expects($this->once())->method('error');
-		// the record is opened once and closed by the transaction that commits
+		// the record is opened once and the claim delete re-runs on each
+		// transaction attempt
 		$this->messagePersistenceMapper->expects($this->once())->method('insertRecord');
-		$this->messagePersistenceMapper->expects($this->once())->method('deleteByTaskId');
+		$this->messagePersistenceMapper->expects($this->exactly(2))
+			->method('deleteByTaskIdIfStatus')
+			->with(self::TASK_ID, MessagePersistence::STATUS_PENDING)
+			->willReturn(true);
 		$this->messagePersistenceMapper->expects($this->never())->method('markFailed');
 		$this->sessionMapper->expects($this->once())->method('update');
 		$this->mockTaskEntity();
