@@ -247,6 +247,11 @@ const highlightNames = {
 // aborts, the approval hold is released and the raw-content fallback shows
 const DIFF_READ_TIMEOUT_MS = 15000
 
+// an unchanged action keeps its card mounted across session polls, so the
+// baseline it was diffed against is re-read on this cadence (the polls'):
+// a file edited elsewhere while approval is pending stays visible in the diff
+const DIFF_BASELINE_REFRESH_MS = 5000
+
 export default {
 	name: 'AgencyAction',
 
@@ -373,10 +378,12 @@ export default {
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
 		this.resizeObserver.observe(this.$el)
 		this.loadDiff()
+		this.baselineRefreshTimer = window.setInterval(this.refreshBaseline, DIFF_BASELINE_REFRESH_MS)
 	},
 
 	beforeUnmount() {
 		this.resizeObserver?.disconnect()
+		window.clearInterval(this.baselineRefreshTimer)
 		this.diffAbortController?.abort()
 		if (this.diffLoading) {
 			// the load's rejection resolves after the unmount, so its
@@ -417,7 +424,15 @@ export default {
 					|| (this.$refs.highlighted?.some(el => el.scrollHeight > el.clientHeight) ?? false)
 			})
 		},
-		async loadDiff() {
+		// a background re-read of what the action would replace: it never
+		// re-holds approval, and a failed one keeps the diff it would update
+		refreshBaseline() {
+			if (this.contentReplacement === null || this.diffLoading) {
+				return
+			}
+			this.loadDiff(true)
+		},
+		async loadDiff(background = false) {
 			const replacement = this.contentReplacement
 			if (replacement === null) {
 				if (this.diffLoading) {
@@ -437,22 +452,27 @@ export default {
 				timedOut = true
 				controller.abort()
 			}, DIFF_READ_TIMEOUT_MS)
-			this.diffLoading = true
-			this.$emit('review-loading', true)
+			if (!background) {
+				this.diffLoading = true
+				this.$emit('review-loading', true)
+			}
 			try {
 				const oldContent = await replacement.fetchOldContent(controller.signal)
 				if (controller !== this.diffAbortController) {
 					return
 				}
 				this.diff = buildContentDiff(oldContent, replacement.newContent)
+				// a baseline that reads again after a failed fetch shows its diff
+				this.diffFailed = false
 			} catch {
-				// an aborted read is the card unmounting, not a failed one
-				if (controller === this.diffAbortController && (timedOut || !controller.signal.aborted)) {
+				// an aborted read is the card unmounting, not a failed one; a
+				// background read that fails keeps the previous baseline
+				if (!background && controller === this.diffAbortController && (timedOut || !controller.signal.aborted)) {
 					this.diffFailed = true
 				}
 			} finally {
 				window.clearTimeout(timeoutId)
-				if (controller === this.diffAbortController) {
+				if (!background && controller === this.diffAbortController) {
 					this.diffLoading = false
 					this.$emit('review-loading', false)
 				}
