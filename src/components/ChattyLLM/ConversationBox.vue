@@ -24,11 +24,16 @@
 				:key="'message' + idx"
 				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
 				:message="message"
-				:show-regenerate="message.role === 'assistant' && idx === (messages.length - 1)"
+				:show-chat-about="showChatAbout && canChatAbout(message)"
+				:show-regenerate="canRegenerate && message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
+				:chat-about-loading="message.id === chatAboutMessageId"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
 				:information-source-names="informationSourceNames"
+				:reasoning-expanded="!!expandedReasoning[message.id]"
+				@chat-about="$emit('chat-about', message)"
+				@update:reasoning-expanded="setReasoningExpanded(message.id, $event)"
 				@regenerate="regenerate(message.id)"
 				@delete="deleteMessage(message.id)" />
 			<ChatMessage v-if="streamingMessage"
@@ -36,7 +41,9 @@
 				key="message-streaming"
 				:message="streamingMessage"
 				:information-source-names="informationSourceNames"
-				:streaming="true" />
+				:reasoning-expanded="!!expandedReasoning[STREAMING_KEY]"
+				:streaming="true"
+				@update:reasoning-expanded="setReasoningExpanded(STREAMING_KEY, $event)" />
 			<LoadingPlaceholder v-else-if="loading.llmGeneration"
 				id="message-placeholder"
 				key="message-placeholder"
@@ -55,6 +62,8 @@ import ChatMessage from './ChatMessage.vue'
 import NoSession from './NoSession.vue'
 
 import { loadState } from '@nextcloud/initial-state'
+
+const STREAMING_KEY = 'streaming'
 
 export default {
 	name: 'ConversationBox',
@@ -96,19 +105,61 @@ export default {
 			type: Object,
 			default: null,
 		},
+		showChatAbout: {
+			type: Boolean,
+			default: false,
+		},
+		chatAboutMessageId: {
+			type: Number,
+			default: null,
+		},
+		canRegenerate: {
+			type: Boolean,
+			default: true,
+		},
 	},
 
-	emits: ['delete', 'regenerate'],
+	emits: ['chat-about', 'delete', 'regenerate'],
 
 	data: () => {
 		return {
 			regenerateFromId: null,
 			deleteMessageId: null,
 			informationSourceNames: loadState('assistant', 'contextAgentToolSources', {}),
+			STREAMING_KEY,
+			// expanded reasoning blocks, by message ID or STREAMING_KEY, collapsed by default
+			expandedReasoning: {},
+			// messages shown before the stream, to find the stored message that replaces it
+			messageIdsBeforeStream: new Set(),
 		}
 	},
 
+	computed: {
+		hasHumanMessage() {
+			return this.messages?.some(message => message.role === 'human') ?? false
+		},
+	},
+
 	watch: {
+		streamingMessage(newMessage, oldMessage) {
+			if (newMessage && !oldMessage) {
+				this.messageIdsBeforeStream = new Set(this.messages?.map(message => message.id))
+				return
+			}
+			if (newMessage || !oldMessage) {
+				return
+			}
+			// the stored message replaces the streamed one: keep the reasoning as the user left it
+			const storedMessage = this.messages?.at(-1)
+			if (this.expandedReasoning[STREAMING_KEY]
+				&& storedMessage?.role === 'assistant'
+				&& storedMessage.session_id === oldMessage.session_id
+				&& !this.messageIdsBeforeStream.has(storedMessage.id)) {
+				this.setReasoningExpanded(storedMessage.id, true)
+			}
+			this.setReasoningExpanded(STREAMING_KEY, false)
+			this.messageIdsBeforeStream = new Set()
+		},
 		'loading.messageDelete': function() {
 			if (!this.loading.messageDelete) {
 				this.deleteMessageId = null
@@ -122,6 +173,22 @@ export default {
 	},
 
 	methods: {
+		/**
+		 * @param {object} message A chat message
+		 * @return {boolean} Whether the message is a task output with text a new chat can start from
+		 */
+		canChatAbout(message) {
+			return message.role === 'assistant'
+				&& !!message.ocp_task_id
+				&& !!message.content?.trim()
+		},
+		setReasoningExpanded(key, expanded) {
+			if (expanded) {
+				this.expandedReasoning[key] = true
+			} else {
+				delete this.expandedReasoning[key]
+			}
+		},
 		deleteMessage(messageId) {
 			console.debug('Convo box deleteMessage id:', messageId)
 			this.deleteMessageId = messageId

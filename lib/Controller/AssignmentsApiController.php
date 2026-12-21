@@ -73,6 +73,7 @@ class AssignmentsApiController extends OCSController {
 	 * @param string $recurrence The recurrence rule for the assignment, in RRULE format (e.g. "FREQ=DAILY;INTERVAL=1" for a daily assignment)
 	 * @param string|null $timezone The timezone for this assignment (either the timezone name or a timezone offset, e.g. "Europe/Berlin" or "+0100" for UTC+1). Defaults to the user's current timezone
 	 * @param bool $notify Whether to notify the user when a run finishes successfully. Failed runs and runs waiting for an approval always notify
+	 * @param int|null $originTaskId The id of the TaskProcessing task during which the assignment is created by a team agent. The requester is resolved from that task and run results are delivered in the requester's Talk thread. Omit when the assignment is created directly by a human
 	 * @return DataResponse<Http::STATUS_OK, array{assignment: AssistantAssignment}, array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>|DataResponse<Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
 	 *
 	 * 200: User assignments returned
@@ -82,9 +83,9 @@ class AssignmentsApiController extends OCSController {
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['assignments'])]
 	#[Http\Attribute\ApiRoute(verb: 'POST', url: '/assignments')]
-	public function createUserAssignment(string $title, string $prompt, int $startsAt, string $recurrence, ?string $timezone, bool $notify = false): DataResponse {
+	public function createUserAssignment(string $title, string $prompt, int $startsAt, string $recurrence, ?string $timezone, bool $notify = false, ?int $originTaskId = null): DataResponse {
 		try {
-			['assignment' => $assignment, 'sessionId' => $sessionId] = $this->assignmentsService->createAssignment($this->userId, $title, $prompt, $startsAt, $recurrence, $timezone, $notify);
+			['assignment' => $assignment, 'sessionId' => $sessionId] = $this->assignmentsService->createAssignment($this->userId, $title, $prompt, $startsAt, $recurrence, $timezone, $notify, $originTaskId);
 			return new DataResponse(['assignment' => self::serializeAssignment($assignment, $sessionId)]);
 		} catch (InternalException $e) {
 			$this->logger->error('Error while creating assignment for user ' . $this->userId, ['exception' => $e]);
@@ -221,6 +222,8 @@ class AssignmentsApiController extends OCSController {
 	/**
 	 * Delete a user's assignment
 	 *
+	 * Its chat session is deleted with it, including the results of its runs.
+	 *
 	 * @param int $id The id of the assignment to delete
 	 * @return DataResponse<Http::STATUS_OK, '', array{}>|DataResponse<Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, '', array{}>
 	 *
@@ -234,9 +237,9 @@ class AssignmentsApiController extends OCSController {
 		if ($this->userId !== null) {
 			try {
 				$assignment = $this->assignmentMapper->find($this->userId, $id);
-				$this->assignmentMapper->delete($assignment);
+				$this->assignmentsService->deleteAssignment($assignment);
 				return new DataResponse('', Http::STATUS_OK);
-			} catch (Exception $e) {
+			} catch (Exception|InternalException $e) {
 				$this->logger->error('Error while deleting the assignment for user ' . $this->userId, ['exception' => $e]);
 				return new DataResponse('', Http::STATUS_INTERNAL_SERVER_ERROR);
 			} catch (DoesNotExistException|MultipleObjectsReturnedException) {

@@ -14,8 +14,8 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\TaskNotification;
 use OCA\Assistant\Db\TaskNotificationMapper;
 use OCA\Assistant\ResponseDefinitions;
+use OCA\Assistant\Service\NotFoundException as AssistantNotFoundException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
-use OCP\AppFramework\Http;
 use OCP\Constants;
 use OCP\DB\Exception;
 use OCP\Files\File;
@@ -105,7 +105,7 @@ class AssistantService {
 			'add_reaction' => $this->l10n->t('Nextcloud Talk'),
 			'add_task' => $this->l10n->t('Nextcloud Tasks'),
 			'archive_card' => $this->l10n->t('Nextcloud Deck'),
-			'ask_context_chat' => $this->l10n->t('Context Chat'),
+			'ask_context_chat' => $this->l10n->t('Ask your data'),
 			'assign_card_to_user' => $this->l10n->t('Nextcloud Deck'),
 			'close_poll' => $this->l10n->t('Nextcloud Talk'),
 			'complete_task' => $this->l10n->t('Complete calendar task'),
@@ -187,7 +187,7 @@ class AssistantService {
 			'list_collective_pages' => $this->l10n->t('Nextcloud Collectives'),
 			'list_collectives' => $this->l10n->t('Nextcloud Collectives'),
 			'list_columns' => $this->l10n->t('Nextcloud Tables'),
-			'list_context_chat_providers' => $this->l10n->t('Context Chat'),
+			'list_context_chat_providers' => $this->l10n->t('Ask your data'),
 			'list_decks' => $this->l10n->t('Nextcloud Deck'),
 			'list_forms' => $this->l10n->t('List forms'),
 			'list_mails' => $this->l10n->t('Nextcloud Mail'),
@@ -262,6 +262,8 @@ class AssistantService {
 	 * @param int $taskId
 	 * @param string $userId
 	 * @throws Exception
+	 * @throws InternalException
+	 * @throws UnauthorizedException
 	 * @throws MultipleObjectsReturnedException
 	 */
 	public function getNotifyWhenReady(int $taskId, string $userId): array {
@@ -272,12 +274,12 @@ class AssistantService {
 			return (new TaskNotification())->jsonSerialize();
 		} catch (TaskProcessingException $e) {
 			$this->logger->debug('Task request error : ' . $e->getMessage());
-			throw new Exception('Internal server error.', Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new InternalException('Internal server error.', 0, $e);
 		}
 
 		if ($task->getUserId() !== $userId) {
 			$this->logger->info('A user attempted viewing notifications of another user\'s task');
-			throw new Exception('Unauthorized', Http::STATUS_UNAUTHORIZED);
+			throw new UnauthorizedException('Unauthorized');
 		}
 
 		$notification = $this->taskNotificationMapper->getByTaskId($taskId) ?: new TaskNotification();
@@ -289,7 +291,10 @@ class AssistantService {
 	 *
 	 * @param int $taskId
 	 * @param string $userId
+	 * @throws AssistantNotFoundException
 	 * @throws Exception
+	 * @throws InternalException
+	 * @throws UnauthorizedException
 	 * @throws MultipleObjectsReturnedException
 	 */
 	public function notifyWhenReady(int $taskId, string $userId): void {
@@ -297,15 +302,15 @@ class AssistantService {
 			$task = $this->taskProcessingManager->getTask($taskId);
 		} catch (NotFoundException $e) {
 			$this->logger->debug('Task request error: ' . $e->getMessage());
-			throw new Exception('Task not found', Http::STATUS_NOT_FOUND);
+			throw new AssistantNotFoundException('Task not found');
 		} catch (TaskProcessingException $e) {
 			$this->logger->debug('Task request error : ' . $e->getMessage());
-			throw new Exception('Internal server error.', Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new InternalException('Internal server error.', 0, $e);
 		}
 
 		if ($task->getUserId() !== $userId) {
 			$this->logger->info('A user attempted enabling notifications of another user\'s task');
-			throw new Exception('Unauthorized', Http::STATUS_UNAUTHORIZED);
+			throw new UnauthorizedException('Unauthorized');
 		}
 
 		// Just in case check if the task is already ready and, if so, notify the user immediately so that the result is not lost:
@@ -322,6 +327,8 @@ class AssistantService {
 	 * @param int $taskId
 	 * @param string $userId
 	 * @throws Exception
+	 * @throws InternalException
+	 * @throws UnauthorizedException
 	 * @throws MultipleObjectsReturnedException
 	 */
 	public function cancelNotifyWhenReady(int $taskId, string $userId): void {
@@ -333,12 +340,12 @@ class AssistantService {
 			return;
 		} catch (TaskProcessingException $e) {
 			$this->logger->debug('Task request error : ' . $e->getMessage());
-			throw new Exception('Internal server error.', Http::STATUS_INTERNAL_SERVER_ERROR);
+			throw new InternalException('Internal server error.', 0, $e);
 		}
 
 		if ($task->getUserId() !== $userId) {
 			$this->logger->info('A user attempted deleting notifications of another user\'s task');
-			throw new Exception('Unauthorized', Http::STATUS_UNAUTHORIZED);
+			throw new UnauthorizedException('Unauthorized');
 		}
 
 		$this->taskNotificationMapper->deleteByTaskId($taskId);
@@ -379,7 +386,7 @@ class AssistantService {
 			$categoryName = $this->l10n->t('Scheduled tasks');
 		} elseif (str_starts_with($typeId, 'context_chat')) {
 			$categoryId = 'context';
-			$categoryName = $this->l10n->t('Context Chat');
+			$categoryName = $this->l10n->t('Ask your data');
 		} elseif (str_contains($typeId, 'translate')) {
 			$categoryId = 'translate';
 			$categoryName = $this->l10n->t('Translate');
@@ -391,7 +398,7 @@ class AssistantService {
 			$categoryName = $this->l10n->t('Work with images');
 		} elseif (str_contains($typeId, 'audio') || str_contains($typeId, 'speech')) {
 			$categoryId = 'audio';
-			$categoryName = $this->l10n->t('Work with audio');
+			$categoryName = $this->l10n->t('Work with media');
 		} elseif (str_contains($typeId, 'text')) {
 			$categoryId = 'text';
 			$categoryName = $this->l10n->t('Work with text');
@@ -552,13 +559,38 @@ class AssistantService {
 			$taskTypeArray['category'] = $this->getCategory($typeId);
 			$taskTypeArray['preferredProviderName'] = $preferredProviderName;
 
+			$taskTypeArray['name'] = $this->getTaskTypeName($typeId) ?? $taskTypeArray['name'];
 			if ($typeId === TextToText::ID) {
-				$taskTypeArray['name'] = $this->l10n->t('Generate text');
 				$taskTypeArray['description'] = $this->l10n->t('Send a request to the Assistant, for example: write a first draft of a presentation, give me suggestions for a presentation, write a draft reply to my colleague.');
+			} elseif ($typeId === AudioToText::ID) {
+				$taskTypeArray['description'] = $this->l10n->t('Transcribe the things said in an audio or video file');
+				if (isset($taskTypeArray['inputShape']['input'])) {
+					$taskTypeArray['inputShape']['input'] = new ShapeDescriptor(
+						$this->l10n->t('Media input'),
+						$this->l10n->t('The audio or video file to transcribe'),
+						$taskTypeArray['inputShape']['input']->getShapeType(),
+					);
+				}
 			}
 			$types[] = $taskTypeArray;
 		}
 		return $types;
+	}
+
+	/**
+	 * Get the name the Assistant shows for a task type
+	 *
+	 * @param string $typeId
+	 * @return string|null null if the task type is unknown
+	 */
+	public function getTaskTypeName(string $typeId): ?string {
+		return match ($typeId) {
+			TextToText::ID => $this->l10n->t('Generate text'),
+			AudioToText::ID => $this->l10n->t('Transcribe media'),
+			'context_chat:context_chat' => $this->l10n->t('Ask your data'),
+			'context_chat:context_chat_search' => $this->l10n->t('Search your data'),
+			default => $this->taskProcessingManager->getAvailableTaskTypes()[$typeId]['name'] ?? null,
+		};
 	}
 
 	/**
@@ -726,6 +758,7 @@ class AssistantService {
 				'path' => $file->getPath(),
 				'owner' => $owner->getUID(),
 				'size' => $file->getSize(),
+				'mimetype' => $file->getMimeType(),
 			];
 		}
 		return null;
@@ -736,7 +769,8 @@ class AssistantService {
 	 * @param int $ocpTaskId
 	 * @param int $fileId
 	 * @return File
-	 * @throws Exception
+	 * @throws AssistantNotFoundException
+	 * @throws UnauthorizedException
 	 * @throws NotFoundException
 	 * @throws TaskProcessingException
 	 */
@@ -744,24 +778,25 @@ class AssistantService {
 		$task = $this->taskProcessingManager->getTask($ocpTaskId);
 		if ($task->getUserId() !== $userId) {
 			$this->logger->info('A user attempted getting a file of another user\'s task');
-			throw new Exception('Unauthorized', Http::STATUS_UNAUTHORIZED);
+			throw new UnauthorizedException('Unauthorized');
 		}
 		// avoiding this is useful for testing with fake task types
 		if (!self::DEBUG) {
 			$taskFileIds = $this->extractFileIdsFromTask($task);
 			if (!in_array($fileId, $taskFileIds, true)) {
-				throw new Exception('Not found', Http::STATUS_NOT_FOUND);
+				throw new AssistantNotFoundException('Not found');
 			}
 		}
 
-		$node = $this->rootFolder->getFirstNodeById($fileId);
+		// A task file is either one of the user's files or an output file in appdata
+		$node = PreviewService::getReadableFile($this->rootFolder->getUserFolder($userId)->getById($fileId));
 		if ($node === null) {
 			$node = $this->rootFolder->getFirstNodeByIdInPath($fileId, '/' . $this->rootFolder->getAppDataDirectoryName() . '/');
 			if (!$node instanceof File) {
 				throw new \OCP\TaskProcessing\Exception\NotFoundException('Node is not a file');
 			}
-		} elseif (!$node instanceof File) {
-			throw new \OCP\TaskProcessing\Exception\NotFoundException('Node is not a file');
+		} elseif (!PreviewService::canSeeContent($node)) {
+			throw new AssistantNotFoundException('Not found');
 		}
 		return $node;
 	}
@@ -771,7 +806,8 @@ class AssistantService {
 	 * @param int $ocpTaskId
 	 * @param int $fileId
 	 * @return array|null
-	 * @throws Exception
+	 * @throws AssistantNotFoundException
+	 * @throws UnauthorizedException
 	 * @throws NotFoundException
 	 * @throws TaskProcessingException
 	 */
@@ -788,7 +824,9 @@ class AssistantService {
 	 * @param int $ocpTaskId
 	 * @param int $fileId
 	 * @return File
-	 * @throws Exception
+	 * @throws AssistantNotFoundException
+	 * @throws InternalException
+	 * @throws UnauthorizedException
 	 * @throws InvalidPathException
 	 * @throws LockedException
 	 * @throws NoUserException
@@ -811,7 +849,7 @@ class AssistantService {
 					$file = $assistantDataFolder->newFile($targetFileName, $taskOutputFile->fopen('rb'));
 				}
 			} else {
-				throw new Exception('Impossible to copy output file, a directory with this name already exists', Http::STATUS_UNAUTHORIZED);
+				throw new InternalException('Impossible to copy output file, a directory with this name already exists');
 			}
 		} else {
 			$file = $assistantDataFolder->newFile($targetFileName, $taskOutputFile->fopen('rb'));
@@ -830,7 +868,8 @@ class AssistantService {
 	 * @throws TaskProcessingException
 	 * @throws NotPermittedException
 	 * @throws NotFoundException
-	 * @throws Exception
+	 * @throws AssistantNotFoundException
+	 * @throws UnauthorizedException
 	 * @throws LockedException
 	 * @throws NoUserException
 	 */
@@ -850,7 +889,9 @@ class AssistantService {
 	 * @param int $ocpTaskId
 	 * @param int $fileId
 	 * @return string
-	 * @throws Exception
+	 * @throws AssistantNotFoundException
+	 * @throws InternalException
+	 * @throws UnauthorizedException
 	 * @throws InvalidPathException
 	 * @throws LockedException
 	 * @throws NoUserException
@@ -982,7 +1023,8 @@ class AssistantService {
 	 * @param int $taskId
 	 * @param int $fileId
 	 * @return array|null
-	 * @throws Exception
+	 * @throws AssistantNotFoundException
+	 * @throws UnauthorizedException
 	 * @throws LockedException
 	 * @throws NotFoundException
 	 * @throws NotPermittedException
@@ -1016,7 +1058,7 @@ class AssistantService {
 			if ($filePath !== null) {
 				$file = $userFolder->get($filePath);
 			} else {
-				$file = $userFolder->getFirstNodeById($fileId);
+				$file = PreviewService::getReadableFile($userFolder->getById($fileId));
 			}
 		} catch (NotFoundException $e) {
 			throw new \Exception('File not found.');
@@ -1024,6 +1066,9 @@ class AssistantService {
 
 		try {
 			if ($file instanceof File) {
+				if (!PreviewService::canSeeContent($file)) {
+					throw new \Exception('File could not be accessed.');
+				}
 				$fileContent = $file->getContent();
 			} else {
 				throw new \Exception('Provided path does not point to a file.');

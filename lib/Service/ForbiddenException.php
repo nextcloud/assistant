@@ -1,9 +1,11 @@
+<?php
+
 /**
  * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
-import ReasoningContentIcon from 'vue-material-design-icons/ThoughtBubbleOutline.vue'
 
-export {
-	ReasoningContentIcon,
+namespace OCA\Assistant\Service;
+
+class ForbiddenException extends \Exception {
 }

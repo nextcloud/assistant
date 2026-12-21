@@ -79,6 +79,12 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     sessionAgencyPendingActions: array<string, mixed>,
  * }
  *
+ * @psalm-type AssistantChatSearchMatch = array{
+ *     session_id: int,
+ *     count: int,
+ *     last_match_id: int,
+ * }
+ *
  * @psalm-type AssistantChatSessionCheck = array{
  *     messageTaskId: ?int,
  *     titleTaskId: ?int,
@@ -107,6 +113,16 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     url: string,
  *     enabled: bool,
  *     headers: list<string>,
+ *     preset: ?string,
+ *     blocked: 'preset_deleted'|'only_presets'|null,
+ * }
+ *
+ * @psalm-type AssistantMcpPreset = array{
+ *     id: string,
+ *     name: string,
+ *     url: string,
+ *     header: ?string,
+ *     prefix: string,
  * }
  *
  * @psalm-type AssistantMcpConnection = array{

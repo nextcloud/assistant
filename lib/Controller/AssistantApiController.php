@@ -9,7 +9,10 @@ namespace OCA\Assistant\Controller;
 
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\TaskProcessingService;
+use OCA\Assistant\Service\UnauthorizedException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\AnonRateLimit;
@@ -61,9 +64,9 @@ class AssistantApiController extends OCSController {
 	 *
 	 * @param int $ocpTaskId ID of the target task
 	 * @return DataResponse<Http::STATUS_OK, array{id: int, ocp_task_id: int, timestamp: int}, array{}>|DataResponse<Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
-	 * @throws MultipleObjectsReturnedException
 	 *
 	 * 200: Task notification request retrieved successfully
+	 * 500: The notification request could not be retrieved
 	 */
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
@@ -74,7 +77,12 @@ class AssistantApiController extends OCSController {
 			return new DataResponse(['error' => $this->l10n->t('Failed to notify when ready; unknown user')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		}
 
-		$notification = $this->assistantService->getNotifyWhenReady($ocpTaskId, $this->userId);
+		try {
+			$notification = $this->assistantService->getNotifyWhenReady($ocpTaskId, $this->userId);
+		} catch (Exception|InternalException|MultipleObjectsReturnedException|UnauthorizedException $e) {
+			$this->logger->warning('Failed to get the task notification', ['exception' => $e]);
+			return new DataResponse(['error' => $this->l10n->t('Failed to get the notification request')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
 		return new DataResponse($notification, Http::STATUS_OK);
 	}
 
@@ -102,7 +110,7 @@ class AssistantApiController extends OCSController {
 
 		try {
 			$this->assistantService->notifyWhenReady($ocpTaskId, $this->userId);
-		} catch (Exception $e) {
+		} catch (Exception|InternalException|NotFoundException|UnauthorizedException $e) {
 			// Ignore
 		}
 		return new DataResponse('', Http::STATUS_OK);
@@ -132,7 +140,7 @@ class AssistantApiController extends OCSController {
 
 		try {
 			$this->assistantService->cancelNotifyWhenReady($ocpTaskId, $this->userId);
-		} catch (Exception $e) {
+		} catch (Exception|InternalException|UnauthorizedException $e) {
 			// Ignore
 		}
 		return new DataResponse('', Http::STATUS_OK);
@@ -277,7 +285,7 @@ class AssistantApiController extends OCSController {
 	 * Get information about a file of the current user
 	 *
 	 * @param int $fileId The file ID for which the info is requested
-	 * @return DataResponse<Http::STATUS_OK, array{name: string, path: string, owner: string, size: int}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{name: string, path: string, owner: string, size: int, mimetype: string}, array{}>|DataResponse<Http::STATUS_NOT_FOUND, array{message: string}, array{}>
 	 *
 	 * 200: The file info is returned
 	 * 404: The file was not found
@@ -376,7 +384,7 @@ class AssistantApiController extends OCSController {
 			} elseif ($preview['type'] === 'icon') {
 				return new RedirectResponse($preview['icon']);
 			}
-		} catch (Exception|Throwable $e) {
+		} catch (Throwable $e) {
 			$this->logger->error('getImage error', ['exception' => $e]);
 			return new DataResponse('', Http::STATUS_NOT_FOUND);
 		}
@@ -413,7 +421,7 @@ class AssistantApiController extends OCSController {
 			);
 			$response->cacheFor(60 * 60 * 24, false, true);
 			return $response;
-		} catch (Exception|Throwable $e) {
+		} catch (Throwable $e) {
 			$this->logger->error('getOutputFile error', ['exception' => $e]);
 			return new DataResponse('', Http::STATUS_NOT_FOUND);
 		}
@@ -441,13 +449,10 @@ class AssistantApiController extends OCSController {
 				return new DataResponse($fileInfo);
 			}
 			return new DataResponse('', Http::STATUS_NOT_FOUND);
-		} catch (Exception $e) {
+		} catch (NotFoundException|UnauthorizedException) {
 			// Unauthorized and not found both map to 404 so the response does
 			// not reveal whether another user's task exists.
-			if (in_array($e->getCode(), [Http::STATUS_UNAUTHORIZED, Http::STATUS_NOT_FOUND], true)) {
-				return new DataResponse('', Http::STATUS_NOT_FOUND);
-			}
-			$this->logger->error('getOutputFileInfo error', ['exception' => $e]);
+			return new DataResponse('', Http::STATUS_NOT_FOUND);
 		} catch (TaskProcessingNotFoundException $e) {
 			return new DataResponse('', Http::STATUS_NOT_FOUND);
 		} catch (Throwable $e) {

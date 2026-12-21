@@ -83,6 +83,24 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * @return list<int>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getUserSessionIdsForAssignment(string $userId, int $assignmentId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('assignment_id', $qb->createPositionalParameter($assignmentId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+		$result = $qb->executeQuery();
+		$sessionIds = array_map('intval', $result->fetchFirstColumn());
+		$result->closeCursor();
+		return $sessionIds;
+	}
+
+	/**
+	 * Get the session ids for the given assignments owned by the user.
+	 *
 	 * @param list<int> $assignmentIds
 	 * @return array<int, int> session ids by assignment id
 	 * @throws \OCP\DB\Exception
@@ -102,6 +120,147 @@ class SessionMapper extends QBMapper {
 			$result->closeCursor();
 		}
 		return $sessionIds;
+	}
+
+	/**
+	 * Get the team agent session owned by the given team agent user for the requester
+	 * in the origin Talk room.
+	 *
+	 * @param string $userId The team agent user id (owner of the session)
+	 * @param string $requesterUserId
+	 * @param string $roomToken
+	 * @return Session
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function getTeamAgentSession(string $userId, string $requesterUserId, string $roomToken): Session {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('room_token', $qb->createPositionalParameter($roomToken, IQueryBuilder::PARAM_STR)))
+			->orderBy('timestamp', 'DESC')
+			->setMaxResults(1);
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * Lock the team agent session rows of the given team agent user and requester, so
+	 * that a concurrent get-or-create waits for the transaction to end before
+	 * it creates a second session for the same context. No-op on SQLite.
+	 *
+	 * @param string $userId The team agent user id (owner of the sessions)
+	 * @param string $requesterUserId
+	 * @return void
+	 * @throws Exception
+	 */
+	public function lockTeamAgentSessionsForRequester(string $userId, string $requesterUserId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)))
+			->forUpdate();
+		$result = $qb->executeQuery();
+		$result->closeCursor();
+	}
+
+	/**
+	 * Get the team agent session owned by the given team agent user that posts in the given Talk thread.
+	 *
+	 * @param string $userId The team agent user id (owner of the session)
+	 * @param int $threadId The Talk thread id (same as the id of the thread starter Talk comment)
+	 * @return Session
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function getTeamAgentSessionByThread(string $userId, int $threadId): Session {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('thread_id', $qb->createPositionalParameter($threadId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('requester_user_id'))
+			->orderBy('timestamp', 'DESC')
+			->setMaxResults(1);
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * Get the team agent session owned by the given team agent user that currently holds
+	 * the given agency conversation token.
+	 *
+	 * The tasks of a voice interaction carry the conversation token that was
+	 * stored on the team agent session when they were scheduled, so the token
+	 * identifies the session they run in.
+	 *
+	 * The token column is a TEXT one that cannot be fully indexed; the lookup
+	 * still scans only the sessions of the given team agent user through the
+	 * user_id index, which are few.
+	 *
+	 * @param string $userId The team agent user id (owner of the session)
+	 * @param string $conversationToken The agency conversation token of the session
+	 * @return Session
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function getTeamAgentSessionByAgencyConversationToken(string $userId, string $conversationToken): Session {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('agency_conversation_token', $qb->createPositionalParameter($conversationToken, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->isNotNull('requester_user_id'))
+			->orderBy('timestamp', 'DESC')
+			->setMaxResults(1);
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * Get the team agent session whose currently pending "generating an answer"
+	 * explanation (or scheduled task run marker) is the given Talk message.
+	 *
+	 * The session stores the room token and comment id of the pending
+	 * explanation it will edit the answer into, so they identify the session
+	 * that is currently generating: a ⏹️ reaction added there by the requester
+	 * stops the generation of that session.
+	 *
+	 * @param string $roomToken The Talk room token of the explanation message
+	 * @param int $commentId The Talk comment id of the explanation message
+	 * @return Session
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function getTeamAgentSessionByExplanationMessage(string $roomToken, int $commentId): Session {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('team_agent_reply_room_token', $qb->createPositionalParameter($roomToken, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->eq('team_agent_reply_message_id', $qb->createPositionalParameter($commentId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('requester_user_id'))
+			->orderBy('timestamp', 'DESC')
+			->setMaxResults(1);
+		return $this->findEntity($qb);
+	}
+
+	/**
+	 * @param int $sessionId
+	 * @return Session
+	 * @throws DoesNotExistException
+	 * @throws MultipleObjectsReturnedException
+	 * @throws Exception
+	 */
+	public function getSessionById(int $sessionId): Session {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($sessionId, IQueryBuilder::PARAM_INT)));
+		return $this->findEntity($qb);
 	}
 
 	/**
@@ -137,6 +296,61 @@ class SessionMapper extends QBMapper {
 		}
 
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Find the user's chat sessions (not the ones of assignments) whose title or a visible message
+	 * (not a system message) contains the search term, case-insensitive. Newest sessions first.
+	 *
+	 * @param string $userId
+	 * @param string $term
+	 * @param int|null $since Only sessions created at or after this Unix timestamp
+	 * @param int|null $until Only sessions created at or before this Unix timestamp
+	 * @param int $limit
+	 * @param int $offset
+	 * @return array<int, int|null> Session ID => ID of the newest matching message, or null when only the title matches
+	 * @throws \OCP\DB\Exception
+	 */
+	public function searchUserSessionIds(string $userId, string $term, ?int $since, ?int $until, int $limit, int $offset = 0): array {
+		$qb = $this->db->getQueryBuilder();
+		$pattern = '%' . $this->db->escapeLikeParameter($term) . '%';
+		$qb->select('s.id', 's.timestamp')
+			->selectAlias($qb->func()->max('m.id'), 'last_match_id')
+			->from($this->getTableName(), 's')
+			->leftJoin('s', 'assistant_chat_msgs', 'm', $qb->expr()->andX(
+				$qb->expr()->eq('m.session_id', 's.id'),
+				$qb->expr()->neq('m.role', $qb->createNamedParameter(Message::ROLE_SYSTEM, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->iLike('m.content', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)),
+			))
+			->where($qb->expr()->eq('s.user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->isNull('s.assignment_id'))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->iLike('s.title', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->isNotNull('m.id'),
+			))
+			->groupBy('s.id', 's.timestamp')
+			->orderBy('s.timestamp', 'DESC')
+			->addOrderBy('s.id', 'DESC')
+			->setMaxResults($limit)
+			->setFirstResult($offset);
+
+		if ($since !== null) {
+			$qb->andWhere($qb->expr()->gte('s.timestamp', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
+		}
+		if ($until !== null) {
+			$qb->andWhere($qb->expr()->lte('s.timestamp', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT)));
+		}
+
+		$lastMatchIds = [];
+		$result = $qb->executeQuery();
+		try {
+			while ($row = $result->fetch()) {
+				$lastMatchIds[(int)$row['id']] = $row['last_match_id'] === null ? null : (int)$row['last_match_id'];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		return $lastMatchIds;
 	}
 
 	/**
@@ -245,6 +459,19 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * @param string $requesterUserId
+	 * @return list<Session>
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getTeamAgentSessionsByRequester(string $requesterUserId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select(Session::$columns)
+			->from($this->getTableName())
+			->where($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)));
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * @param string $userId
 	 * @param list<int> $sessionIds
 	 * @throws \OCP\DB\Exception
@@ -269,6 +496,18 @@ class SessionMapper extends QBMapper {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)));
+
+		$qb->executeStatement();
+	}
+
+	/**
+	 * @param string $requesterUserId
+	 * @throws \OCP\DB\Exception
+	 */
+	public function deleteAllSessionsForRequester(string $requesterUserId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->delete($this->getTableName())
+			->where($qb->expr()->eq('requester_user_id', $qb->createPositionalParameter($requesterUserId, IQueryBuilder::PARAM_STR)));
 
 		$qb->executeStatement();
 	}

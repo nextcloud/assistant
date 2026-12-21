@@ -291,6 +291,15 @@
 					<span>{{ t('assistant', 'No global skills folder configured') }}</span>
 				</div>
 			</div>
+			<div class="team-agents">
+				<h4>
+					{{ t('assistant', 'Team agents') }}
+				</h4>
+				<TalkTeamAgents :team-agents="state.team_agents"
+					@team-agent-created="onTeamAgentCreated"
+					@team-agent-updated="onTeamAgentUpdated"
+					@team-agent-deleted="onTeamAgentDeleted" />
+			</div>
 			<div v-if="state.context_agent_available" class="mcp-user-servers">
 				<h4>
 					{{ t('assistant', 'MCP servers of users') }}
@@ -300,10 +309,16 @@
 						@update:model-value="onCheckboxChanged($event, 'mcp_user_servers_enabled')">
 						{{ t('assistant', 'Allow users to connect their own MCP servers to "Chat with AI" in their personal settings') }}
 					</NcFormBoxSwitch>
+					<NcFormBoxSwitch v-if="state.mcp_user_servers_enabled"
+						:model-value="state.mcp_only_presets"
+						@update:model-value="onCheckboxChanged($event, 'mcp_only_presets')">
+						{{ t('assistant', 'Only allow the servers offered below. Servers users added themselves stop working and can only be removed.') }}
+					</NcFormBoxSwitch>
 				</NcFormBox>
 				<NcNoteCard type="warning">
 					{{ t('assistant', 'The tools of these servers act with the user\'s access to Nextcloud and can see what the user shares with the agent. Every call to them needs the user\'s confirmation, whatever the tools claim about themselves. Only servers on the internet that use https are allowed, and the Context Agent connects to them directly, without the proxy configured for it. This requires Context Agent 2.12.0 or later.') }}
 				</NcNoteCard>
+				<McpPresetsAdmin v-show="state.mcp_user_servers_enabled" :initial-presets="state.mcp_server_presets" />
 			</div>
 		</div>
 	</div>
@@ -314,6 +329,7 @@ import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.v
 import OpenInNewIcon from 'vue-material-design-icons/OpenInNew.vue'
 
 import AssistantIcon from './icons/AssistantIcon.vue'
+import McpPresetsAdmin from './McpPresetsAdmin.vue'
 
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -332,12 +348,15 @@ import { generateUrl } from '@nextcloud/router'
 
 import { delay } from '../utils.js'
 
+import TalkTeamAgents from './TalkTeamAgents.vue'
+
 export default {
 	name: 'AdminSettings',
 
 	components: {
 		AssistantIcon,
 		FolderPlusOutlineIcon,
+		McpPresetsAdmin,
 		NcAvatar,
 		NcButton,
 		NcNoteCard,
@@ -347,6 +366,7 @@ export default {
 		NcFormBox,
 		NcFormBoxSwitch,
 		OpenInNewIcon,
+		TalkTeamAgents,
 	},
 
 	data() {
@@ -362,6 +382,18 @@ export default {
 	},
 
 	methods: {
+		onTeamAgentCreated(teamAgent) {
+			this.state.team_agents.push(teamAgent)
+		},
+		onTeamAgentUpdated(teamAgent) {
+			const index = this.state.team_agents.findIndex((a) => a.id === teamAgent.id)
+			if (index !== -1) {
+				this.state.team_agents.splice(index, 1, teamAgent)
+			}
+		},
+		onTeamAgentDeleted(teamAgent) {
+			this.state.team_agents = this.state.team_agents.filter((a) => a.id !== teamAgent.id)
+		},
 		isUnsignedIntStr(value) {
 			return /^\d+$/.test(value)
 		},
@@ -542,6 +574,10 @@ export default {
 		&__set-by {
 			color: var(--color-text-maxcontrast);
 		}
+	}
+
+	.team-agents {
+		margin-top: 16px;
 	}
 }
 </style>
