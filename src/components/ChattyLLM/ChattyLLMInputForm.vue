@@ -384,6 +384,7 @@ import { isTemporaryRequestError, requestBrowserNotificationPermission } from '.
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
 // how long the generation poll goes on while its requests keep failing temporarily
 const GENERATION_POLL_FAILURE_LIMIT = 5 * 60 * 1000
+const GENERATION_POLL_REQUEST_TIMEOUT = 30 * 1000
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
@@ -1948,7 +1949,8 @@ export default {
 					requestPending = true
 					axios.get(
 						getChatURL('/check_generation'),
-						{ params: { taskId, sessionId } },
+						// a request that never settles would keep requestPending set and stop the polling
+						{ params: { taskId, sessionId }, timeout: GENERATION_POLL_REQUEST_TIMEOUT },
 					).then(response => {
 						if (this.pollMessageGenerationTimerId !== timerId) {
 							return
