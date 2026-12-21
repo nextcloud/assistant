@@ -13,6 +13,7 @@ use OCA\Assistant\Controller\ChattyLLMController;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\AgencyActionService;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
@@ -27,6 +28,7 @@ use OCP\IL10N;
 use OCP\IRequest;
 use OCP\IUserManager;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -56,6 +58,7 @@ class ChattyLLMControllerTest extends TestCase {
 			$this->chatService,
 			$this->createMock(AgentSkillsService::class),
 			$this->createMock(AgentMemoriesService::class),
+			$this->createMock(AgencyActionService::class),
 		);
 	}
 
@@ -80,9 +83,7 @@ class ChattyLLMControllerTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider serviceErrorProvider
-	 */
+	#[DataProvider('serviceErrorProvider')]
 	public function testNewSessionFromMessageErrors(\Exception $exception, int $status, string $error): void {
 		$this->chatService->method('createSessionFromMessage')->willThrowException($exception);
 

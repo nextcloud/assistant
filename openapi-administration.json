@@ -532,5 +532,10 @@
             }
         }
     },
-    "tags": []
+    "tags": [
+        {
+            "name": "team_agents_api",
+            "description": "CRUD access to the team agents of the \"team agent as a user\" feature (admin only)"
+        }
+    ]
 }

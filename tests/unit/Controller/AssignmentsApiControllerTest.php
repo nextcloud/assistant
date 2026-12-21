@@ -21,6 +21,7 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\Exception;
 use OCP\IRequest;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -115,9 +116,7 @@ class AssignmentsApiControllerTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider dataCreateError
-	 */
+	#[DataProvider('dataCreateError')]
 	public function testCreateReturnsErrorStatus(\Exception $error, int $status, array|string $data): void {
 		$this->assignmentsService->method('createAssignment')->willThrowException($error);
 

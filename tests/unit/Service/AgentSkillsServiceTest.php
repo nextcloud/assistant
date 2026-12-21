@@ -20,6 +20,7 @@ use OCP\ICacheFactory;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\Group;
 use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Test\TestCase;
@@ -29,9 +30,8 @@ use Test\TestCase;
  *
  * Runs against a real Nextcloud test server with a real filesystem and database.
  * Creates dedicated test users and cleans up all written files in tearDown.
- *
- * @group DB
  */
+#[Group('DB')]
 class AgentSkillsServiceTest extends TestCase {
 
 	private const TEST_USER = 'skills_test_user';

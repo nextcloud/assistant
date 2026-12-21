@@ -13,6 +13,8 @@ use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\SessionSummaryService;
+use OCA\Assistant\Service\TeamAgentsService;
+use OCP\DB\Exception;
 use OCP\EventDispatcher\Event;
 use OCP\EventDispatcher\IEventListener;
 use OCP\User\Events\UserDeletedEvent;
@@ -28,6 +30,7 @@ class UserDeletedListener implements IEventListener {
 		private AssignmentsService $assignmentsService,
 		private LoggerInterface $logger,
 		private SessionSummaryService $sessionSummaryService,
+		private TeamAgentsService $teamAgentsService,
 	) {
 	}
 
@@ -54,6 +57,30 @@ class UserDeletedListener implements IEventListener {
 			$this->sessionSummaryService->deleteSummaryJobsForUser($userId);
 		} catch (InternalException $e) {
 			$this->logger->error('Error while deleting summary jobs for user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->teamAgentsService->deleteTeamAgentForUser($userId);
+		} catch (Exception $e) {
+			$this->logger->error('Error while deleting team agent data for user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->chatService->deleteAllTeamAgentChatDataOfRequester($userId);
+		} catch (InternalException $e) {
+			$this->logger->error('Error while deleting the team agent chat data requested by user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->assignmentsService->deleteAllForRequester($userId);
+		} catch (InternalException $e) {
+			$this->logger->error('Error while deleting the assignments requested by user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->teamAgentsService->deleteTeamAgentAclEntries(TeamAgentsService::ACL_TYPE_USER, $userId);
+		} catch (Exception $e) {
+			$this->logger->error('Error while deleting the team agent ACL entries of user ' . $userId, ['exception' => $e]);
 		}
 	}
 }
