@@ -24,6 +24,7 @@ use OCP\IDateTimeZone;
 use OCP\IUserManager;
 use OCP\Server;
 use OCP\TaskProcessing\Task;
+use PHPUnit\Framework\Attributes\Group;
 use Test\TestCase;
 
 /**
@@ -32,9 +33,8 @@ use Test\TestCase;
  *
  * Runs against a real Nextcloud test server with a real database.
  * Creates dedicated test users and cleans up all chat data in tearDown.
- *
- * @group DB
  */
+#[Group('DB')]
 class ChatServiceTest extends TestCase {
 
 	private const TEST_USER = 'chat_service_test_user';
