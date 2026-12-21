@@ -44,6 +44,7 @@ OC.L10N.register(
     "Table" : "Taulukko",
     "Column" : "Sarake",
     "Page" : "Sivu",
+    "Form" : "Lomake",
     "Bookmark" : "Kirjanmerkki",
     "Folder" : "Kansio",
     "Recipe" : "Resepti",
