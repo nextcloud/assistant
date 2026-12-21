@@ -115,6 +115,10 @@ export default {
 
 	mounted() {
 		console.debug('[assistant] task', this.task)
+		// opened while the task still runs, e.g. from the "Open result" link right after it was scheduled
+		if ([TASK_STATUS_STRING.scheduled, TASK_STATUS_STRING.running].includes(this.task.status)) {
+			this.onLoadTask(this.task)
+		}
 	},
 
 	methods: {
