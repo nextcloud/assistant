@@ -163,7 +163,11 @@ class PiiRedactionServiceTest extends TestCase {
 		$this->taskProcessingManager->method('deleteTask')->willThrowException(new \OCP\DB\Exception('database is gone'));
 		$this->logger->expects($this->once())
 			->method('error')
-			->with($this->logicalNot($this->stringContains('Anna')));
+			->with(
+				$this->logicalNot($this->stringContains('Anna')),
+				// Only the exception: neither the task nor its mapping
+				$this->callback(fn (array $context) => array_keys($context) === ['exception']),
+			);
 		$this->service->deleteTask($task);
 	}
 

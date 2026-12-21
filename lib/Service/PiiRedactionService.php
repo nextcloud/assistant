@@ -100,8 +100,11 @@ class PiiRedactionService {
 
 	/**
 	 * Whether a task is a redaction task scheduled by this service
+	 *
+	 * Static, so that other services can keep such a task out of their paths, e.g. out of notifications,
+	 * without depending on this one.
 	 */
-	public function isRedactionTask(Task $task): bool {
+	public static function isRedactionTask(Task $task): bool {
 		return $task->getTaskTypeId() === self::TASK_TYPE_ID
 			&& $task->getAppId() === Application::APP_ID
 			&& str_starts_with($task->getCustomId() ?? '', self::CUSTOM_ID_PREFIX);
@@ -127,7 +130,7 @@ class PiiRedactionService {
 	 *                           Such a task has no result to keep, so it is deleted right away.
 	 */
 	public function takeResult(Task $task): array {
-		if (!$this->isRedactionTask($task)) {
+		if (!self::isRedactionTask($task)) {
 			throw new InternalException('Not a redaction task');
 		}
 		try {
@@ -154,7 +157,7 @@ class PiiRedactionService {
 	 * text and its output the mapping
 	 */
 	public function deleteTask(Task $task): void {
-		if (!$this->isRedactionTask($task)) {
+		if (!self::isRedactionTask($task)) {
 			return;
 		}
 		try {
