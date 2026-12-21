@@ -1929,6 +1929,8 @@ export default {
 			return new Promise((resolve, reject) => {
 				// when the requests started to fail temporarily, they are retried up to a limit
 				let failingSince = null
+				// a slow server must not get a new request every interval while the last one is still open
+				let requestPending = false
 				const timerId = setInterval(() => {
 					if (this.active === null || sessionId !== this.active.id) {
 						console.debug('Stop polling messages for session ' + sessionId + ' because it is not selected anymore')
@@ -1940,6 +1942,10 @@ export default {
 						reject(new TaskPollCancelledError('generation polling cancelled'))
 						return
 					}
+					if (requestPending) {
+						return
+					}
+					requestPending = true
 					axios.get(
 						getChatURL('/check_generation'),
 						{ params: { taskId, sessionId } },
@@ -2010,6 +2016,8 @@ export default {
 								this.updateStreamingMessage(error.response.data.task_output || {}, sessionId)
 							}
 						}
+					}).finally(() => {
+						requestPending = false
 					})
 				}, 2000)
 				this.pollMessageGenerationTimerId = timerId
