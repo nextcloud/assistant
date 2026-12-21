@@ -27,7 +27,7 @@ const actionIgnoreLists = [
  * @return {Promise<object>} The toast functions
  */
 function loadDialogs() {
-	return import('./dialogs.js')
+	return import('@nextcloud/dialogs')
 }
 
 /**
