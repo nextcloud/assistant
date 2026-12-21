@@ -18,6 +18,7 @@ OC.L10N.register(
     "Table" : "Tabell",
     "Column" : "Kolonne",
     "Page" : "Side",
+    "Form" : "Skjema",
     "Folder" : "Mappe",
     "File" : "Fil",
     "Team" : "Team",

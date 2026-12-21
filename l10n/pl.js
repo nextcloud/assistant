@@ -30,7 +30,6 @@ OC.L10N.register(
     "AI image generation" : "Generowanie obrazu przez AI",
     "AI context writer" : "Pisanie kontekstowe przez AI",
     "Writing style: %1$s; Source material: %2$s" : "Styl pisania: %1$s ; Materiał źródłowy: %2$s",
-    "Context Chat" : "Czat kontekstowy",
     "Task for \"%1$s\" has finished" : "Zadanie dla \"%1$s\" zostało zakończone",
     "\"%1$s\" task for \"%2$s\" has finished" : "Zadanie \"%1$s\" dla \"%2$s\" zostało zakończone",
     "Input: %1$s" : "Dane wejściowe: %1$s",
@@ -229,6 +228,7 @@ OC.L10N.register(
     "Column" : "Kolumna",
     "Collective" : "Kolektyw",
     "Page" : "Strona",
+    "Form" : "Formularz",
     "Bookmark" : "Zakładka",
     "Folder" : "Katalog",
     "Recipe" : "Przepis",
@@ -333,7 +333,6 @@ OC.L10N.register(
     "Clear Selection" : "Wyczyść zaznaczenie",
     "Error fetching default provider key" : "Błąd podczas pobierania domyślnego klucza usługi",
     "Error fetching providers" : "Błąd podczas pobierania usług",
-    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "Czat kontekstowy nie zakończył jeszcze indeksowania wszystkich Twoich dokumentów — może jeszcze nie być w stanie odpowiedzieć na Twoje pytania.",
     "Selective context" : "Selektywny kontekst",
     "No sources referenced" : "Brak odniesionych źródeł",
     "Describe the image you want to generate" : "Opisz obraz, który chcesz wygenerować",
@@ -436,6 +435,7 @@ OC.L10N.register(
     "Transcription task submitted successfully" : "Zadanie transkrypcji zostało pomyślnie wysłane",
     "Summarization task submitted successfully" : "Zadanie podsumowania zostało pomyślnie wysłane",
     "Text-to-speech task submitted successfully" : "Zadanie zamiany tekstu na mowę zostało pomyślnie wysłane",
+    "Context Chat" : "Czat kontekstowy",
     "Work with audio" : "Pracuj z dźwiękiem",
     "Less" : "Mniej",
     "More" : "Więcej",
@@ -443,6 +443,7 @@ OC.L10N.register(
     "Generate title" : "Wygeneruj tytuł",
     "Hello there! What can I help you with today?" : "Cześć! W czym mogę Ci dziś pomóc?",
     "Try sending a message to spark a conversation." : "Spróbuj wysłać wiadomość, aby rozpocząć rozmowę.",
-    "Information sources" : "Źródła informacji"
+    "Information sources" : "Źródła informacji",
+    "Context Chat has not finished indexing all your documents yet, it may not be able to answer your questions, yet." : "Czat kontekstowy nie zakończył jeszcze indeksowania wszystkich Twoich dokumentów — może jeszcze nie być w stanie odpowiedzieć na Twoje pytania."
 },
 "nplurals=4; plural=(n==1 ? 0 : (n%10>=2 && n%10<=4) && (n%100<12 || n%100>14) ? 1 : n!=1 && (n%10>=0 && n%10<=1) || (n%10>=5 && n%10<=9) || (n%100>=12 && n%100<=14) ? 2 : 3);");

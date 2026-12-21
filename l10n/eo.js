@@ -20,6 +20,7 @@ OC.L10N.register(
     "Clear" : "Viŝi",
     "Close" : "Malfermi",
     "User" : "Uzanto",
+    "Form" : "Formularo",
     "Folder" : "Dosierujo",
     "File" : "Dosiero",
     "Shared with" : "Kunhavigita kun",

@@ -16,6 +16,7 @@ OC.L10N.register(
     "Table" : "Tabela",
     "Column" : "Kolona",
     "Page" : "Stranica",
+    "Form" : "Formular",
     "File" : "Fajl",
     "Team" : "Tim",
     "Options" : "Izbori",

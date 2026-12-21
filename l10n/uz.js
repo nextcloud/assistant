@@ -4,7 +4,6 @@ OC.L10N.register(
     "Unknown user" : "Unknown user",
     "User not found" : "Foydalanuvchi topilmadi",
     "Nextcloud Assistant" : "Next bulut yordamchisi",
-    "Context Chat" : "Kontekst suhbati",
     "Send an email" : "Elektron pochta xabarini yuboring",
     "Upload file" : "Upload file",
     "Delete file" : "Faylni o'chirish",
@@ -91,6 +90,7 @@ OC.L10N.register(
     "fifth" : "beshinchi",
     "second to last" : "oxiridan ikkinchi",
     "last" : "oxirgi",
+    "Context Chat" : "Kontekst suhbati",
     "More" : "Ko'proq"
 },
 "nplurals=1; plural=0;");

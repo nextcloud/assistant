@@ -51,6 +51,7 @@ OC.L10N.register(
     "Table" : "Razpredelnica",
     "Column" : "Stolpec",
     "Page" : "Stran",
+    "Form" : "Vprašalnik",
     "Bookmark" : "Zaznamek",
     "Folder" : "Mapa",
     "Recipe" : "Recept",

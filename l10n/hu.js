@@ -79,6 +79,7 @@ OC.L10N.register(
     "Column" : "Oszlop",
     "Collective" : "Kollektíva",
     "Page" : "Oldal",
+    "Form" : "Űrlap",
     "Bookmark" : "Könyvjelző",
     "Folder" : "Mappa",
     "Recipe" : "Recept",
