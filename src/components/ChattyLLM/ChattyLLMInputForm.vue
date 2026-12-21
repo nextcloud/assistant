@@ -152,7 +152,7 @@
 							<template #icon>
 								<MemoryIcon :size="20" />
 							</template>
-							{{ t('assistant', 'Remember for other chats') }}
+							{{ t('assistant', 'Remember in other conversations') }}
 						</NcActionButton>
 						<NcActionButton v-if="isAssignmentDetailsLoaded"
 							:model-value="assignmentDetails.notify"
