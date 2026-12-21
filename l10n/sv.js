@@ -586,7 +586,7 @@ OC.L10N.register(
     "Clear Selection" : "Rensa markering",
     "Error fetching default provider key" : "Det gick inte att hämta nyckeln för standardleverantören",
     "Error fetching providers" : "Det gick inte att hämta leverantörer",
-    "Ask your data has not finished indexing all your documents yet, so it may not be able to answer your questions yet." : "Funktionen Ställ frågor om dina data har inte hunnit indexera alla dina dokument än, så den kan ännu inte besvara dina frågor.",
+    "Ask your data has not finished indexing all your documents yet, so it may not be able to answer your questions yet." : "Funktionen Ställ frågor om dina data har inte indexerat alla dina dokument ännu, så svaren kan vara ofullständiga.",
     "Selective context" : "Selektivt sammanhang",
     "Context scope" : "Kontextomfång",
     "No sources referenced" : "Inga källor angavs",
