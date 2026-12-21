@@ -140,18 +140,29 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
 	}
 
-	public function testNewMessageAllowsNewSummaryAttempts(): void {
+	public function testNewMessageEndsSummaryRetryWaitButKeepsAttempts(): void {
 		$this->messageMapper->method('getMessageByTaskId')
 			->willThrowException(new DoesNotExistException('Message not found'));
 		$this->messageMapper->method('insert')->willReturnArgument(0);
-		$this->session->setSummaryAttempts(SessionSummaryService::MAX_SUMMARY_ATTEMPTS);
+		$this->session->setSummaryAttempts(1);
 		$this->session->setSummaryRetryAfter(time() + 3600);
 
 		$this->handleTask();
 
-		$this->assertSame(0, $this->session->getSummaryAttempts());
+		$this->assertSame(1, $this->session->getSummaryAttempts());
 		$this->assertSame(0, $this->session->getSummaryRetryAfter());
 		$this->assertFalse($this->session->getIsSummaryUpToDate());
+	}
+
+	public function testNewMessageDoesNotRestartGivenUpSummary(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->method('insert')->willReturnArgument(0);
+		$this->session->setSummaryAttempts(SessionSummaryService::MAX_SUMMARY_ATTEMPTS);
+
+		$this->handleTask();
+
+		$this->assertSame(SessionSummaryService::MAX_SUMMARY_ATTEMPTS, $this->session->getSummaryAttempts());
 	}
 
 	public function testMessageIsStoredOnlyOnce(): void {
