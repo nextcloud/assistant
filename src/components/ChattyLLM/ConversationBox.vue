@@ -30,7 +30,7 @@
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
 				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
-				:group-start="isGroupStart(message, messages[idx - 1])"
+				:group-start="isGroupStart(message, idx)"
 				:information-source-names="informationSourceNames"
 				:reasoning-expanded="!!expandedReasoning[message.id]"
 				@chat-about="$emit('chat-about', message)"
@@ -41,7 +41,7 @@
 				id="message-streaming"
 				key="message-streaming"
 				:message="streamingMessage"
-				:group-start="isGroupStart(streamingMessage, messages[messages.length - 1])"
+				:group-start="isGroupStart(streamingMessage, messages.length)"
 				:information-source-names="informationSourceNames"
 				:reasoning-expanded="!!expandedReasoning[STREAMING_KEY]"
 				:streaming="true"
@@ -144,6 +144,21 @@ export default {
 		hasHumanMessage() {
 			return this.messages?.some(message => message.role === 'human') ?? false
 		},
+		// For each index, the last message before it that ChatMessage shows: it hides the ones without
+		// content, e.g. the empty one after an agency confirmation
+		shownMessageBefore() {
+			const result = []
+			let shown = null
+			for (const message of this.messages ?? []) {
+				result.push(shown)
+				if (message.content || message.reasoning || message.attachments?.length > 0
+					|| (message.sources && !['', '[]'].includes(message.sources))) {
+					shown = message
+				}
+			}
+			result.push(shown)
+			return result
+		},
 	},
 
 	watch: {
@@ -195,7 +210,8 @@ export default {
 				delete this.expandedReasoning[key]
 			}
 		},
-		isGroupStart(message, previousMessage) {
+		isGroupStart(message, idx) {
+			const previousMessage = this.shownMessageBefore[idx]
 			return !previousMessage
 				|| previousMessage.role !== message.role
 				|| Math.abs((message.timestamp ?? 0) - (previousMessage.timestamp ?? 0)) > MESSAGE_GROUP_MAX_GAP

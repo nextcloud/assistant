@@ -393,8 +393,9 @@ export default {
 		padding-top: calc(var(--default-grid-baseline) * 2);
 	}
 
+	// only keyboard focus, a button clicked with the mouse keeps its focus
 	&:hover,
-	&:focus-within {
+	&:has(:focus-visible) {
 		background-color: var(--color-background-hover);
 	}
 
@@ -411,7 +412,7 @@ export default {
 	}
 
 	&:hover &__actions,
-	&:focus-within &__actions {
+	&:has(:focus-visible) &__actions {
 		opacity: 1;
 		pointer-events: auto;
 	}
