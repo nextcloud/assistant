@@ -97,6 +97,11 @@ class AssistantServiceTest extends TestCase {
 	private function createService(): AssistantService {
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
+		// nothing configured: every setting reads as its default
+		$config = $this->createMock(IConfig::class);
+		$config->method('getUserValue')->willReturnArgument(3);
+		$appConfig = $this->createMock(IAppConfig::class);
+		$appConfig->method('getValueString')->willReturnArgument(2);
 
 		return new AssistantService(
 			$this->taskProcessingManager,
@@ -106,27 +111,6 @@ class AssistantServiceTest extends TestCase {
 			$this->createMock(LoggerInterface::class),
 			$this->rootFolder,
 			$l10n,
-			$this->createMock(ITempManager::class),
-			$this->createMock(IConfig::class),
-			$this->createMock(IAppConfig::class),
-			$this->createMock(IShareManager::class),
-			$this->createMock(SystemTagService::class),
-		);
-	}
-
-	private function createServiceWithDataFolderConfig(): AssistantService {
-		$config = $this->createMock(IConfig::class);
-		$config->method('getUserValue')->willReturn('');
-		$appConfig = $this->createMock(IAppConfig::class);
-		$appConfig->method('getValueString')->willReturn('Assistant');
-		return new AssistantService(
-			$this->taskProcessingManager,
-			$this->createMock(TaskNotificationMapper::class),
-			$this->createMock(NotificationService::class),
-			$this->createMock(PreviewService::class),
-			$this->createMock(LoggerInterface::class),
-			$this->rootFolder,
-			$this->createMock(IL10N::class),
 			$this->createMock(ITempManager::class),
 			$config,
 			$appConfig,
@@ -144,7 +128,7 @@ class AssistantServiceTest extends TestCase {
 		$userFolder->expects($this->never())->method('newFolder');
 		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
 
-		$this->assertSame($dataFolder, $this->createServiceWithDataFolderConfig()->getExistingAssistantDataFolder(self::USER_ID));
+		$this->assertSame($dataFolder, $this->service->getExistingAssistantDataFolder(self::USER_ID));
 	}
 
 	public function testAMissingAssistantFolderIsNotCreatedByTheLookup(): void {
@@ -153,7 +137,7 @@ class AssistantServiceTest extends TestCase {
 		$userFolder->expects($this->never())->method('newFolder');
 		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
 
-		$this->assertNull($this->createServiceWithDataFolderConfig()->getExistingAssistantDataFolder(self::USER_ID));
+		$this->assertNull($this->service->getExistingAssistantDataFolder(self::USER_ID));
 	}
 
 	private function getTask(string $userId): Task {
