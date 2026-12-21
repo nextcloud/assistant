@@ -28,13 +28,20 @@ use Psr\Log\LoggerInterface;
  * result of the LLM step. The mapping never reaches the model.
  *
  * The redaction task holds the original text as its input and the mapping in its output, so it is
- * deleted from TaskProcessing as soon as its result has been taken.
+ * deleted from TaskProcessing once the caller has saved its result: takeResult() leaves a successful
+ * task in place, and the caller calls deleteTask() after it stored the sealed mapping with its run.
+ * Until then, a run that stops in between can take the result again from the same task.
  */
 class PiiRedactionService {
 
 	public const TASK_TYPE_ID = 'text_anonymizer:redact_pii';
 	/** Prefix of the custom id of the redaction tasks, followed by the key of the run they belong to */
 	public const CUSTOM_ID_PREFIX = 'pii-redaction:';
+	/**
+	 * The language value that makes Text Anonymizer take the language of the text itself.
+	 * Older versions do not offer it and would analyze every text as English.
+	 */
+	public const LANGUAGE_AUTO = 'auto';
 
 	public function __construct(
 		private IManager $taskProcessingManager,
@@ -44,16 +51,28 @@ class PiiRedactionService {
 	}
 
 	/**
-	 * Whether Text Anonymizer can redact for this user
+	 * Whether Text Anonymizer can redact for this user, in the language of each text
+	 *
+	 * A version that cannot detect the language of a text is not offered: it would analyze every text as
+	 * English, and an automated workflow does not know the language of what it hands over.
 	 */
 	public function isAvailable(?string $userId): bool {
-		return in_array(self::TASK_TYPE_ID, $this->taskProcessingManager->getAvailableTaskTypeIds(false, $userId), true);
+		$taskType = $this->taskProcessingManager->getAvailableTaskTypes(false, $userId)[self::TASK_TYPE_ID] ?? null;
+		if ($taskType === null) {
+			return false;
+		}
+		foreach ($taskType['optionalInputShapeEnumValues']['language'] ?? [] as $enumValue) {
+			if ($enumValue->getValue() === self::LANGUAGE_AUTO) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
 	 * Schedule the reversible redaction of a text
 	 *
-	 * No language is sent: Text Anonymizer takes the language of the text itself.
+	 * The language is detected by Text Anonymizer from the text itself, see isAvailable().
 	 *
 	 * @param string $runKey The key of the run the redaction belongs to, to find it again once the task has finished
 	 * @return int The id of the scheduled task
@@ -62,7 +81,7 @@ class PiiRedactionService {
 	public function scheduleRedaction(string $userId, string $text, string $runKey): int {
 		$task = new Task(
 			self::TASK_TYPE_ID,
-			['input' => $text, 'mode' => 'reversible'],
+			['input' => $text, 'mode' => 'reversible', 'language' => self::LANGUAGE_AUTO],
 			Application::APP_ID,
 			$userId,
 			self::CUSTOM_ID_PREFIX . $runKey,
@@ -96,17 +115,24 @@ class PiiRedactionService {
 	}
 
 	/**
-	 * Take the result of a successful redaction task, then delete the task
+	 * Take the result of a successful redaction task
+	 *
+	 * The task is kept: the caller stores the sealed mapping with its run first and then calls deleteTask(),
+	 * so a run that stops in between can take the result again. Taking it again yields the same text and
+	 * mapping, sealed anew.
 	 *
 	 * @return array{text: string, sealedMapping: string} The redacted text, to hand to the LLM step, and the
 	 *                                                    encrypted mapping, to keep with the run until it is restored
 	 * @throws InternalException If the task is not a successful redaction task or its output is invalid.
-	 *                           The task is deleted in that case too.
+	 *                           Such a task has no result to keep, so it is deleted right away.
 	 */
 	public function takeResult(Task $task): array {
+		if (!$this->isRedactionTask($task)) {
+			throw new InternalException('Not a redaction task');
+		}
 		try {
-			if (!$this->isRedactionTask($task) || $task->getStatus() !== Task::STATUS_SUCCESSFUL) {
-				throw new InternalException('Not a successful redaction task');
+			if ($task->getStatus() !== Task::STATUS_SUCCESSFUL) {
+				throw new InternalException('The redaction task did not succeed');
 			}
 			$output = $task->getOutput() ?? [];
 			if (!isset($output['output']) || !is_string($output['output'])) {
@@ -117,13 +143,15 @@ class PiiRedactionService {
 				'text' => $output['output'],
 				'sealedMapping' => $this->crypto->encrypt(json_encode($mapping, JSON_THROW_ON_ERROR)),
 			];
-		} finally {
+		} catch (InternalException $e) {
 			$this->deleteTask($task);
+			throw $e;
 		}
 	}
 
 	/**
-	 * Delete a redaction task that failed or is no longer needed: its input holds the original text
+	 * Delete a redaction task once its result is saved, or when it failed: its input holds the original
+	 * text and its output the mapping
 	 */
 	public function deleteTask(Task $task): void {
 		if (!$this->isRedactionTask($task)) {
