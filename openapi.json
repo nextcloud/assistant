@@ -1193,7 +1193,7 @@
                         }
                     },
                     "500": {
-                        "description": "",
+                        "description": "The notification request could not be retrieved",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1226,11 +1226,6 @@
                                             }
                                         }
                                     }
-                                }
-                            },
-                            "text/plain": {
-                                "schema": {
-                                    "type": "string"
                                 }
                             }
                         }
