@@ -222,7 +222,7 @@ class AssistantService {
 			'schedule_event' => $this->l10n->t('Nextcloud Calendar'),
 			'search_bookmarks' => $this->l10n->t('Search bookmarks'),
 			'search_calendar_events' => $this->l10n->t('Nextcloud Calendar'),
-			'search_context_chat' => $this->l10n->t('Context Chat'),
+			'search_context_chat' => $this->l10n->t('Ask your data'),
 			'search_memories' => $this->l10n->t('Assistant memories'),
 			'search_recipes' => $this->l10n->t('Nextcloud Cookbook'),
 			'send_email' => $this->l10n->t('Nextcloud Mail'),

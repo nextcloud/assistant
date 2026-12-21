@@ -212,7 +212,13 @@ export default {
 			if (!this.message.sources || ['', '[]'].includes(this.message.sources)) {
 				return []
 			}
-			return [...new Set(JSON.parse(this.message.sources))]
+			try {
+				const sources = JSON.parse(this.message.sources)
+				return Array.isArray(sources) ? sources.filter(source => typeof source === 'string') : []
+			} catch (error) {
+				console.error('Failed to parse the sources of a message', error)
+				return []
+			}
 		},
 		hasAttachments() {
 			return this.message.attachments?.length > 0

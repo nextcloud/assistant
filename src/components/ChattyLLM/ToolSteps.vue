@@ -65,7 +65,7 @@ export default {
 	},
 
 	props: {
-		// tool IDs in the order the agent used them
+		// tool IDs in the order the agent used them, repeated calls included
 		sources: {
 			type: Array,
 			required: true,
@@ -108,11 +108,16 @@ export default {
 					return true
 				})
 		},
+		// the step of the tool called last, which can be an earlier step when a tool is called again
+		currentLabel() {
+			const lastSource = this.sources[this.sources.length - 1]
+			return lastSource === undefined ? null : getToolStep(lastSource, this.informationSourceNames).label
+		},
 	},
 
 	methods: {
 		isCurrent(index) {
-			return this.streaming && this.inProgress && index === this.steps.length - 1
+			return this.streaming && this.inProgress && this.steps[index].label === this.currentLabel
 		},
 	},
 }
