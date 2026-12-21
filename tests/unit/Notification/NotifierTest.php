@@ -188,7 +188,10 @@ class NotifierTest extends TestCase {
 		$this->assertSame($notification, $prepared);
 		$this->assertStringContainsString('has finished', $this->recorded['parsedSubject']);
 		$this->assertArrayNotHasKey('parsedMessage', $this->recorded);
+		$this->assertSame('/route/assistant.assistant.getAssistantTaskResultPage?taskId=205', $this->recorded['link']);
+		$this->assertSame('https://cloud.example/apps/assistant/app-dark.svg', $this->recorded['icon']);
 		$this->assertSame('View results', $this->recorded['actionLabel']);
+		$this->assertCount(1, $this->recorded['actions']);
 	}
 
 	public function testPrepareTaskSuccessWithResultOnly(): void {
@@ -258,7 +261,10 @@ class NotifierTest extends TestCase {
 		$this->assertSame($notification, $prepared);
 		$this->assertStringContainsString('has failed', $this->recorded['parsedSubject']);
 		$this->assertArrayNotHasKey('parsedMessage', $this->recorded);
+		$this->assertSame('/route/assistant.assistant.getAssistantTaskResultPage?taskId=207', $this->recorded['link']);
+		$this->assertSame('https://cloud.example/apps/core/actions/error.svg', $this->recorded['icon']);
 		$this->assertSame('View task', $this->recorded['actionLabel']);
+		$this->assertCount(1, $this->recorded['actions']);
 	}
 
 	public function testPrepareTaskFailureWithInput(): void {
