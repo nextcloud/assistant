@@ -136,6 +136,20 @@ class Session extends Entity implements \JsonSerializable {
 	/** @var ?int */
 	protected $teamAgentReplyMessageId;
 
+	/**
+	 * Whether the session is shown at the top of the session list
+	 *
+	 * @var int
+	 */
+	protected $isPinned;
+
+	/**
+	 * Whether the session is hidden from the main session list
+	 *
+	 * @var int
+	 */
+	protected $isArchived;
+
 	public static $columns = [
 		'id',
 		'user_id',
@@ -156,6 +170,8 @@ class Session extends Entity implements \JsonSerializable {
 		'agency_confirmation_comment_id',
 		'team_agent_reply_room_token',
 		'team_agent_reply_message_id',
+		'is_pinned',
+		'is_archived',
 	];
 	public static $fields = [
 		'id',
@@ -177,6 +193,8 @@ class Session extends Entity implements \JsonSerializable {
 		'agencyConfirmationCommentId',
 		'teamAgentReplyRoomToken',
 		'teamAgentReplyMessageId',
+		'isPinned',
+		'isArchived',
 	];
 
 	public function __construct() {
@@ -198,6 +216,8 @@ class Session extends Entity implements \JsonSerializable {
 		$this->addType('agencyConfirmationCommentId', Types::BIGINT);
 		$this->addType('teamAgentReplyRoomToken', Types::STRING);
 		$this->addType('teamAgentReplyMessageId', Types::BIGINT);
+		$this->addType('isPinned', Types::SMALLINT);
+		$this->addType('isArchived', Types::SMALLINT);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -222,6 +242,8 @@ class Session extends Entity implements \JsonSerializable {
 			'agency_confirmation_comment_id' => $this->getAgencyConfirmationCommentId(),
 			'team_agent_reply_room_token' => $this->getTeamAgentReplyRoomToken(),
 			'team_agent_reply_message_id' => $this->getTeamAgentReplyMessageId(),
+			'is_pinned' => $this->getIsPinned(),
+			'is_archived' => $this->getIsArchived(),
 		];
 	}
 
@@ -239,5 +261,21 @@ class Session extends Entity implements \JsonSerializable {
 
 	public function getIsRemembered(): bool {
 		return $this->getter('isRemembered') === 1;
+	}
+
+	public function setIsPinned(bool $value): void {
+		$this->setter('isPinned', [$value ? 1 : 0]);
+	}
+
+	public function getIsPinned(): bool {
+		return $this->getter('isPinned') === 1;
+	}
+
+	public function setIsArchived(bool $value): void {
+		$this->setter('isArchived', [$value ? 1 : 0]);
+	}
+
+	public function getIsArchived(): bool {
+		return $this->getter('isArchived') === 1;
 	}
 }

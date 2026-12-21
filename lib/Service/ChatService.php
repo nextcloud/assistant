@@ -131,7 +131,14 @@ class ChatService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function updateSession(?string $userId, int $sessionId, ?string $title = null, ?bool $isRemembered = null): Session {
+	public function updateSession(
+		?string $userId,
+		int $sessionId,
+		?string $title = null,
+		?bool $isRemembered = null,
+		?bool $isPinned = null,
+		?bool $isArchived = null,
+	): Session {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -142,7 +149,7 @@ class ChatService {
 		} catch (MultipleObjectsReturnedException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		if ($title === null && $isRemembered === null) {
+		if ($title === null && $isRemembered === null && $isPinned === null && $isArchived === null) {
 			return $session;
 		}
 		if ($title !== null) {
@@ -158,6 +165,17 @@ class ChatService {
 			if ($isRemembered) {
 				$this->sessionSummaryService->scheduleJobsForUser($userId);
 			}
+		}
+		if ($isPinned !== null) {
+			$session->setIsPinned($isPinned);
+		}
+		if ($isArchived !== null) {
+			$session->setIsArchived($isArchived);
+		}
+		// an archived session is not in the main list, so it can't be pinned there.
+		// this also covers pinning a session that was archived by another client
+		if ($session->getIsArchived() && $session->getIsPinned()) {
+			$session->setIsPinned(false);
 		}
 		try {
 			$this->sessionMapper->update($session);

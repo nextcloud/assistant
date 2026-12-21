@@ -73,31 +73,47 @@
 				<div v-else-if="sessions.length === 0" class="unloaded-sessions">
 					{{ isAssignment ? t('assistant', 'No scheduled tasks yet') : t('assistant', 'No conversations yet') }}
 				</div>
-				<NcAppNavigationItem
-					v-for="session in displayedSessions"
-					v-else
-					:key="'conversation' + session.id"
-					:active="deletionMode ? selectedSessionIds.includes(session.id) : session.id === active?.id"
-					:name="getSessionTitle(session)"
-					:title="getSessionTitle(session)"
-					:aria-description="getSessionTitle(session)"
-					:editable="false"
-					:inline-actions="1"
-					@click="deletionMode ? toggleSessionSelection(session.id) : onSessionSelect(session)">
-					<template v-if="isSearching" #counter>
-						<NcCounterBubble :count="searchMatchCounts[session.id]"
-							:title="n('assistant', '%n matching message', '%n matching messages', searchMatchCounts[session.id])" />
+				<template v-else>
+					<template v-for="group in sessionGroups" :key="'group-' + group.id">
+						<NcAppNavigationCaption v-if="group.name" :name="group.name" />
+						<ConversationListItem v-for="session in group.sessions"
+							:key="'conversation' + session.id"
+							:session="session"
+							:name="getSessionTitle(session)"
+							:active="isSessionItemActive(session)"
+							:match-count="isSearching ? searchMatchCounts[session.id] : null"
+							:organizable="!isAssignment"
+							:updating="updatingSessionIds.includes(session.id)"
+							:deleting="loading.sessionsDelete"
+							@click="onSessionItemClick(session)"
+							@update="updateSessionOrganization(session, $event)"
+							@delete="openDeletionDialog([session.id])" />
 					</template>
-					<template #actions>
-						<NcActionButton @click="openDeletionDialog([session.id])">
-							<template #icon>
-								<TrashCanOutlineIcon v-if="!loading.sessionsDelete" :size="20" />
-								<NcLoadingIcon v-else :size="20" />
-							</template>
-							{{ t('assistant', 'Delete') }}
-						</NcActionButton>
-					</template>
-				</NcAppNavigationItem>
+					<NcAppNavigationItem v-if="!isAssignment && archivedSessions.length > 0"
+						v-model:open="archiveOpen"
+						class="archived-conversations"
+						:name="t('assistant', 'Archived conversations')"
+						allow-collapse
+						@click="archiveOpen = !archiveOpen">
+						<template #icon>
+							<NcIconSvgWrapper :svg="archiveSymbol" />
+						</template>
+						<template #counter>
+							<NcCounterBubble :count="archivedSessions.length" />
+						</template>
+						<ConversationListItem v-for="session in archivedSessions"
+							:key="'conversation' + session.id"
+							:session="session"
+							:name="getSessionTitle(session)"
+							:active="isSessionItemActive(session)"
+							:match-count="isSearching ? searchMatchCounts[session.id] : null"
+							:updating="updatingSessionIds.includes(session.id)"
+							:deleting="loading.sessionsDelete"
+							@click="onSessionItemClick(session)"
+							@update="updateSessionOrganization(session, $event)"
+							@delete="openDeletionDialog([session.id])" />
+					</NcAppNavigationItem>
+				</template>
 			</NcAppNavigationList>
 			<template v-if="agencyAvailable && !isAssignment" #footer>
 				<div class="agent-folders">
@@ -326,6 +342,7 @@
 
 <script>
 import { markRaw } from 'vue'
+import ArchiveSymbol from '@material-symbols/svg-700/outlined/archive.svg?raw'
 import AutoFixIcon from 'vue-material-design-icons/AutoFix.vue'
 import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
 import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
@@ -341,16 +358,19 @@ import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwit
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
+import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcAppNavigationList from '@nextcloud/vue/components/NcAppNavigationList'
 import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
 import NcAppNavigationSearch from '@nextcloud/vue/components/NcAppNavigationSearch'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 
 import ConversationBox from './ConversationBox.vue'
+import ConversationListItem from './ConversationListItem.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
@@ -414,16 +434,19 @@ export default {
 		NcActions,
 		NcAppContent,
 		NcAppNavigation,
+		NcAppNavigationCaption,
 		NcAppNavigationItem,
 		NcAppNavigationList,
 		NcAppNavigationNew,
 		NcAppNavigationSearch,
 		NcButton,
 		NcCounterBubble,
+		NcIconSvgWrapper,
 		NcLoadingIcon,
 		NcDialog,
 
 		ConversationBox,
+		ConversationListItem,
 		EditableTextField,
 		InputArea,
 		NoSession,
@@ -457,6 +480,16 @@ export default {
 			deletionDialogKey: 0,
 			deletionMode: false,
 			selectedSessionIds: [],
+			// sessions with a running pin or archive request
+			updatingSessionIds: [],
+			// timestamp used to group the conversations by date, updated when the day changes
+			startOfToday: moment().startOf('day').unix(),
+			startOfTodayInterval: null,
+			// whether the archived conversations are shown in the list
+			archiveOpen: false,
+			// the state to restore when the search ends
+			archiveOpenBeforeSearch: false,
+			archiveSymbol: ArchiveSymbol,
 			chatContent: '',
 			// session to open once the chat replaces the scheduled tasks view
 			pendingChatSessionId: null,
@@ -601,9 +634,57 @@ export default {
 			return this.allSessionsSelected ? t('assistant', 'Deselect all') : t('assistant', 'Select all')
 		},
 		allSessionsSelected() {
-			return this.displayedSessions !== null
-				&& this.displayedSessions.length > 0
-				&& this.displayedSessions.every(session => this.selectedSessionIds.includes(session.id))
+			return this.selectableSessionIds.length > 0
+				&& this.selectableSessionIds.every(id => this.selectedSessionIds.includes(id))
+		},
+		/**
+		 * The sessions shown in the main list, pinned ones first, the others grouped by date.
+		 * Scheduled tasks are not grouped. During a search, only the sessions with matching messages are included.
+		 *
+		 * @return {Array<{ id: string, name: string|null, sessions: Array }>}
+		 */
+		sessionGroups() {
+			if (this.displayedSessions === null) {
+				return []
+			}
+			if (this.isAssignment) {
+				return [{ id: 'all', name: null, sessions: this.displayedSessions }]
+			}
+			const startOfToday = moment.unix(this.startOfToday)
+			const pinnedGroup = { id: 'pinned', name: t('assistant', 'Pinned'), sessions: [] }
+			const dateGroups = [
+				{ id: 'today', name: t('assistant', 'Today'), since: startOfToday.unix() },
+				{ id: 'yesterday', name: t('assistant', 'Yesterday'), since: startOfToday.clone().subtract(1, 'days').unix() },
+				{ id: 'week', name: t('assistant', 'Previous 7 days'), since: startOfToday.clone().subtract(7, 'days').unix() },
+				{ id: 'month', name: t('assistant', 'Previous 30 days'), since: startOfToday.clone().subtract(30, 'days').unix() },
+				{ id: 'older', name: t('assistant', 'Older'), since: -Infinity },
+			].map(group => ({ ...group, sessions: [] }))
+			for (const session of this.displayedSessions) {
+				if (session.is_archived) {
+					continue
+				}
+				if (session.is_pinned) {
+					pinnedGroup.sessions.push(session)
+					continue
+				}
+				const timestamp = session.timestamp ?? 0
+				dateGroups.find(group => timestamp >= group.since).sessions.push(session)
+			}
+			return [pinnedGroup, ...dateGroups].filter(group => group.sessions.length > 0)
+		},
+		archivedSessions() {
+			if (this.displayedSessions === null || this.isAssignment) {
+				return []
+			}
+			return this.displayedSessions.filter(session => session.is_archived)
+		},
+		// the sessions that "Select all" selects: the ones shown in the list
+		selectableSessionIds() {
+			const sessions = this.sessionGroups.flatMap(group => group.sessions)
+			if (this.archiveOpen) {
+				sessions.push(...this.archivedSessions)
+			}
+			return sessions.map(session => session.id)
 		},
 		isAssignmentDetailsLoaded() {
 			return this.isAssignment && !!this.assignmentDetails?.id && this.active?.assignment_id === this.assignmentDetails.id
@@ -691,6 +772,15 @@ export default {
 		highlightText() {
 			this.updateSearchHighlight()
 		},
+		isSearching(searching) {
+			// show the matching archived conversations too
+			if (searching) {
+				this.archiveOpenBeforeSearch = this.archiveOpen
+				this.archiveOpen = true
+			} else {
+				this.archiveOpen = this.archiveOpenBeforeSearch
+			}
+		},
 		async isAssignment() {
 			this.searchQuery = ''
 			this.active = null
@@ -698,6 +788,11 @@ export default {
 			const sessionId = this.isAssignment ? null : this.pendingChatSessionId
 			this.pendingChatSessionId = null
 			await this.fetchSessionsAndRestoreLast(sessionId)
+		},
+		selectableSessionIds(selectableIds) {
+			// conversations that are not shown anymore must not be deleted with the selection:
+			// the archive was closed, a conversation was archived...
+			this.selectedSessionIds = this.selectedSessionIds.filter(id => selectableIds.includes(id))
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -728,6 +823,7 @@ export default {
 		if (this.pollCheckSessionTimeout) {
 			clearTimeout(this.pollCheckSessionTimeout)
 		}
+		clearInterval(this.startOfTodayInterval)
 		clearTimeout(this.searchDebounceTimeout)
 		this.searchAxiosController?.abort()
 		this.highlightObserver?.disconnect()
@@ -737,6 +833,10 @@ export default {
 	},
 
 	async mounted() {
+		// an interval also catches up after the device was suspended over midnight
+		this.startOfTodayInterval = setInterval(() => {
+			this.startOfToday = moment().startOf('day').unix()
+		}, 60_000)
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
@@ -942,6 +1042,55 @@ export default {
 					chatAreaElem.scrollTop = chatAreaElem.scrollHeight
 				}
 			})
+		},
+
+		isSessionItemActive(session) {
+			return this.deletionMode
+				? this.selectedSessionIds.includes(session.id)
+				: session.id === this.active?.id
+		},
+
+		onSessionItemClick(session) {
+			if (this.deletionMode) {
+				this.toggleSessionSelection(session.id)
+			} else {
+				this.onSessionSelect(session)
+			}
+		},
+
+		/**
+		 * Pin, unpin, archive or unarchive a session
+		 *
+		 * @param {object} session The session
+		 * @param {{ is_pinned?: boolean, is_archived?: boolean }} values The new values
+		 */
+		async updateSessionOrganization(session, values) {
+			// one request at a time: a failed one must not revert the changes of a later one
+			if (this.updatingSessionIds.includes(session.id)) {
+				return
+			}
+			this.updatingSessionIds.push(session.id)
+			const previous = { is_pinned: session.is_pinned, is_archived: session.is_archived }
+			const updated = { ...previous, ...values }
+			// the backend unpins archived sessions too
+			if (updated.is_archived) {
+				updated.is_pinned = false
+			}
+			// the list can be fetched again while the request is running, which replaces the session objects
+			const applyToSession = (state) => {
+				Object.assign(this.sessions?.find(s => s.id === session.id) ?? session, state)
+			}
+			applyToSession(updated)
+			try {
+				await axios.put(getChatURL(`/sessions/${session.id}`), values)
+				applyToSession(updated)
+			} catch (error) {
+				console.error('updateSessionOrganization error:', error)
+				applyToSession(previous)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error updating the conversation'))
+			} finally {
+				this.updatingSessionIds = this.updatingSessionIds.filter(id => id !== session.id)
+			}
 		},
 
 		onSessionSelect(session) {
@@ -1266,8 +1415,8 @@ export default {
 			if (this.allSessionsSelected) {
 				this.selectedSessionIds = []
 			} else {
-				// only the displayed sessions: the ones hidden by the search should not be deleted unnoticed
-				this.selectedSessionIds = this.displayedSessions.map(session => session.id)
+				// only the displayed sessions: the ones hidden by the search or in the closed archive should not be deleted unnoticed
+				this.selectedSessionIds = [...this.selectableSessionIds]
 			}
 		},
 
@@ -2463,6 +2612,25 @@ export default {
 			}
 			.app-navigation-entry__name {
 				margin-left: 16px;
+			}
+		}
+
+		// align the group names with the conversation names
+		.app-navigation-caption__name {
+			padding-inline-start: calc(var(--default-grid-baseline) * 4);
+		}
+
+		.archived-conversations {
+			margin-top: calc(var(--default-clickable-area) / 2);
+
+			> .app-navigation-entry .app-navigation-entry-link {
+				.app-navigation-entry-icon {
+					display: flex;
+				}
+
+				.app-navigation-entry__name {
+					margin-left: 0;
+				}
 			}
 		}
 
