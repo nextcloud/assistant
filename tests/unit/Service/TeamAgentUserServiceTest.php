@@ -113,11 +113,31 @@ class TeamAgentUserServiceTest extends TestCase {
 		$user->expects($this->once())->method('setDisplayName')
 			->willThrowException(new \Exception('display name too long for the backend'));
 		$this->userManager->method('createUser')->willReturn($user);
-		$this->userManager->expects($this->once())
-			->method('get')
-			->with('my_agent')
-			->willReturn($user);
+		$this->userManager->expects($this->never())->method('get');
 		$user->expects($this->once())->method('delete');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
+	 * An account with the same login can be created by someone else between
+	 * the userExists() check and createUser(): that account is not deleted.
+	 */
+	public function testKeepsAnAccountCreatedConcurrentlyWithTheSameLogin(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->method('createUser')
+			->willThrowException(new \InvalidArgumentException('The Login is already being used'));
+		$this->userManager->expects($this->never())->method('get');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	public function testFailsWhenNoBackendCreatedTheAccount(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->method('createUser')->willReturn(false);
+		$this->userManager->expects($this->never())->method('get');
 
 		$this->expectException(TeamAgentUserException::class);
 		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');

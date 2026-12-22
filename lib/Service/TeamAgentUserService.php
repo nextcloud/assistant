@@ -60,11 +60,20 @@ class TeamAgentUserService {
 		$password = $event->getPassword() ?? bin2hex(random_bytes(self::PASSWORD_LENGTH));
 		try {
 			$user = $this->userManager->createUser($userId, $password);
+		} catch (\Exception $e) {
+			// nothing was created: the login may belong to an account created
+			// since the check above, which must not be deleted
+			throw new TeamAgentUserException($this->l10n->t('Failed to create the team agent user "%s"', [$userId]) . ': ' . $e->getMessage(), previous: $e);
+		}
+		if ($user === false) {
+			throw new TeamAgentUserException($this->l10n->t('Failed to create the team agent user "%s"', [$userId]));
+		}
+		try {
 			$user->setDisplayName($name);
 		} catch (\Exception $e) {
 			// do not leave a half-created account behind: the admin must be
 			// able to retry with a shorter name or another id
-			$this->deleteTeamAgentUser($userId);
+			$user->delete();
 			throw new TeamAgentUserException($this->l10n->t('Failed to create the team agent user "%s"', [$userId]) . ': ' . $e->getMessage(), previous: $e);
 		}
 		return $user;
