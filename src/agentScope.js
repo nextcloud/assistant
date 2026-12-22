@@ -83,6 +83,16 @@ const fetchers = {
 }
 
 /**
+ * Whether the items of the app can be listed; an app that cannot lists none
+ *
+ * @param {string} app the app id
+ * @return {boolean}
+ */
+export function canFetchScopeItems(app) {
+	return app in fetchers
+}
+
+/**
  * @param {string} app the app id
  * @return {Promise<Array<{itemId: string, name: string}>>}
  */

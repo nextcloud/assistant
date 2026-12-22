@@ -77,7 +77,7 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import axios from '@nextcloud/axios'
 import { showError } from '@nextcloud/dialogs'
 import { generateOcsUrl } from '@nextcloud/router'
-import { fetchScopeItems } from '../../agentScope.js'
+import { canFetchScopeItems, fetchScopeItems } from '../../agentScope.js'
 
 export default {
 	name: 'AgentScopeSettings',
@@ -168,7 +168,7 @@ export default {
 		},
 		async loadNames() {
 			const apps = new Set(this.entries
-				.filter(entry => entry.itemId !== null && entry.app !== 'files')
+				.filter(entry => entry.itemId !== null && canFetchScopeItems(entry.app))
 				.map(entry => entry.app))
 			await Promise.all([...apps].map(async (app) => {
 				try {
