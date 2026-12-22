@@ -74,17 +74,40 @@ export default {
 
 	async mounted() {
 		try {
-			const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/agent'))
-			const agent = response.data.ocs.data.agent
+			const agent = await this.getAgent()
 			this.agentId = agent.id
 			this.open = !agent.isScopeSet
 		} catch (error) {
 			// without the agent there is no scope to choose, the chat still works
 			console.error('Could not get the agent', error)
 		}
+		// the scope may be chosen in the settings, which open in another tab
+		window.addEventListener('focus', this.onWindowFocus)
+	},
+
+	beforeUnmount() {
+		window.removeEventListener('focus', this.onWindowFocus)
 	},
 
 	methods: {
+		async getAgent() {
+			const response = await axios.get(generateOcsUrl('/apps/assistant/api/v1/agent'))
+			return response.data.ocs.data.agent
+		},
+
+		async onWindowFocus() {
+			if (!this.open || this.saving) {
+				return
+			}
+			try {
+				if ((await this.getAgent()).isScopeSet) {
+					this.open = false
+				}
+			} catch (error) {
+				console.error('Could not get the agent', error)
+			}
+		},
+
 		async onGetStarted() {
 			const entries = []
 			if (this.files) {
@@ -98,6 +121,11 @@ export default {
 			}
 			this.saving = true
 			try {
+				// a scope chosen in the settings meanwhile is kept, not replaced by the quick start
+				if ((await this.getAgent()).isScopeSet) {
+					this.open = false
+					return
+				}
 				await axios.put(generateOcsUrl('/apps/assistant/api/v1/scope/{agentId}', { agentId: this.agentId }), { entries })
 				this.open = false
 			} catch (error) {
