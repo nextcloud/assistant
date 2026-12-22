@@ -567,10 +567,12 @@ class ChattyLLMController extends OCSController {
 	private function grantRequestedAccess(string $userId, int $sessionId): void {
 		try {
 			$pendingActions = $this->sessionMapper->getUserSession($userId, $sessionId)->getAgencyPendingActions();
-		} catch (DoesNotExistException|MultipleObjectsReturnedException|\OCP\DB\Exception $e) {
+		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
 			// scheduling the generation reports the session
 			$this->logger->debug('Could not read the pending actions of session ' . $sessionId, ['exception' => $e]);
 			return;
+		} catch (\OCP\DB\Exception $e) {
+			throw new InternalException(previous: $e);
 		}
 		$actions = $pendingActions === null ? null : json_decode($pendingActions, true);
 		if (!is_array($actions)) {

@@ -129,6 +129,22 @@ class PersonalTest extends TestCase {
 		], $this->initialState['agentScope']);
 	}
 
+	public function testAReadOnlyAssistantFolderIsNotReplacedByOpeningTheSettings(): void {
+		$agent = new PersonalAgent();
+		$agent->setId(7);
+		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
+		$this->agentScopeService->method('getOrCreateAgent')->willReturn($agent);
+		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+		$dataFolder = $this->folder(30);
+		$dataFolder->method('getName')->willReturn('Assistant');
+		$this->assistantService->method('getExistingAssistantDataFolder')->with(self::USER_ID)->willReturn($dataFolder);
+		$this->assistantService->expects($this->never())->method('getAssistantDataFolder');
+
+		$this->personal->getForm();
+
+		$this->assertSame('/Assistant', $this->initialState['agentScope']['assistantFolder']);
+	}
+
 	public function testAgentContentListsSkillsAndMemories(): void {
 		$skills = [
 			'user' => [['name' => 'mine', 'description' => 'My skill', 'fileId' => 11]],

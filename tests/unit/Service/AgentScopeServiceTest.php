@@ -16,6 +16,7 @@ use OCA\Assistant\Db\PersonalAgentMapper;
 use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\BadRequestException;
+use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\NotFoundException;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -42,6 +43,7 @@ class AgentScopeServiceTest extends TestCase {
 	private AssistantService&MockObject $assistantService;
 	private Folder&MockObject $userFolder;
 	private IAppManager&MockObject $appManager;
+	private IDBConnection&MockObject $db;
 	private AgentScopeService $service;
 
 	protected function setUp(): void {
@@ -52,6 +54,7 @@ class AgentScopeServiceTest extends TestCase {
 		$this->rootFolder = $this->createMock(IRootFolder::class);
 		$this->assistantService = $this->createMock(AssistantService::class);
 		$this->appManager = $this->createMock(IAppManager::class);
+		$this->db = $this->createMock(IDBConnection::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
@@ -66,7 +69,7 @@ class AgentScopeServiceTest extends TestCase {
 			$this->agentScopeMapper,
 			$this->rootFolder,
 			$this->assistantService,
-			$this->createMock(IDBConnection::class),
+			$this->db,
 			$this->appManager,
 			$l10n,
 			$this->createMock(LoggerInterface::class),
@@ -530,6 +533,45 @@ class AgentScopeServiceTest extends TestCase {
 		]);
 
 		$this->assertSame([['deck', 'board:1']], $inserted);
+	}
+
+	public function testAccessThatCannotBeGrantedAnyMoreIsSkipped(): void {
+		// file 404 was deleted before the user confirmed; the agent's next check tells it
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent());
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', []);
+		$inserted = [];
+		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) use (&$inserted) {
+			$inserted[] = [$entry->getApp(), $entry->getItemId()];
+			return $entry;
+		});
+
+		$this->service->grantRequestedAccess(self::USER, [
+			['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'file:404', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+		]);
+
+		$this->assertSame([['deck', 'board:1']], $inserted);
+	}
+
+	public function testAccessThatCannotBeStoredRollsBackTheOtherGrants(): void {
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent());
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', []);
+		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) {
+			if ($entry->getItemId() === 'board:2') {
+				throw new \OCP\DB\Exception('database gone');
+			}
+			return $entry;
+		});
+		// the failing grant's own transaction and the one around all grants
+		$this->db->expects($this->exactly(2))->method('rollBack');
+
+		$this->expectException(InternalException::class);
+		$this->service->grantRequestedAccess(self::USER, [
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:2', 'reason' => 'r']],
+		]);
 	}
 
 	public function testConfirmedAccessDoesNotNarrowAScopeThatIsNotSet(): void {

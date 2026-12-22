@@ -187,7 +187,10 @@ class Personal implements ISettings {
 			return false;
 		}
 		try {
-			$assistantFolder = '/' . $this->assistantService->getAssistantDataFolder($this->userId)->getName();
+			// a read-only Assistant folder is still the one in scope, so it is not replaced here
+			$folder = $this->assistantService->getExistingAssistantDataFolder($this->userId)
+				?? $this->assistantService->getAssistantDataFolder($this->userId);
+			$assistantFolder = '/' . $folder->getName();
 		} catch (\Throwable $e) {
 			$this->logger->debug('Could not get the Assistant folder', ['exception' => $e]);
 			$assistantFolder = null;

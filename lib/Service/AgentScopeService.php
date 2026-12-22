@@ -498,24 +498,37 @@ class AgentScopeService {
 	 * @throws InternalException
 	 */
 	public function grantRequestedAccess(string $userId, array $pendingActions): void {
-		$agent = null;
+		$requests = [];
 		foreach ($pendingActions as $action) {
-			if (!is_array($action) || ($action['name'] ?? null) !== self::REQUEST_ACCESS_ACTION
-				|| !is_array($action['args'] ?? null) || !is_string($action['args']['app'] ?? null)) {
-				continue;
+			if (is_array($action) && ($action['name'] ?? null) === self::REQUEST_ACCESS_ACTION
+				&& is_array($action['args'] ?? null) && is_string($action['args']['app'] ?? null)) {
+				$item = $action['args']['item'] ?? null;
+				$requests[] = [$action['args']['app'], is_string($item) ? $item : null];
 			}
-			$agent ??= $this->getOrCreateAgent($userId);
-			// while the scope is not set everything is in scope, adding would narrow it to this item
-			if (!$agent->getIsScopeSet()) {
-				return;
-			}
-			$item = $action['args']['item'] ?? null;
-			try {
-				$this->addToScope($userId, $agent->getId(), $action['args']['app'], is_string($item) ? $item : null);
-			} catch (BadRequestException|NotFoundException $e) {
-				// the agent finds out it did not get access when it checks again
-				$this->logger->warning('Could not grant the access the agent asked for to user ' . $userId, ['exception' => $e]);
-			}
+		}
+		if ($requests === []) {
+			return;
+		}
+		$agent = $this->getOrCreateAgent($userId);
+		// while the scope is not set everything is in scope, adding would narrow it to this item
+		if (!$agent->getIsScopeSet()) {
+			return;
+		}
+		// either all the confirmed access is stored or none, so a failure leaves nothing half granted
+		try {
+			$this->atomic(function () use ($userId, $agent, $requests): void {
+				foreach ($requests as [$app, $itemId]) {
+					try {
+						$this->addToScope($userId, $agent->getId(), $app, $itemId);
+					} catch (BadRequestException|NotFoundException $e) {
+						// e.g. the requested file was deleted before the user confirmed; the agent finds out
+						// it did not get access when it checks again
+						$this->logger->warning('Could not grant the access the agent asked for to user ' . $userId, ['exception' => $e]);
+					}
+				}
+			}, $this->db);
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
 		}
 	}
 

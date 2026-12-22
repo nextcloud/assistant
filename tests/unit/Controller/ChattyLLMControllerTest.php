@@ -99,6 +99,15 @@ class ChattyLLMControllerTest extends TestCase {
 		self::assertSame(Http::STATUS_INTERNAL_SERVER_ERROR, $response->getStatus());
 	}
 
+	public function testPendingActionsThatCannotBeReadDoNotScheduleTheGeneration(): void {
+		$this->sessionMapper->method('getUserSession')->willThrowException(new \OCP\DB\Exception('database gone'));
+		$this->chatService->expects(self::never())->method('scheduleMessageGeneration');
+
+		$response = $this->controller->generateForSession(42, 1);
+
+		self::assertSame(Http::STATUS_INTERNAL_SERVER_ERROR, $response->getStatus());
+	}
+
 	public function testRejectingGrantsNothing(): void {
 		$this->givenPendingActions([['name' => 'request_access', 'args' => ['app' => 'deck']]]);
 		$this->agentScopeService->expects(self::never())->method('grantRequestedAccess');

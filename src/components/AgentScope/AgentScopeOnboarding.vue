@@ -73,6 +73,9 @@ export default {
 	},
 
 	async mounted() {
+		// the scope may be chosen in the settings, which open in another tab; added before
+		// waiting for the agent, so that unmounting meanwhile removes it
+		window.addEventListener('focus', this.onWindowFocus)
 		try {
 			const agent = await this.getAgent()
 			this.agentId = agent.id
@@ -81,8 +84,6 @@ export default {
 			// without the agent there is no scope to choose, the chat still works
 			console.error('Could not get the agent', error)
 		}
-		// the scope may be chosen in the settings, which open in another tab
-		window.addEventListener('focus', this.onWindowFocus)
 	},
 
 	beforeUnmount() {
