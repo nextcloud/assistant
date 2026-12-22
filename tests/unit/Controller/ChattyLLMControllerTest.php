@@ -88,6 +88,17 @@ class ChattyLLMControllerTest extends TestCase {
 		self::assertSame(Http::STATUS_OK, $response->getStatus());
 	}
 
+	public function testAFailedGrantDoesNotScheduleTheGeneration(): void {
+		$session = Session::fromRow(['id' => 42, 'user_id' => 'alice', 'agency_pending_actions' => json_encode([['name' => 'request_access', 'args' => ['app' => 'deck']]])]);
+		$this->sessionMapper->method('getUserSession')->willReturn($session);
+		$this->agentScopeService->method('grantRequestedAccess')->willThrowException(new InternalException());
+		$this->chatService->expects(self::never())->method('scheduleMessageGeneration');
+
+		$response = $this->controller->generateForSession(42, 1);
+
+		self::assertSame(Http::STATUS_INTERNAL_SERVER_ERROR, $response->getStatus());
+	}
+
 	public function testRejectingGrantsNothing(): void {
 		$this->givenPendingActions([['name' => 'request_access', 'args' => ['app' => 'deck']]]);
 		$this->agentScopeService->expects(self::never())->method('grantRequestedAccess');

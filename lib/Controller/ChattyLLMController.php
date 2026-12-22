@@ -537,7 +537,13 @@ class ChattyLLMController extends OCSController {
 		// the user confirming a request of the agent for access is what grants it; an external
 		// app acting for the user confirms nothing here, it could be the agent granting itself access
 		if ($agencyConfirm === 1 && $this->userId !== null && $this->session->get('app_api') !== true) {
-			$this->grantRequestedAccess($this->userId, $sessionId);
+			try {
+				$this->grantRequestedAccess($this->userId, $sessionId);
+			} catch (InternalException $e) {
+				// going on would have the agent refused again and ask for the same access
+				$this->logger->warning('Could not grant the access the agent asked for', ['exception' => $e]);
+				return new JSONResponse(['error' => $this->l10n->t('Could not grant the access the agent asked for')], Http::STATUS_INTERNAL_SERVER_ERROR);
+			}
 		}
 		try {
 			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, $agencyConfirm);
@@ -555,6 +561,9 @@ class ChattyLLMController extends OCSController {
 		return new JSONResponse(['taskId' => $taskId]);
 	}
 
+	/**
+	 * @throws InternalException
+	 */
 	private function grantRequestedAccess(string $userId, int $sessionId): void {
 		try {
 			$pendingActions = $this->sessionMapper->getUserSession($userId, $sessionId)->getAgencyPendingActions();
@@ -567,11 +576,7 @@ class ChattyLLMController extends OCSController {
 		if (!is_array($actions)) {
 			return;
 		}
-		try {
-			$this->agentScopeService->grantRequestedAccess($userId, array_values($actions));
-		} catch (InternalException $e) {
-			$this->logger->warning('Could not grant the access the agent asked for', ['exception' => $e]);
-		}
+		$this->agentScopeService->grantRequestedAccess($userId, array_values($actions));
 	}
 
 	/**
