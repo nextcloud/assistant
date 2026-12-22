@@ -658,7 +658,7 @@ class AssistantService {
 	public function getAssistantDataFolder(string $userId): Folder {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$dataFolderName = $this->getAssistantDataFolderName($userId, $userFolder);
-		$dataFolderNode = $this->findAssistantDataFolder($userFolder, $dataFolderName);
+		$dataFolderNode = $this->findAssistantDataFolder($userFolder, $dataFolderName, true);
 		if ($dataFolderNode !== null) {
 			return $dataFolderNode;
 		}
@@ -678,7 +678,7 @@ class AssistantService {
 	 */
 	public function getExistingAssistantDataFolder(string $userId): ?Folder {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
-		return $this->findAssistantDataFolder($userFolder, $this->getAssistantDataFolderName($userId, $userFolder));
+		return $this->findAssistantDataFolder($userFolder, $this->getAssistantDataFolderName($userId, $userFolder), false);
 	}
 
 	private function getAssistantDataFolderName(string $userId, Folder $userFolder): string {
@@ -699,13 +699,14 @@ class AssistantService {
 	}
 
 	/**
+	 * @param bool $writable whether the folder is only of use if files can be created in it
 	 * @throws NotPermittedException
 	 * @throws \OCP\Files\NotFoundException
 	 */
-	private function findAssistantDataFolder(Folder $userFolder, string $dataFolderName): ?Folder {
+	private function findAssistantDataFolder(Folder $userFolder, string $dataFolderName, bool $writable): ?Folder {
 		if ($userFolder->nodeExists($dataFolderName)) {
 			$dataFolderNode = $userFolder->get($dataFolderName);
-			if ($dataFolderNode instanceof Folder && $dataFolderNode->isCreatable()) {
+			if ($dataFolderNode instanceof Folder && (!$writable || $dataFolderNode->isCreatable())) {
 				return $dataFolderNode;
 			}
 		}

@@ -131,6 +131,17 @@ class AssistantServiceTest extends TestCase {
 		$this->assertSame($dataFolder, $this->service->getExistingAssistantDataFolder(self::USER_ID));
 	}
 
+	public function testAReadOnlyAssistantFolderIsFoundByTheLookup(): void {
+		$dataFolder = $this->createMock(Folder::class);
+		$dataFolder->method('isCreatable')->willReturn(false);
+		$userFolder = $this->createMock(IUserFolder::class);
+		$userFolder->method('nodeExists')->with('Assistant')->willReturn(true);
+		$userFolder->method('get')->with('Assistant')->willReturn($dataFolder);
+		$this->rootFolder->method('getUserFolder')->willReturn($userFolder);
+
+		$this->assertSame($dataFolder, $this->service->getExistingAssistantDataFolder(self::USER_ID));
+	}
+
 	public function testAMissingAssistantFolderIsNotCreatedByTheLookup(): void {
 		$userFolder = $this->createMock(IUserFolder::class);
 		$userFolder->method('nodeExists')->willReturn(false);
