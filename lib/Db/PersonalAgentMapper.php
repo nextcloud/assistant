@@ -51,6 +51,21 @@ class PersonalAgentMapper extends QBMapper {
 	}
 
 	/**
+	 * Mark the scope of the agent as set, unless it is set already
+	 *
+	 * @return bool whether this call set it
+	 * @throws Exception
+	 */
+	public function markScopeSet(int $id): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('is_scope_set', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('is_scope_set', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)));
+		return $qb->executeStatement() === 1;
+	}
+
+	/**
 	 * Delete the agents of a user together with their scope
 	 *
 	 * @throws Exception

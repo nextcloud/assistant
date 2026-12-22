@@ -403,10 +403,25 @@ class AgentScopeServiceTest extends TestCase {
 				$this->assertSame('board:1', $entry->getItemId());
 				return $entry;
 			});
-		$this->personalAgentMapper->expects($this->once())->method('update')->with($agent);
+		$this->personalAgentMapper->expects($this->once())->method('markScopeSet')->with(self::AGENT_ID)->willReturn(true);
 
 		$this->service->addToScope(self::USER, self::AGENT_ID, 'deck', 'board:1');
 		$this->assertTrue($agent->getIsScopeSet());
+	}
+
+	public function testAddingWhileAnotherRequestSetsTheScopeKeepsItsEntries(): void {
+		$this->givenAgent($this->makeAgent(isScopeSet: false));
+		$this->personalAgentMapper->method('markScopeSet')->willReturn(false);
+		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
+		$this->agentScopeMapper->expects($this->once())
+			->method('insert')
+			->willReturnCallback(function (AgentScope $entry) {
+				$this->assertSame('deck', $entry->getApp());
+				$this->assertSame('board:1', $entry->getItemId());
+				return $entry;
+			});
+
+		$this->service->addToScope(self::USER, self::AGENT_ID, 'deck', 'board:1');
 	}
 
 	public function testAddingAWholeAppReplacesItsItems(): void {

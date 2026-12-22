@@ -252,11 +252,11 @@ class AgentScopeService {
 
 		try {
 			$this->atomic(function () use ($agent, $agentId, $app, $itemId): void {
-				if (!$agent->getIsScopeSet()) {
+				// only one request can set the scope; another one that started at the same time adds to it
+				if (!$agent->getIsScopeSet() && $this->personalAgentMapper->markScopeSet($agentId)) {
 					$this->agentScopeMapper->deleteByAgentId($agentId);
 					$this->insertEntry($agentId, $app, $itemId);
 					$agent->setIsScopeSet(true);
-					$this->personalAgentMapper->update($agent);
 					return;
 				}
 
