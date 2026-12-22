@@ -78,7 +78,7 @@ const fetchers = {
 	forms: async () => (await Promise.all(['owned', 'shared'].map(type => getOcsData('/apps/forms/api/v3/forms?type=' + type))))
 		.flat()
 		.map(form => ({ itemId: 'form:' + form.id, name: form.title || t('assistant', 'Form without title') })),
-	collectives: async () => (await getOcsData('/apps/collectives/api/v1.0/collectives'))
+	collectives: async () => (await getOcsData('/apps/collectives/api/v1.0/collectives')).collectives
 		.map(collective => ({ itemId: 'collective:' + collective.id, name: [collective.emoji, collective.name].filter(Boolean).join(' ') })),
 }
 
