@@ -26,7 +26,6 @@ use OCP\IRequest;
 use OCP\ISession;
 
 /**
- * @psalm-import-type AssistantAgentScopeEntry from ResponseDefinitions
  * @psalm-import-type AssistantAgentScopeListEntry from ResponseDefinitions
  * @psalm-import-type AssistantPersonalAgent from ResponseDefinitions
  */
@@ -103,7 +102,7 @@ class AgentScopeApiController extends OCSController {
 	 * Only the user can change the scope, external apps acting for the user cannot.
 	 *
 	 * @param int $agentId ID of the agent
-	 * @param list<AssistantAgentScopeEntry> $entries The new scope; an entry without an item ID covers the whole app
+	 * @param list<array{app: string, itemId?: ?string}> $entries The new scope; an entry without an item ID covers the whole app
 	 * @return DataResponse<Http::STATUS_OK, array{isScopeSet: bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Scope replaced

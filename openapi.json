@@ -6904,7 +6904,19 @@
                                         "type": "array",
                                         "description": "The new scope; an entry without an item ID covers the whole app",
                                         "items": {
-                                            "$ref": "#/components/schemas/AgentScopeEntry"
+                                            "type": "object",
+                                            "required": [
+                                                "app"
+                                            ],
+                                            "properties": {
+                                                "app": {
+                                                    "type": "string"
+                                                },
+                                                "itemId": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                }
+                                            }
                                         }
                                     }
                                 }
