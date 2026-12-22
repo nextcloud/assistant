@@ -62,6 +62,8 @@ class AgentScopeService {
 		self::APP_MCP => null,
 	];
 	private const ALWAYS_AVAILABLE_APPS = [self::APP_FILES, 'calendar', self::APP_MCP];
+	// Apps whose container items the Context Agent creates
+	private const CREATED_ITEM_APPS = ['deck', 'spreed', 'tables', 'forms', 'collectives'];
 
 	private const APP_PATTERN = '/^[a-z0-9_]{1,64}$/';
 	private const ITEM_ID_PATTERN = '/^[a-z_]+:.{1,240}$/s';
@@ -238,6 +240,27 @@ class AgentScopeService {
 	}
 
 	/**
+	 * Whether the agent may create a new item in the app: when the app or any of its items is in scope.
+	 * An app the user left out entirely stays out.
+	 *
+	 * @throws BadRequestException
+	 * @throws NotFoundException
+	 * @throws InternalException
+	 */
+	public function mayCreateIn(string $userId, int $agentId, string $app): bool {
+		$this->validate($app, null);
+		$agent = $this->getUserAgent($userId, $agentId);
+		if (!$agent->getIsScopeSet()) {
+			return true;
+		}
+		try {
+			return $this->agentScopeMapper->getByAgentIdAndApp($agentId, $app) !== [];
+		} catch (Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+	}
+
+	/**
 	 * Add an app (no item id) or an item to the scope. Adding a whole app replaces its item entries.
 	 * When the scope was not set yet, it starts from this entry alone.
 	 * A file or path adds the folder it is in, see {@see self::normalizeStoredItemId()}.
@@ -344,16 +367,23 @@ class AgentScopeService {
 	/**
 	 * Add an item the Context Agent just created for the user to the scope of their agent,
 	 * so the agent can go on using it. While the scope is not set, everything is in scope already.
+	 * Only container items the agent creates are accepted, and only in apps it may create items in.
 	 *
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
 	public function addCreatedItem(string $userId, string $app, string $itemId): void {
+		if (!in_array($app, self::CREATED_ITEM_APPS, true) || !str_starts_with($itemId, self::SCOPE_APPS[$app] . ':')) {
+			throw new BadRequestException($this->l10n->t('The agent does not create such items'));
+		}
 		$agent = $this->getOrCreateAgent($userId);
 		if (!$agent->getIsScopeSet()) {
 			return;
 		}
 		try {
+			if (!$this->mayCreateIn($userId, $agent->getId(), $app)) {
+				throw new BadRequestException($this->l10n->t('The agent may not create items in this app'));
+			}
 			$this->addToScope($userId, $agent->getId(), $app, $itemId);
 		} catch (NotFoundException $e) {
 			throw new InternalException(previous: $e);

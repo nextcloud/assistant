@@ -567,6 +567,44 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
 	}
 
+	public function testACreatedItemOfAnotherKindIsRejected(): void {
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent());
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->addCreatedItem(self::USER, 'files', 'path:/');
+	}
+
+	public function testACreatedItemInAnAppLeftOutOfTheScopeIsRejected(): void {
+		$agent = $this->makeAgent();
+		$this->personalAgentMapper->method('getByUserId')->willReturn($agent);
+		$this->givenAgent($agent);
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
+	}
+
+	public function testTheAgentMayCreateInAnAppWithSomeOfItsItemsInScope(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', ['board:1']);
+
+		$this->assertTrue($this->service->mayCreateIn(self::USER, self::AGENT_ID, 'deck'));
+	}
+
+	public function testTheAgentMayNotCreateInAnAppLeftOutOfTheScope(): void {
+		$this->givenAgent($this->makeAgent());
+
+		$this->assertFalse($this->service->mayCreateIn(self::USER, self::AGENT_ID, 'deck'));
+	}
+
+	public function testTheAgentMayCreateAnywhereWhileTheScopeIsNotSet(): void {
+		$this->givenAgent($this->makeAgent(isScopeSet: false));
+		$this->agentScopeMapper->expects($this->never())->method('getByAgentIdAndApp');
+
+		$this->assertTrue($this->service->mayCreateIn(self::USER, self::AGENT_ID, 'deck'));
+	}
+
 	public function testAddingToTheScopeOfAnotherUserIsRejected(): void {
 		$this->givenAgent($this->makeAgent('other'));
 		$this->agentScopeMapper->expects($this->never())->method('insert');

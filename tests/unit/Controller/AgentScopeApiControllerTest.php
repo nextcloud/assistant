@@ -115,6 +115,23 @@ class AgentScopeApiControllerTest extends TestCase {
 		$this->assertSame(['inScope' => true], $response->getData());
 	}
 
+	public function testCheckForANewItemAsksWhetherTheAgentMayCreateInTheApp(): void {
+		$this->agentScopeService->expects($this->never())->method('isInScope');
+		$this->agentScopeService->method('mayCreateIn')->with('user1', 7, 'deck')->willReturn(false);
+
+		$response = $this->makeController()->isInScope(7, 'deck', newItem: true);
+
+		$this->assertSame(['inScope' => false], $response->getData());
+	}
+
+	public function testCheckForANewItemWithAnItemIdIsABadRequest(): void {
+		$this->agentScopeService->expects($this->never())->method('mayCreateIn');
+
+		$response = $this->makeController()->isInScope(7, 'deck', 'board:1', newItem: true);
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+	}
+
 	public function testAgentOfAnotherUserIsNotFound(): void {
 		$this->agentScopeService->method('isInScope')->willThrowException(new NotFoundException('Agent not found'));
 

@@ -652,6 +652,15 @@
                         }
                     },
                     {
+                        "name": "newItem",
+                        "in": "query",
+                        "description": "Whether the agent may create a new item in the app instead, which it may when the app or any of its items is in scope; without an item ID only",
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    {
                         "name": "OCS-APIRequest",
                         "in": "header",
                         "description": "Required to be true for the API request to pass",
@@ -702,7 +711,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid app or item ID",
+                        "description": "Invalid app or item ID, or an item ID together with newItem",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -952,6 +961,15 @@
                         }
                     },
                     {
+                        "name": "newItem",
+                        "in": "query",
+                        "description": "Whether the agent may create a new item in the app instead, which it may when the app or any of its items is in scope; without an item ID only",
+                        "schema": {
+                            "type": "boolean",
+                            "default": false
+                        }
+                    },
+                    {
                         "name": "OCS-APIRequest",
                         "in": "header",
                         "description": "Required to be true for the API request to pass",
@@ -1002,7 +1020,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid app or item ID",
+                        "description": "Invalid app or item ID, or an item ID together with newItem",
                         "content": {
                             "application/json": {
                                 "schema": {

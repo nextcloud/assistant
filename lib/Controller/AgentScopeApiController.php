@@ -145,26 +145,33 @@ class AgentScopeApiController extends OCSController {
 	 * @param string $app ID of the app, e.g. "deck"
 	 * @param string|null $itemId ID of a container item, e.g. "board:12"; files also accept "file:{fileId}" and "path:{path}". Without it, whether the whole app is in scope
 	 * @param string|null $attachedFileIds Comma-separated IDs of the files attached to the message the agent answers; they are in scope for that answer
+	 * @param bool $newItem Whether the agent may create a new item in the app instead, which it may when the app or any of its items is in scope; without an item ID only
 	 * @return DataResponse<Http::STATUS_OK, array{inScope: bool}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Checked
-	 * 400: Invalid app or item ID
+	 * 400: Invalid app or item ID, or an item ID together with newItem
 	 * 401: User is not authenticated
 	 * 404: Agent not found
 	 */
 	#[ExAppRequired]
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_EX_APP, tags: ['agent_scope'])]
-	public function isInScope(int $agentId, string $app, ?string $itemId = null, ?string $attachedFileIds = null): DataResponse {
+	public function isInScope(int $agentId, string $app, ?string $itemId = null, ?string $attachedFileIds = null, bool $newItem = false): DataResponse {
 		if ($this->userId === null) {
 			return new DataResponse(['error' => $this->l10n->t('Unknown user')], Http::STATUS_UNAUTHORIZED);
+		}
+		if ($newItem && $itemId !== null) {
+			return new DataResponse(['error' => $this->l10n->t('A new item has no item ID yet')], Http::STATUS_BAD_REQUEST);
 		}
 		$attached = array_values(array_map('intval', array_filter(
 			explode(',', $attachedFileIds ?? ''),
 			static fn (string $id): bool => preg_match('/^\d+$/', $id) === 1,
 		)));
 		try {
-			return new DataResponse(['inScope' => $this->agentScopeService->isInScope($this->userId, $agentId, $app, $itemId, $attached)]);
+			$inScope = $newItem
+				? $this->agentScopeService->mayCreateIn($this->userId, $agentId, $app)
+				: $this->agentScopeService->isInScope($this->userId, $agentId, $app, $itemId, $attached);
+			return new DataResponse(['inScope' => $inScope]);
 		} catch (BadRequestException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (NotFoundException $e) {
