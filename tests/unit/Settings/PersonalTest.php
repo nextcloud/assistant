@@ -62,7 +62,8 @@ class PersonalTest extends TestCase {
 				$this->initialState[$key] = $data;
 			});
 
-		$userFolder = $this->createMock(Folder::class);
+		// getUserFolder() returns an IUserFolder since Nextcloud 36
+		$userFolder = $this->createMock(interface_exists('OCP\\Files\\IUserFolder') ? 'OCP\\Files\\IUserFolder' : Folder::class);
 		$userFolder->method('getRelativePath')
 			->willReturnCallback(fn (string $path): string => substr($path, strlen('/' . self::USER_ID . '/files')));
 		$rootFolder = $this->createMock(IRootFolder::class);
