@@ -265,6 +265,7 @@ OC.L10N.register(
     "Error generating a response" : "Chyba při vytváření odpovědi",
     "Error checking if the session is thinking" : "Chyba při zjišťování, zda relace „přemýšlí“",
     "Error updating title of conversation" : "Chyba při aktualizaci nadpisu konverzace",
+    "Export" : "Exportovat",
     "Error generating a title for the conversation" : "Chyba při vytváření nadpisu konverzace",
     "Error getting the generated title for the conversation" : "Chyba při získávání vygenerovaného nadpisu pro konverzaci",
     "Error fetching conversations" : "Chyba při získávání konverzací",

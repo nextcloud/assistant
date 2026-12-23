@@ -18,6 +18,7 @@ OC.L10N.register(
     "Unknown" : "Anhysbys",
     "Cancel" : "Cancel",
     "Deselect all" : "Dad ddewis popeth",
+    "Export" : "Allforio",
     "Delete" : "Dileu",
     "Dismiss" : "Dismiss",
     "Choose" : "Dewisa",

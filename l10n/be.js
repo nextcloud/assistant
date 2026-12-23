@@ -74,6 +74,7 @@ OC.L10N.register(
     "You" : "Вы",
     "Deselect all" : "Скасаваць выбар усіх",
     "Select all" : "Выбраць усе",
+    "Export" : "Экспарт",
     "New conversation" : "Новая размова",
     "Loading conversations…" : "Загрузка размоў…",
     "No conversations yet" : "Пакуль няма размоў",
