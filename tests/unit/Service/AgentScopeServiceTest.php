@@ -677,23 +677,42 @@ class AgentScopeServiceTest extends TestCase {
 	}
 
 	public function testSetScopeReplacesTheEntriesWithoutDuplicatesAndMarksTheScopeSet(): void {
-		$agent = $this->makeAgent(isScopeSet: false);
-		$this->givenAgent($agent);
+		$this->givenAgent($this->makeAgent());
+		$this->personalAgentMapper->expects($this->once())->method('setScopeSet')->with(self::AGENT_ID);
 		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID);
 		$inserted = [];
 		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) use (&$inserted) {
 			$inserted[] = [$entry->getApp(), $entry->getItemId()];
 			return $entry;
 		});
-		$this->personalAgentMapper->expects($this->once())->method('update')->with($agent);
 
-		$this->service->setScope(self::USER, self::AGENT_ID, [
+		$replaced = $this->service->setScope(self::USER, self::AGENT_ID, [
 			['app' => 'mail', 'itemId' => null],
 			['app' => 'deck', 'itemId' => 'board:1'],
 			['app' => 'deck', 'itemId' => 'board:1'],
 		]);
 
+		$this->assertTrue($replaced);
 		$this->assertSame([['mail', null], ['deck', 'board:1']], $inserted);
-		$this->assertTrue($agent->getIsScopeSet());
+	}
+
+	public function testSetScopeOnlyIfUnsetSetsTheFirstScope(): void {
+		$this->givenAgent($this->makeAgent(isScopeSet: false));
+		$this->personalAgentMapper->expects($this->once())->method('markScopeSet')->with(self::AGENT_ID)->willReturn(true);
+		$this->personalAgentMapper->expects($this->never())->method('setScopeSet');
+		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID);
+		$this->agentScopeMapper->expects($this->once())->method('insert')->willReturnArgument(0);
+
+		$this->assertTrue($this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => null]], true));
+	}
+
+	public function testSetScopeOnlyIfUnsetKeepsAScopeSetMeanwhile(): void {
+		// read as unset, but another request set the scope before this one got to it
+		$this->givenAgent($this->makeAgent(isScopeSet: false));
+		$this->personalAgentMapper->method('markScopeSet')->willReturn(false);
+		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->assertFalse($this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => null]], true));
 	}
 }

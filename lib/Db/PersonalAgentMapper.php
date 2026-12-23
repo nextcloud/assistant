@@ -66,6 +66,20 @@ class PersonalAgentMapper extends QBMapper {
 	}
 
 	/**
+	 * Mark the scope of the agent as set, even if it is set already, so the agent row is
+	 * locked until the transaction ends
+	 *
+	 * @throws Exception
+	 */
+	public function setScopeSet(int $id): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('is_scope_set', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT))
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * Delete the agents of a user together with their scope
 	 *
 	 * @throws Exception

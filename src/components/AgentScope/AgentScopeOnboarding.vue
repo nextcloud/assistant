@@ -123,11 +123,7 @@ export default {
 			this.saving = true
 			try {
 				// a scope chosen in the settings meanwhile is kept, not replaced by the quick start
-				if ((await this.getAgent()).isScopeSet) {
-					this.open = false
-					return
-				}
-				await axios.put(generateOcsUrl('/apps/assistant/api/v1/scope/{agentId}', { agentId: this.agentId }), { entries })
+				await axios.put(generateOcsUrl('/apps/assistant/api/v1/scope/{agentId}', { agentId: this.agentId }), { entries, onlyIfUnset: true })
 				this.open = false
 			} catch (error) {
 				console.error('Could not set the scope', error)

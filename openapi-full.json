@@ -6940,6 +6940,11 @@
                                                 }
                                             }
                                         }
+                                    },
+                                    "onlyIfUnset": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "Only replace the scope if none is set yet, otherwise keep it"
                                     }
                                 }
                             }
@@ -6982,7 +6987,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Scope replaced",
+                        "description": "Scope replaced, or kept as it was set already",
                         "content": {
                             "application/json": {
                                 "schema": {

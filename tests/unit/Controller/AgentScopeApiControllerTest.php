@@ -175,10 +175,22 @@ class AgentScopeApiControllerTest extends TestCase {
 	public function testSetScopePassesEntriesWithoutItemIdAsWholeApps(): void {
 		$this->agentScopeService->expects($this->once())
 			->method('setScope')
-			->with('user1', 7, [['app' => 'files', 'itemId' => null], ['app' => 'deck', 'itemId' => 'board:1']]);
+			->with('user1', 7, [['app' => 'files', 'itemId' => null], ['app' => 'deck', 'itemId' => 'board:1']], false);
 		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
 
 		$response = $this->makeController()->setScope(7, [['app' => 'files'], ['app' => 'deck', 'itemId' => 'board:1']]);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testSetScopePassesOnlyIfUnset(): void {
+		$this->agentScopeService->expects($this->once())
+			->method('setScope')
+			->with('user1', 7, [['app' => 'files', 'itemId' => null]], true)
+			->willReturn(false);
+		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+
+		$response = $this->makeController()->setScope(7, [['app' => 'files']], true);
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 	}

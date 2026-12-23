@@ -330,22 +330,31 @@ class AgentScopeService {
 	}
 
 	/**
-	 * Replace the whole scope
+	 * Replace the whole scope; with $onlyIfUnset, only if no scope is set yet
 	 *
 	 * @param list<array{app: string, itemId: ?string}> $entries
+	 * @return bool whether the scope was replaced
 	 * @throws NotFoundException
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
-	public function setScope(string $userId, int $agentId, array $entries): void {
+	public function setScope(string $userId, int $agentId, array $entries, bool $onlyIfUnset = false): bool {
 		$entries = array_map(fn (array $entry): array => [
 			'app' => $entry['app'],
 			'itemId' => $this->normalizeStoredItemId($userId, $entry['app'], $entry['itemId']),
 		], $entries);
-		$agent = $this->getUserAgent($userId, $agentId);
+		$this->getUserAgent($userId, $agentId);
 
 		try {
-			$this->atomic(function () use ($agent, $agentId, $entries): void {
+			return $this->atomic(function () use ($agentId, $entries, $onlyIfUnset): bool {
+				// marking the scope set first locks the agent row, so a concurrent replacement waits for this one
+				if ($onlyIfUnset) {
+					if (!$this->personalAgentMapper->markScopeSet($agentId)) {
+						return false;
+					}
+				} else {
+					$this->personalAgentMapper->setScopeSet($agentId);
+				}
 				$this->agentScopeMapper->deleteByAgentId($agentId);
 				$added = [];
 				foreach ($entries as $entry) {
@@ -356,8 +365,7 @@ class AgentScopeService {
 					$added[$key] = true;
 					$this->insertEntry($agentId, $entry['app'], $entry['itemId']);
 				}
-				$agent->setIsScopeSet(true);
-				$this->personalAgentMapper->update($agent);
+				return true;
 			}, $this->db);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);

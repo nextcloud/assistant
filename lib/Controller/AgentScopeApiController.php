@@ -103,9 +103,10 @@ class AgentScopeApiController extends OCSController {
 	 *
 	 * @param int $agentId ID of the agent
 	 * @param list<array{app: string, itemId?: ?string}> $entries The new scope; an entry without an item ID covers the whole app
+	 * @param bool $onlyIfUnset Only replace the scope if none is set yet, otherwise keep it
 	 * @return DataResponse<Http::STATUS_OK, array{isScopeSet: bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
-	 * 200: Scope replaced
+	 * 200: Scope replaced, or kept as it was set already
 	 * 400: Invalid entry
 	 * 401: User is not authenticated
 	 * 403: Requested by an external app
@@ -113,7 +114,7 @@ class AgentScopeApiController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['agent_scope'])]
-	public function setScope(int $agentId, array $entries): DataResponse {
+	public function setScope(int $agentId, array $entries, bool $onlyIfUnset = false): DataResponse {
 		$error = $this->checkUserRequest();
 		if ($error !== null) {
 			return $error;
@@ -125,7 +126,7 @@ class AgentScopeApiController extends OCSController {
 			return new DataResponse(['error' => $this->l10n->t('Invalid scope entry')], Http::STATUS_BAD_REQUEST);
 		}
 		try {
-			$this->agentScopeService->setScope($userId, $agentId, $validEntries);
+			$this->agentScopeService->setScope($userId, $agentId, $validEntries, $onlyIfUnset);
 			return new DataResponse($this->agentScopeService->getScope($userId, $agentId));
 		} catch (BadRequestException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
