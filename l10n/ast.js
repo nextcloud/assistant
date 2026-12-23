@@ -71,6 +71,7 @@ OC.L10N.register(
     "Cancel" : "Encaboxar",
     "You" : "Tu",
     "Select all" : "Seleicionar too",
+    "Export" : "Esportar",
     "New conversation" : "Conversación nueva",
     "Delete" : "Desaniciar",
     "Edit title" : "Editar el títulu",

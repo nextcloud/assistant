@@ -67,6 +67,7 @@ OC.L10N.register(
     "Are you sure you want to delete \"{sessionTitle}\"?" : "Сигурни ли сте, че искате да изтриете  {sessionTitle}?",
     "Deselect all" : "Откажи всички избрани",
     "Select all" : "Избери всички",
+    "Export" : "Експортиране",
     "New conversation" : "Нов разговор",
     "Delete" : "Изтриване",
     "Skills" : "Умения",
