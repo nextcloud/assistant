@@ -20,12 +20,13 @@
 			</li>
 			<li v-for="group in groups" :key="group.app.id">
 				<NcCheckboxRadioSwitch v-if="group.whole"
+					class="agent-scope__whole"
 					:model-value="true"
 					:disabled="saving"
 					@update:model-value="removeEntry(group.app.id, null)">
 					{{ group.app.itemType ? t('assistant', '{app} (all)', { app: group.app.name }) : group.app.name }}
 				</NcCheckboxRadioSwitch>
-				<!-- only some items are in scope: a heading to expand, as there is no app entry to uncheck -->
+				<!-- only some items are in scope: shown like a partly checked box, a click shows the items -->
 				<button v-else
 					type="button"
 					class="agent-scope__group"
@@ -33,6 +34,7 @@
 					@click="toggleExpanded(group.app.id)">
 					<ChevronDownIcon v-if="isExpanded(group.app.id)" :size="20" />
 					<ChevronRightIcon v-else :size="20" />
+					<MinusBoxIcon :size="20" class="agent-scope__partial" />
 					{{ n('assistant', '{app} ({n} selected)', '{app} ({n} selected)', group.items.length, { app: group.app.name, n: group.items.length }) }}
 				</button>
 				<ul v-if="!group.whole && isExpanded(group.app.id)" class="agent-scope__items">
@@ -72,6 +74,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronRightIcon from 'vue-material-design-icons/ChevronRight.vue'
 import LockOutlineIcon from 'vue-material-design-icons/LockOutline.vue'
+import MinusBoxIcon from 'vue-material-design-icons/MinusBox.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 
 import axios from '@nextcloud/axios'
@@ -90,6 +93,7 @@ export default {
 		ChevronDownIcon,
 		ChevronRightIcon,
 		LockOutlineIcon,
+		MinusBoxIcon,
 		PlusIcon,
 	},
 
@@ -297,6 +301,8 @@ export default {
 		padding: 0 8px;
 		border: none;
 		background: none;
+		// the server styles buttons in the primary colour; this row reads like the checkbox rows
+		color: var(--color-main-text);
 		font-weight: normal;
 		cursor: pointer;
 
@@ -305,6 +311,15 @@ export default {
 			background-color: var(--color-background-hover);
 			border-radius: var(--border-radius-element);
 		}
+	}
+
+	// a whole app has no items to show, so its checkbox lines up with the partly checked box after the arrow
+	&__whole {
+		margin-inline-start: 24px;
+	}
+
+	&__partial {
+		color: var(--color-primary-element);
 	}
 
 	&__items {
