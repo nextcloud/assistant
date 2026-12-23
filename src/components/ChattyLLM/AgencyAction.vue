@@ -282,6 +282,7 @@ export default {
 			hasTruncatedParams: false,
 			diff: null,
 			diffLoading: false,
+			diffBackgroundLoading: false,
 			diffFailed: false,
 		}
 	},
@@ -425,9 +426,11 @@ export default {
 			})
 		},
 		// a background re-read of what the action would replace: it never
-		// re-holds approval, and a failed one keeps the diff it would update
+		// re-holds approval, and a failed one keeps the diff it would update.
+		// Only one may be in flight: a tick that fires during a slow read
+		// would otherwise supersede it and discard its late response
 		refreshBaseline() {
-			if (this.contentReplacement === null || this.diffLoading) {
+			if (this.contentReplacement === null || this.diffLoading || this.diffBackgroundLoading) {
 				return
 			}
 			this.loadDiff(true)
@@ -455,6 +458,8 @@ export default {
 			if (!background) {
 				this.diffLoading = true
 				this.$emit('review-loading', true)
+			} else {
+				this.diffBackgroundLoading = true
 			}
 			try {
 				const oldContent = await replacement.fetchOldContent(controller.signal)
@@ -472,7 +477,12 @@ export default {
 				}
 			} finally {
 				window.clearTimeout(timeoutId)
-				if (!background && controller === this.diffAbortController) {
+				if (background) {
+					// the flag belongs to the read that just settled: clear it
+					// even when a foreground load superseded it, or the next
+					// refresh ticks would stay blocked forever
+					this.diffBackgroundLoading = false
+				} else if (controller === this.diffAbortController) {
 					this.diffLoading = false
 					this.$emit('review-loading', false)
 				}
