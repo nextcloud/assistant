@@ -18,6 +18,7 @@ use OCA\Assistant\Service\McpServersService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
+use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IURLGenerator;
@@ -54,6 +55,7 @@ class Personal implements ISettings {
 		private IURLGenerator $urlGenerator,
 		private AgentScopeService $agentScopeService,
 		private AssistantService $assistantService,
+		private IRootFolder $rootFolder,
 	) {
 	}
 
@@ -190,7 +192,7 @@ class Personal implements ISettings {
 			// a read-only Assistant folder is still the one in scope, so it is not replaced here
 			$folder = $this->assistantService->getExistingAssistantDataFolder($this->userId)
 				?? $this->assistantService->getAssistantDataFolder($this->userId);
-			$assistantFolder = '/' . $folder->getName();
+			$assistantFolder = $this->rootFolder->getUserFolder($this->userId)->getRelativePath($folder->getPath());
 		} catch (\Throwable $e) {
 			$this->logger->debug('Could not get the Assistant folder', ['exception' => $e]);
 			$assistantFolder = null;

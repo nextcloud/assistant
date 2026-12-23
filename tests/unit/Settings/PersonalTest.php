@@ -21,6 +21,7 @@ use OCA\Assistant\Settings\Personal;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\Files\Folder;
+use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IURLGenerator;
@@ -61,6 +62,12 @@ class PersonalTest extends TestCase {
 				$this->initialState[$key] = $data;
 			});
 
+		$userFolder = $this->createMock(Folder::class);
+		$userFolder->method('getRelativePath')
+			->willReturnCallback(fn (string $path): string => substr($path, strlen('/' . self::USER_ID . '/files')));
+		$rootFolder = $this->createMock(IRootFolder::class);
+		$rootFolder->method('getUserFolder')->with(self::USER_ID)->willReturn($userFolder);
+
 		$this->personal = new Personal(
 			$this->createMock(IConfig::class),
 			$this->createMock(IAppConfig::class),
@@ -77,6 +84,7 @@ class PersonalTest extends TestCase {
 			$this->createMock(IURLGenerator::class),
 			$this->agentScopeService,
 			$this->assistantService,
+			$rootFolder,
 		);
 	}
 
@@ -115,7 +123,7 @@ class PersonalTest extends TestCase {
 		$this->agentScopeService->method('getScope')->with(self::USER_ID, 7)->willReturn($scope);
 		$this->agentScopeService->method('getAvailableApps')->willReturn($apps);
 		$dataFolder = $this->folder(30);
-		$dataFolder->method('getName')->willReturn('Assistant');
+		$dataFolder->method('getPath')->willReturn('/' . self::USER_ID . '/files/Assistant');
 		$this->assistantService->method('getAssistantDataFolder')->willReturn($dataFolder);
 
 		$this->personal->getForm();
@@ -136,13 +144,29 @@ class PersonalTest extends TestCase {
 		$this->agentScopeService->method('getOrCreateAgent')->willReturn($agent);
 		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
 		$dataFolder = $this->folder(30);
-		$dataFolder->method('getName')->willReturn('Assistant');
+		$dataFolder->method('getPath')->willReturn('/' . self::USER_ID . '/files/Assistant');
 		$this->assistantService->method('getExistingAssistantDataFolder')->with(self::USER_ID)->willReturn($dataFolder);
 		$this->assistantService->expects($this->never())->method('getAssistantDataFolder');
 
 		$this->personal->getForm();
 
 		$this->assertSame('/Assistant', $this->initialState['agentScope']['assistantFolder']);
+	}
+
+	public function testAnAssistantFolderInsideAnotherFolderIsShownWithItsWholePath(): void {
+		$agent = new PersonalAgent();
+		$agent->setId(7);
+		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
+		$this->agentScopeService->method('getOrCreateAgent')->willReturn($agent);
+		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+		$dataFolder = $this->folder(30);
+		$dataFolder->method('getName')->willReturn('Assistant');
+		$dataFolder->method('getPath')->willReturn('/' . self::USER_ID . '/files/Projects/Assistant');
+		$this->assistantService->method('getExistingAssistantDataFolder')->willReturn($dataFolder);
+
+		$this->personal->getForm();
+
+		$this->assertSame('/Projects/Assistant', $this->initialState['agentScope']['assistantFolder']);
 	}
 
 	public function testAgentContentListsSkillsAndMemories(): void {
