@@ -676,6 +676,76 @@ class TeamAgentTalkServiceTest extends TestCase {
 		$this->assertNotNull($this->postGeneratedFile($service));
 	}
 
+	/**
+	 * A reply that only delivers a file has no text to edit into the pending
+	 * explanation: the explanation is deleted with its ⏹️ stop button.
+	 */
+	public function testFileOnlyReplyDeletesThePendingExplanation(): void {
+		// Talk refuses to remove reactions of a deleted message: they go first
+		$this->assertSame([
+			self::TEAM_AGENT_USER_ID . ' ⏹️',
+			self::HUMAN_USER_ID . ' ⏹️',
+			'delete ' . self::COMMENT_ID,
+		], $this->postFileOnlyReply());
+		$this->assertNull($this->session->getTeamAgentReplyMessageId());
+		$this->assertNull($this->session->getTeamAgentReplyRoomToken());
+	}
+
+	/**
+	 * A newer message turned the explanation into a notice while the file was
+	 * being posted: the tracking now belongs to the new turn, it is kept.
+	 */
+	public function testFileOnlyReplyOfASupersededTurnKeepsTheTracking(): void {
+		$this->assertSame([], $this->postFileOnlyReply('✋ _You interrupted me._'));
+		$this->assertSame(self::COMMENT_ID, $this->session->getTeamAgentReplyMessageId());
+		$this->assertSame(self::ROOM_TOKEN, $this->session->getTeamAgentReplyRoomToken());
+	}
+
+	/**
+	 * @param string|null $trackedMessage The content of the tracked message, null for the pending explanation
+	 * @return list<string> The removed reactions and deleted messages, in order
+	 */
+	private function postFileOnlyReply(?string $trackedMessage = null): array {
+		[$userManager, $setupManager] = $this->createFilePostingMocks();
+		$service = $this->createFilePostingService($userManager, $setupManager);
+		$service->method('doPostTeamAgentTalkFileMessage')->willReturn($this->createMock(IComment::class));
+
+		$room = $this->getRoom();
+		$room->method('getType')->willReturn(\OCA\Talk\Room::TYPE_ONE_TO_ONE);
+		$talkManager = $this->createMock(\OCA\Talk\Manager::class);
+		$talkManager->method('getOne2OneRoom')->willReturn($room);
+		$talkManager->method('getRoomByToken')->willReturn($room);
+		$this->overwriteService(\OCA\Talk\Manager::class, $talkManager);
+		$this->overwriteService(\OCA\Talk\Service\ParticipantService::class, $this->createMock(\OCA\Talk\Service\ParticipantService::class));
+
+		$content = new \ReflectionMethod(TeamAgentTalkService::class, 'getGenerationExplanationContent');
+		$explanation = $this->getComment();
+		$explanation->method('getVerb')->willReturn(\OCA\Talk\Chat\ChatManager::VERB_MESSAGE);
+		$explanation->method('getActorType')->willReturn('users');
+		$explanation->method('getActorId')->willReturn(self::TEAM_AGENT_USER_ID);
+		$explanation->method('getMessage')->willReturn($trackedMessage ?? $content->invoke($service, self::HUMAN_USER_ID));
+
+		$calls = [];
+		$reactionManager = $this->createMock(\OCA\Talk\Chat\ReactionManager::class);
+		$reactionManager->method('deleteReactionMessage')
+			->willReturnCallback(function (\OCA\Talk\Room $chat, string $actorType, string $actorId, string $actorDisplayName, int $messageId, string $reaction) use (&$calls): IComment {
+				$calls[] = $actorId . ' ' . $reaction;
+				return $this->createMock(IComment::class);
+			});
+		$this->overwriteService(\OCA\Talk\Chat\ReactionManager::class, $reactionManager);
+		$chatManager = $this->createMock(\OCA\Talk\Chat\ChatManager::class);
+		$chatManager->method('getComment')->willReturn($explanation);
+		$chatManager->method('deleteMessage')
+			->willReturnCallback(static function (\OCA\Talk\Room $chat, IComment $comment) use (&$calls): IComment {
+				$calls[] = 'delete ' . $comment->getId();
+				return $comment;
+			});
+		$this->overwriteService(\OCA\Talk\Chat\ChatManager::class, $chatManager);
+
+		$service->postTeamAgentTalkReply($this->session, '', null, outputFileIds: [77]);
+		return $calls;
+	}
+
 	private function createFilePostingMocks(): array {
 		$setupManager = $this->createMock(ISetupManager::class);
 		$userManager = $this->createMock(IUserManager::class);
@@ -699,7 +769,7 @@ class TeamAgentTalkServiceTest extends TestCase {
 				$this->createMock(TaskProcessingService::class),
 				$this->createMock(LoggerInterface::class),
 				$this->createMock(IConfig::class),
-				$this->createMock(IFactory::class),
+				$this->createConfiguredMock(IFactory::class, ['get' => $this->l10n]),
 				$setupManager,
 				$this->createMock(\OCP\IDateTimeZone::class),
 				$this->createMock(\OCP\IDBConnection::class),
