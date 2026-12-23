@@ -17,12 +17,14 @@ use OCP\IUser;
 use OCP\IUserManager;
 use OCP\Security\Events\GenerateSecurePasswordEvent;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
 class TeamAgentUserServiceTest extends TestCase {
 
 	private IUserManager&MockObject $userManager;
 	private IEventDispatcher&MockObject $eventDispatcher;
+	private LoggerInterface&MockObject $logger;
 	private TeamAgentUserService $service;
 
 	protected function setUp(): void {
@@ -33,7 +35,8 @@ class TeamAgentUserServiceTest extends TestCase {
 		$l10n->method('t')->willReturnCallback(
 			static fn (string $text, array $parameters = []): string => str_replace('%s', (string)($parameters[0] ?? ''), $text)
 		);
-		$this->service = new TeamAgentUserService($this->userManager, $this->eventDispatcher, $l10n);
+		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->service = new TeamAgentUserService($this->userManager, $this->eventDispatcher, $l10n, $this->logger);
 	}
 
 	public function testCreatesUserWithRandomPasswordAndDisplayName(): void {
@@ -133,6 +136,28 @@ class TeamAgentUserServiceTest extends TestCase {
 
 		$this->expectException(TeamAgentUserException::class);
 		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
+	 * A failed rollback is logged and does not hide the original failure.
+	 */
+	public function testReportsTheDisplayNameFailureWhenTheRollbackFails(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$displayNameError = new \Exception('display name error');
+		$deleteError = new \Exception('delete error');
+		$user = $this->createMock(IUser::class);
+		$user->method('setDisplayName')->willThrowException($displayNameError);
+		$user->method('delete')->willThrowException($deleteError);
+		$this->userManager->method('createUser')->willReturn($user);
+		$this->logger->expects($this->once())->method('error')
+			->with($this->anything(), ['exception' => $deleteError]);
+
+		try {
+			$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+			$this->fail('The display name failure must be reported');
+		} catch (TeamAgentUserException $e) {
+			$this->assertSame($displayNameError, $e->getPrevious());
+		}
 	}
 
 	/**

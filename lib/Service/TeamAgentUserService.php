@@ -14,6 +14,7 @@ use OCP\IL10N;
 use OCP\IUser;
 use OCP\IUserManager;
 use OCP\Security\Events\GenerateSecurePasswordEvent;
+use Psr\Log\LoggerInterface;
 
 /**
  * Provisioning of the Nextcloud user account backing a team agent
@@ -28,6 +29,7 @@ class TeamAgentUserService {
 		private IUserManager $userManager,
 		private IEventDispatcher $eventDispatcher,
 		private IL10N $l10n,
+		private LoggerInterface $logger,
 	) {
 	}
 
@@ -74,7 +76,11 @@ class TeamAgentUserService {
 		} catch (\Throwable $e) {
 			// do not leave a half-created account behind: the admin must be
 			// able to retry with a shorter name or another id
-			$user->delete();
+			try {
+				$user->delete();
+			} catch (\Throwable $deleteException) {
+				$this->logger->error('Failed to delete the user account of a half-created team agent', ['exception' => $deleteException]);
+			}
 			throw new TeamAgentUserException($this->l10n->t('Failed to create the team agent user "%s"', [$userId]) . ': ' . $e->getMessage(), previous: $e);
 		}
 		return $user;
