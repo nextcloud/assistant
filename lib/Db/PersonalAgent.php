@@ -22,23 +22,23 @@ use OCP\DB\Types;
  */
 class PersonalAgent extends Entity implements \JsonSerializable {
 	protected $userId;
-	/** @var int */
-	protected $isScopeSet = 0;
+	/** @var ?int */
+	protected $isUnrestricted;
 
 	public static $columns = [
 		'id',
 		'user_id',
-		'is_scope_set',
+		'is_unrestricted',
 	];
 	public static $fields = [
 		'id',
 		'userId',
-		'isScopeSet',
+		'isUnrestricted',
 	];
 
 	public function __construct() {
 		$this->addType('userId', Types::STRING);
-		$this->addType('isScopeSet', Types::SMALLINT);
+		$this->addType('isUnrestricted', Types::SMALLINT);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -46,15 +46,29 @@ class PersonalAgent extends Entity implements \JsonSerializable {
 		return [
 			'id' => $this->getId(),
 			'user_id' => $this->getUserId(),
-			'is_scope_set' => $this->getIsScopeSet(),
+			'is_unrestricted' => $this->getIsUnrestricted(),
 		];
 	}
 
-	public function setIsScopeSet(bool $value): void {
-		$this->setter('isScopeSet', [$value ? 1 : 0]);
+	/**
+	 * @param ?bool $value null while the user has not chosen yet
+	 */
+	public function setIsUnrestricted(?bool $value): void {
+		$this->setter('isUnrestricted', [$value === null ? null : (int)$value]);
 	}
 
-	public function getIsScopeSet(): bool {
-		return $this->getter('isScopeSet') === 1;
+	/**
+	 * @return ?bool null while the user has not chosen yet; the agent may access everything until then
+	 */
+	public function getIsUnrestricted(): ?bool {
+		$value = $this->getter('isUnrestricted');
+		return $value === null ? null : $value === 1;
+	}
+
+	/**
+	 * Whether the agent may only access its scope
+	 */
+	public function isLimited(): bool {
+		return $this->getIsUnrestricted() === false;
 	}
 }

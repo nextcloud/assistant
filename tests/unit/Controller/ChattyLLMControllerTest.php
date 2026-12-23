@@ -123,6 +123,21 @@ class ChattyLLMControllerTest extends TestCase {
 		$this->controller->generateForSession(42, 1);
 	}
 
+	public function testARequestIsShownAsTheItemItGrants(): void {
+		$this->givenPendingActions([
+			['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'path:/Projects'], 'scopeItem' => 'folder:10'],
+			['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'path:/gone.md']],
+		]);
+		$this->sessionMapper->method('exists')->willReturn(true);
+		$description = ['app' => 'files', 'appName' => 'Files', 'itemId' => 'folder:10', 'file' => null, 'folder' => '/Projects'];
+		$this->agentScopeService->expects(self::once())->method('describeRequest')->with('alice', 'files', 'folder:10')->willReturn($description);
+
+		$actions = $this->controller->checkSession(42)->getData()['sessionAgencyPendingActions'];
+
+		self::assertSame($description, $actions[0]->scopeRequest);
+		self::assertNull($actions[1]->scopeRequest);
+	}
+
 	public function testNewSessionFromMessage(): void {
 		$session = Session::fromRow(['id' => 42, 'user_id' => 'alice', 'title' => 'Daily news', 'timestamp' => 1767225600]);
 		$this->chatService->expects(self::once())->method('createSessionFromMessage')

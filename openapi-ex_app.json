@@ -366,7 +366,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Added, or nothing to add because everything is in scope while the scope is not set",
+                        "description": "Added, or nothing to add because the agent may access everything",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -583,6 +583,321 @@
                 }
             }
         },
+        "/ocs/v2.php/apps/assistant/api/{apiVersion}/agent/{agentId}/scope-checks": {
+            "post": {
+                "operationId": "agent_scope_api-are-in-scope",
+                "summary": "Check several apps or items against the scope of an agent of the current user",
+                "description": "Only external apps acting for the user can call this. It is meant for the Context Agent.",
+                "tags": [
+                    "agent_scope"
+                ],
+                "security": [
+                    {
+                        "bearer_auth": []
+                    },
+                    {
+                        "basic_auth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "required": [
+                                    "items"
+                                ],
+                                "properties": {
+                                    "items": {
+                                        "type": "array",
+                                        "description": "What to check, at most 500 items; each like the app and item ID of a single check",
+                                        "items": {
+                                            "type": "object",
+                                            "required": [
+                                                "app"
+                                            ],
+                                            "properties": {
+                                                "app": {
+                                                    "type": "string"
+                                                },
+                                                "itemId": {
+                                                    "type": "string",
+                                                    "nullable": true
+                                                }
+                                            }
+                                        }
+                                    },
+                                    "attachedFileIds": {
+                                        "type": "array",
+                                        "default": [],
+                                        "description": "IDs of the files attached to the message the agent answers; they are in scope for that answer",
+                                        "items": {
+                                            "type": "integer",
+                                            "format": "int64"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "parameters": [
+                    {
+                        "name": "apiVersion",
+                        "in": "path",
+                        "required": true,
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "v1"
+                            ],
+                            "default": "v1"
+                        }
+                    },
+                    {
+                        "name": "agentId",
+                        "in": "path",
+                        "description": "ID of the agent",
+                        "required": true,
+                        "schema": {
+                            "type": "integer",
+                            "format": "int64"
+                        }
+                    },
+                    {
+                        "name": "OCS-APIRequest",
+                        "in": "header",
+                        "description": "Required to be true for the API request to pass",
+                        "required": true,
+                        "schema": {
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Checked, with one answer per item in the same order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "inScope"
+                                                    ],
+                                                    "properties": {
+                                                        "inScope": {
+                                                            "type": "array",
+                                                            "items": {
+                                                                "type": "boolean"
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid app or item ID, or too many items",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "error"
+                                                    ],
+                                                    "properties": {
+                                                        "error": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "User is not authenticated",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "type": "object",
+                                            "required": [
+                                                "ocs"
+                                            ],
+                                            "properties": {
+                                                "ocs": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "meta",
+                                                        "data"
+                                                    ],
+                                                    "properties": {
+                                                        "meta": {
+                                                            "$ref": "#/components/schemas/OCSMeta"
+                                                        },
+                                                        "data": {
+                                                            "type": "object",
+                                                            "required": [
+                                                                "error"
+                                                            ],
+                                                            "properties": {
+                                                                "error": {
+                                                                    "type": "string"
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "object",
+                                            "required": [
+                                                "ocs"
+                                            ],
+                                            "properties": {
+                                                "ocs": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "meta",
+                                                        "data"
+                                                    ],
+                                                    "properties": {
+                                                        "meta": {
+                                                            "$ref": "#/components/schemas/OCSMeta"
+                                                        },
+                                                        "data": {}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Agent not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "error"
+                                                    ],
+                                                    "properties": {
+                                                        "error": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "required": [
+                                        "ocs"
+                                    ],
+                                    "properties": {
+                                        "ocs": {
+                                            "type": "object",
+                                            "required": [
+                                                "meta",
+                                                "data"
+                                            ],
+                                            "properties": {
+                                                "meta": {
+                                                    "$ref": "#/components/schemas/OCSMeta"
+                                                },
+                                                "data": {
+                                                    "type": "object",
+                                                    "required": [
+                                                        "error"
+                                                    ],
+                                                    "properties": {
+                                                        "error": {
+                                                            "type": "string"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/ocs/v2.php/apps/assistant/api/{apiVersion}/scope/{agentId}/{app}": {
             "get": {
                 "operationId": "agent_scope_api-is-in-scope-app",
@@ -634,7 +949,7 @@
                     {
                         "name": "itemId",
                         "in": "query",
-                        "description": "ID of a container item, e.g. \"board:12\"; files also accept \"file:{fileId}\" and \"path:{path}\". Without it, whether the whole app is in scope",
+                        "description": "ID of a container item, e.g. \"board:12\"; files also accept \"file:{fileId}\" and \"path:{path}\", and \"new\" asks whether the agent may create an item in the app. Without it, whether the whole app is in scope",
                         "schema": {
                             "type": "string",
                             "nullable": true,
@@ -649,15 +964,6 @@
                             "type": "string",
                             "nullable": true,
                             "default": null
-                        }
-                    },
-                    {
-                        "name": "newItem",
-                        "in": "query",
-                        "description": "Whether the agent may create a new item in the app instead, which it may when the app or any of its items is in scope; without an item ID only",
-                        "schema": {
-                            "type": "boolean",
-                            "default": false
                         }
                     },
                     {
@@ -711,7 +1017,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid app or item ID, or an item ID together with newItem",
+                        "description": "Invalid app or item ID",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -941,7 +1247,7 @@
                     {
                         "name": "itemId",
                         "in": "path",
-                        "description": "ID of a container item, e.g. \"board:12\"; files also accept \"file:{fileId}\" and \"path:{path}\". Without it, whether the whole app is in scope",
+                        "description": "ID of a container item, e.g. \"board:12\"; files also accept \"file:{fileId}\" and \"path:{path}\", and \"new\" asks whether the agent may create an item in the app. Without it, whether the whole app is in scope",
                         "required": true,
                         "schema": {
                             "type": "string",
@@ -958,15 +1264,6 @@
                             "type": "string",
                             "nullable": true,
                             "default": null
-                        }
-                    },
-                    {
-                        "name": "newItem",
-                        "in": "query",
-                        "description": "Whether the agent may create a new item in the app instead, which it may when the app or any of its items is in scope; without an item ID only",
-                        "schema": {
-                            "type": "boolean",
-                            "default": false
                         }
                     },
                     {
@@ -1020,7 +1317,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid app or item ID, or an item ID together with newItem",
+                        "description": "Invalid app or item ID",
                         "content": {
                             "application/json": {
                                 "schema": {

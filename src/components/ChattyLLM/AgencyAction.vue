@@ -14,7 +14,10 @@
 			{{ scopeRequestText }}
 		</span>
 		<NcNoteCard v-if="action.scopeRequest?.folder" type="warning" class="scope-warning">
-			{{ t('assistant', 'The assistant can then access everything in the folder {folder}, including all its subfolders.', { folder: action.scopeRequest.folder }) }}
+			{{ t('assistant', 'The assistant gets access to everything in {folder}, including subfolders, until you remove it in the settings.', { folder: action.scopeRequest.folder }) }}
+		</NcNoteCard>
+		<NcNoteCard v-else-if="action.scopeRequest?.file" type="info" class="scope-warning">
+			{{ t('assistant', 'The assistant gets access to this file until you remove it in the settings.') }}
 		</NcNoteCard>
 		<!-- wrap rather than being cut: they name what the user confirms -->
 		<span v-for="(value, name) in labels"
@@ -117,7 +120,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 
-import { fetchScopeItemsCached } from '../../agentScope.js'
+import { fetchScopeItemsCached, getNewItemLabel, NEW_ITEM } from '../../agentScope.js'
 
 const maxDisplayedArgs = 3
 
@@ -278,6 +281,9 @@ export default {
 			if (request.folder) {
 				return t('assistant', 'Folder {folder} (including subfolders)', { folder: request.folder })
 			}
+			if (request.file) {
+				return t('assistant', 'File {file}', { file: request.file })
+			}
 			return t('assistant', '{item} in {app}', { item: this.scopeItemName ?? request.itemId, app: request.appName })
 		},
 		iconPath() {
@@ -354,7 +360,11 @@ export default {
 	methods: {
 		async loadScopeItemName() {
 			const request = this.action.scopeRequest
-			if (!request || request.itemId === null || request.folder) {
+			if (!request || request.itemId === null || request.folder || request.file) {
+				return
+			}
+			if (request.itemId === NEW_ITEM) {
+				this.scopeItemName = getNewItemLabel(request.app)
 				return
 			}
 			try {

@@ -31,7 +31,7 @@ use Psr\Log\LoggerInterface;
  *
  * The scope is an allow-list: an entry without an item id covers the whole app,
  * entries with item ids cover only those items. A folder covers everything below it.
- * Until the user sets the scope, everything is in scope.
+ * It only limits the agent once the user chose so, until then everything is in scope.
  */
 class AgentScopeService {
 	use TTransactional;
@@ -40,6 +40,8 @@ class AgentScopeService {
 	public const APP_MCP = 'mcp';
 	// the tool of the Context Agent asking the user for access to more of the scope
 	public const REQUEST_ACCESS_ACTION = 'request_access';
+	// where a pending request for access keeps the item it grants
+	public const RESOLVED_ITEM_KEY = 'scopeItem';
 
 	/**
 	 * Apps that can be in scope, with the type of their container items (null: only the whole app).
@@ -64,9 +66,13 @@ class AgentScopeService {
 	private const ALWAYS_AVAILABLE_APPS = [self::APP_FILES, 'calendar', self::APP_MCP];
 	// Apps whose container items the Context Agent creates
 	private const CREATED_ITEM_APPS = ['deck', 'spreed', 'tables', 'forms', 'collectives'];
+	// The item id of an entry that lets the agent create items in an app, without opening those it already has
+	public const NEW_ITEM = 'new';
 
 	private const APP_PATTERN = '/^[a-z0-9_]{1,64}$/';
 	private const ITEM_ID_PATTERN = '/^[a-z_]+:.{1,240}$/s';
+	// paths are only looked up, never stored, so the length of the column does not limit them
+	private const PATH_PATTERN = '/^path:.+$/s';
 
 	public function __construct(
 		private PersonalAgentMapper $personalAgentMapper,
@@ -94,7 +100,6 @@ class AgentScopeService {
 
 		$agent = new PersonalAgent();
 		$agent->setUserId($userId);
-		$agent->setIsScopeSet(false);
 		try {
 			return $this->personalAgentMapper->insert($agent);
 		} catch (Exception $e) {
@@ -164,10 +169,10 @@ class AgentScopeService {
 	}
 
 	/**
-	 * The scope; folder entries come with their path and whether the folder is gone,
+	 * The scope; file and folder entries come with their path and whether they are gone,
 	 * other names are looked up by the client
 	 *
-	 * @return array{isScopeSet: bool, entries: list<array{app: string, itemId: ?string, name: ?string, missing: bool}>}
+	 * @return array{isUnrestricted: ?bool, entries: list<array{app: string, itemId: ?string, name: ?string, missing: bool}>}
 	 * @throws NotFoundException
 	 * @throws InternalException
 	 */
@@ -185,9 +190,9 @@ class AgentScopeService {
 			$userFolder = null;
 		}
 		return [
-			'isScopeSet' => $agent->getIsScopeSet(),
+			'isUnrestricted' => $agent->getIsUnrestricted(),
 			'entries' => array_map(function (AgentScope $entry) use ($userFolder): array {
-				[$name, $missing] = $this->describeFolderEntry($userFolder, $entry);
+				[$name, $missing] = $this->describeFileEntry($userFolder, $entry);
 				return [
 					'app' => $entry->getApp(),
 					'itemId' => $entry->getItemId(),
@@ -201,6 +206,7 @@ class AgentScopeService {
 	/**
 	 * Whether the agent may access an app (no item id) or an item of it.
 	 * A whole app is only in scope through its app entry.
+	 * The item {@see self::NEW_ITEM} stands for creating an item in the app.
 	 * Files accept "folder:{id}", "file:{id}" and "path:{path}"; a path that does not
 	 * exist yet is checked by the closest folder above it that does.
 	 * Files attached to the message the agent answers are in scope for that answer.
@@ -211,59 +217,60 @@ class AgentScopeService {
 	 * @throws InternalException
 	 */
 	public function isInScope(string $userId, int $agentId, string $app, ?string $itemId, array $attachedFileIds = []): bool {
-		$this->validate($app, $itemId);
+		return $this->areInScope($userId, $agentId, [['app' => $app, 'itemId' => $itemId]], $attachedFileIds)[0];
+	}
+
+	/**
+	 * Check several apps or items at once, see {@see self::isInScope()}
+	 *
+	 * @param list<array{app: string, itemId: ?string}> $items
+	 * @param list<int> $attachedFileIds
+	 * @return list<bool> one answer per item, in the same order
+	 * @throws NotFoundException
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	public function areInScope(string $userId, int $agentId, array $items, array $attachedFileIds = []): array {
+		foreach ($items as $item) {
+			$this->validate($item['app'], $item['itemId']);
+		}
 		$agent = $this->getUserAgent($userId, $agentId);
-		if (!$agent->getIsScopeSet()) {
-			return true;
+		if (!$agent->isLimited()) {
+			return array_map(static fn (array $item): bool => true, $items);
 		}
 
+		$scopeItemIds = [];
+		$answers = [];
+		foreach ($items as ['app' => $app, 'itemId' => $itemId]) {
+			$scopeItemIds[$app] ??= $this->getScopeItemIds($agentId, $app);
+			$answers[] = match (true) {
+				in_array(null, $scopeItemIds[$app], true) => true,
+				$itemId === null => false,
+				$app === self::APP_FILES => $this->isFileInScope($userId, $itemId, $scopeItemIds[$app], $attachedFileIds),
+				default => in_array($itemId, $scopeItemIds[$app], true),
+			};
+		}
+		return $answers;
+	}
+
+	/**
+	 * @return list<?string> the item ids of an app in scope, null for the whole app
+	 * @throws InternalException
+	 */
+	private function getScopeItemIds(int $agentId, string $app): array {
 		try {
 			$entries = $this->agentScopeMapper->getByAgentIdAndApp($agentId, $app);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
 		}
-		$itemIds = [];
-		foreach ($entries as $entry) {
-			$entryItemId = $entry->getItemId();
-			if ($entryItemId === null) {
-				return true;
-			}
-			$itemIds[] = $entryItemId;
-		}
-		if ($itemId === null) {
-			return false;
-		}
-		if ($app !== self::APP_FILES) {
-			return in_array($itemId, $itemIds, true);
-		}
-		return $this->isFileInScope($userId, $itemId, $itemIds, $attachedFileIds);
-	}
-
-	/**
-	 * Whether the agent may create a new item in the app: when the app or any of its items is in scope.
-	 * An app the user left out entirely stays out.
-	 *
-	 * @throws BadRequestException
-	 * @throws NotFoundException
-	 * @throws InternalException
-	 */
-	public function mayCreateIn(string $userId, int $agentId, string $app): bool {
-		$this->validate($app, null);
-		$agent = $this->getUserAgent($userId, $agentId);
-		if (!$agent->getIsScopeSet()) {
-			return true;
-		}
-		try {
-			return $this->agentScopeMapper->getByAgentIdAndApp($agentId, $app) !== [];
-		} catch (Exception $e) {
-			throw new InternalException(previous: $e);
-		}
+		return array_map(static fn (AgentScope $entry): ?string => $entry->getItemId(), $entries);
 	}
 
 	/**
 	 * Add an app (no item id) or an item to the scope. Adding a whole app replaces its item entries.
-	 * When the scope was not set yet, it starts from this entry alone.
-	 * A file or path adds the folder it is in, see {@see self::normalizeStoredItemId()}.
+	 * When the user had not chosen yet, this limits the agent to this entry alone; an agent
+	 * that may access everything on their choice still may, the entry counts once it is limited.
+	 * See also {@see self::normalizeStoredItemId()}.
 	 *
 	 * @throws NotFoundException
 	 * @throws BadRequestException
@@ -275,11 +282,11 @@ class AgentScopeService {
 
 		try {
 			$this->atomic(function () use ($agent, $agentId, $app, $itemId): void {
-				// only one request can set the scope; another one that started at the same time adds to it
-				if (!$agent->getIsScopeSet() && $this->personalAgentMapper->markScopeSet($agentId)) {
+				// only one request can start the scope; another one that started at the same time adds to it
+				if ($agent->getIsUnrestricted() === null && $this->personalAgentMapper->setUnrestrictedIfUnset($agentId, false)) {
 					$this->agentScopeMapper->deleteByAgentId($agentId);
 					$this->insertEntry($agentId, $app, $itemId);
-					$agent->setIsScopeSet(true);
+					$agent->setIsUnrestricted(false);
 					return;
 				}
 
@@ -310,7 +317,7 @@ class AgentScopeService {
 	public function removeFromScope(string $userId, int $agentId, string $app, ?string $itemId): void {
 		$this->validate($app, $itemId);
 		$agent = $this->getUserAgent($userId, $agentId);
-		if (!$agent->getIsScopeSet()) {
+		if ($agent->getIsUnrestricted() === null) {
 			throw new BadRequestException($this->l10n->t('Choose the scope of the agent first'));
 		}
 
@@ -330,30 +337,41 @@ class AgentScopeService {
 	}
 
 	/**
-	 * Replace the whole scope; with $onlyIfUnset, only if no scope is set yet
+	 * Choose whether the agent may access everything, and replace the whole scope;
+	 * with $onlyIfUnset, only if the user has not chosen yet. Entries the scope has already
+	 * are kept as they are, even if their file or folder is gone.
 	 *
-	 * @param list<array{app: string, itemId: ?string}> $entries
-	 * @return bool whether the scope was replaced
+	 * @param list<array{app: string, itemId: ?string}>|null $entries null keeps the entries
 	 * @throws NotFoundException
 	 * @throws BadRequestException
 	 * @throws InternalException
 	 */
-	public function setScope(string $userId, int $agentId, array $entries, bool $onlyIfUnset = false): bool {
-		$entries = array_map(fn (array $entry): array => [
-			'app' => $entry['app'],
-			'itemId' => $this->normalizeStoredItemId($userId, $entry['app'], $entry['itemId']),
-		], $entries);
+	public function setScope(string $userId, int $agentId, ?array $entries, bool $isUnrestricted = false, bool $onlyIfUnset = false): void {
 		$this->getUserAgent($userId, $agentId);
+		if ($entries !== null) {
+			$currentItemIds = [];
+			foreach ($entries as &$entry) {
+				$app = $entry['app'];
+				$currentItemIds[$app] ??= $this->getScopeItemIds($agentId, $app);
+				if (!in_array($entry['itemId'], $currentItemIds[$app], true)) {
+					$entry['itemId'] = $this->normalizeStoredItemId($userId, $app, $entry['itemId']);
+				}
+			}
+			unset($entry);
+		}
 
 		try {
-			return $this->atomic(function () use ($agentId, $entries, $onlyIfUnset): bool {
-				// marking the scope set first locks the agent row, so a concurrent replacement waits for this one
+			$this->atomic(function () use ($agentId, $entries, $isUnrestricted, $onlyIfUnset): void {
+				// storing this first locks the agent row, so a concurrent replacement waits for this one
 				if ($onlyIfUnset) {
-					if (!$this->personalAgentMapper->markScopeSet($agentId)) {
-						return false;
+					if (!$this->personalAgentMapper->setUnrestrictedIfUnset($agentId, $isUnrestricted)) {
+						return;
 					}
 				} else {
-					$this->personalAgentMapper->setScopeSet($agentId);
+					$this->personalAgentMapper->setUnrestricted($agentId, $isUnrestricted);
+				}
+				if ($entries === null) {
+					return;
 				}
 				$this->agentScopeMapper->deleteByAgentId($agentId);
 				$added = [];
@@ -365,7 +383,6 @@ class AgentScopeService {
 					$added[$key] = true;
 					$this->insertEntry($agentId, $entry['app'], $entry['itemId']);
 				}
-				return true;
 			}, $this->db);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
@@ -374,7 +391,7 @@ class AgentScopeService {
 
 	/**
 	 * Add an item the Context Agent just created for the user to the scope of their agent,
-	 * so the agent can go on using it. While the scope is not set, everything is in scope already.
+	 * so the agent can go on using it. An agent that is not limited can already.
 	 * Only container items the agent creates are accepted, and only in apps it may create items in.
 	 *
 	 * @throws BadRequestException
@@ -385,11 +402,11 @@ class AgentScopeService {
 			throw new BadRequestException($this->l10n->t('The agent does not create such items'));
 		}
 		$agent = $this->getOrCreateAgent($userId);
-		if (!$agent->getIsScopeSet()) {
+		if (!$agent->isLimited()) {
 			return;
 		}
 		try {
-			if (!$this->mayCreateIn($userId, $agent->getId(), $app)) {
+			if (!$this->isInScope($userId, $agent->getId(), $app, self::NEW_ITEM)) {
 				throw new BadRequestException($this->l10n->t('The agent may not create items in this app'));
 			}
 			$this->addToScope($userId, $agent->getId(), $app, $itemId);
@@ -427,15 +444,20 @@ class AgentScopeService {
 		if (preg_match(self::APP_PATTERN, $app) !== 1) {
 			throw new BadRequestException($this->l10n->t('Invalid app'));
 		}
+		if ($itemId === self::NEW_ITEM && in_array($app, self::CREATED_ITEM_APPS, true)) {
+			return;
+		}
+		if ($app === self::APP_FILES && $itemId !== null && preg_match(self::PATH_PATTERN, $itemId) === 1) {
+			return;
+		}
 		if ($itemId !== null && preg_match(self::ITEM_ID_PATTERN, $itemId) !== 1) {
 			throw new BadRequestException($this->l10n->t('Invalid item id'));
 		}
 	}
 
 	/**
-	 * Only folders the user can access are stored for files, by id so renames and moves keep them.
-	 * A file ("file:{id}") or a path ("path:{path}") stands for the folder it is in; a path that
-	 * does not exist yet for the closest folder above it that does.
+	 * Only files and folders the user can access are stored, by id so renames and moves keep them.
+	 * A path ("path:{path}") stands for the file or folder it leads to.
 	 *
 	 * @throws BadRequestException
 	 */
@@ -444,82 +466,109 @@ class AgentScopeService {
 		if ($app !== self::APP_FILES || $itemId === null) {
 			return $itemId;
 		}
-		$folder = $this->getGrantedFolder($userId, $itemId);
-		if ($folder === null) {
-			throw new BadRequestException($this->l10n->t('Folder not found'));
-		}
-		return 'folder:' . $folder->getId();
+		$node = $this->getGrantedNode($userId, $itemId);
+		return ($node instanceof Folder ? 'folder:' : 'file:') . $node->getId();
 	}
 
 	/**
-	 * The folder adding a files item to the scope adds, or null if there is none
+	 * The file or folder that adding a files item to the scope adds
+	 *
+	 * @throws BadRequestException
 	 */
-	private function getGrantedFolder(string $userId, string $itemId): ?Folder {
+	private function getGrantedNode(string $userId, string $itemId): Node {
 		[$type, $value] = explode(':', $itemId, 2);
 		$node = match ($type) {
 			'folder', 'file' => $this->getNodeById($userId, $value),
-			'path' => $this->getClosestNodeByPath($userId, $value),
+			// the closest folder that exists could be a lot more than what was asked for
+			'path' => $this->getNodeByPath($userId, $value, mustExist: true),
 			default => null,
 		};
-		if ($type === 'folder') {
-			return $node instanceof Folder ? $node : null;
+		if ($node === null || ($type === 'folder' && !$node instanceof Folder)) {
+			throw new BadRequestException($this->l10n->t('File or folder not found'));
 		}
-		if ($node === null || $node instanceof Folder) {
-			return $node;
-		}
-		try {
-			return $node->getParent();
-		} catch (FilesNotFoundException) {
-			return null;
-		}
+		return $node;
 	}
 
 	/**
 	 * What granting a request of the agent for an app or an item adds to the scope, for the user to confirm
 	 *
-	 * @return array{app: string, appName: string, itemId: ?string, folder: ?string}
+	 * @return array{app: string, appName: string, itemId: ?string, file: ?string, folder: ?string}
 	 * @throws BadRequestException
 	 */
 	public function describeRequest(string $userId, string $app, ?string $itemId): array {
 		$this->validate($app, $itemId);
 		$names = array_column($this->getAvailableApps($userId), 'name', 'id');
-		$folder = null;
+		$path = null;
+		$isFolder = false;
 		if ($app === self::APP_FILES && $itemId !== null) {
-			$granted = $this->getGrantedFolder($userId, $itemId);
-			if ($granted === null) {
-				throw new BadRequestException($this->l10n->t('Folder not found'));
-			}
-			$folder = $this->rootFolder->getUserFolder($userId)->getRelativePath($granted->getPath());
+			$granted = $this->getGrantedNode($userId, $itemId);
+			$path = $this->rootFolder->getUserFolder($userId)->getRelativePath($granted->getPath());
+			$isFolder = $granted instanceof Folder;
 		}
 		return [
 			'app' => $app,
 			'appName' => $names[$app] ?? $app,
 			'itemId' => $itemId,
-			'folder' => $folder,
+			'file' => $isFolder ? null : $path,
+			'folder' => $isFolder ? $path : null,
 		];
+	}
+
+	/**
+	 * Store in each request for access which item it stands for now, so that the user is shown and
+	 * grants the same file or folder even if something else is at the requested path later.
+	 * A request for something that does not exist gets none and grants nothing.
+	 *
+	 * @param string $pendingActions the JSON list of actions, as the agent sent it
+	 */
+	public function resolveRequestedAccess(string $userId, string $pendingActions): string {
+		$actions = json_decode($pendingActions);
+		if (!is_array($actions)) {
+			return $pendingActions;
+		}
+		$hasRequests = false;
+		foreach ($actions as $action) {
+			if (!is_object($action) || ($action->name ?? null) !== self::REQUEST_ACCESS_ACTION) {
+				continue;
+			}
+			$hasRequests = true;
+			unset($action->{self::RESOLVED_ITEM_KEY});
+			$args = $action->args ?? null;
+			$app = is_object($args) ? ($args->app ?? null) : null;
+			$item = is_object($args) ? ($args->item ?? null) : null;
+			if (!is_string($app) || ($item !== null && !is_string($item))) {
+				continue;
+			}
+			try {
+				$action->{self::RESOLVED_ITEM_KEY} = $this->normalizeStoredItemId($userId, $app, $item);
+			} catch (BadRequestException $e) {
+				$this->logger->debug('The agent asked for access to something that cannot be granted', ['exception' => $e]);
+			}
+		}
+		return $hasRequests ? json_encode($actions, JSON_THROW_ON_ERROR) : $pendingActions;
 	}
 
 	/**
 	 * Add what the agent asked for in the pending actions the user confirmed
 	 *
-	 * @param list<mixed> $pendingActions the actions of the session, as the agent sent them
+	 * @param list<mixed> $pendingActions the actions of the session, see {@see self::resolveRequestedAccess()}
 	 * @throws InternalException
 	 */
 	public function grantRequestedAccess(string $userId, array $pendingActions): void {
 		$requests = [];
 		foreach ($pendingActions as $action) {
 			if (is_array($action) && ($action['name'] ?? null) === self::REQUEST_ACCESS_ACTION
-				&& is_array($action['args'] ?? null) && is_string($action['args']['app'] ?? null)) {
-				$item = $action['args']['item'] ?? null;
-				$requests[] = [$action['args']['app'], is_string($item) ? $item : null];
+				&& is_array($action['args'] ?? null) && is_string($action['args']['app'] ?? null)
+				&& array_key_exists(self::RESOLVED_ITEM_KEY, $action)) {
+				$requests[] = [$action['args']['app'], $action[self::RESOLVED_ITEM_KEY]];
 			}
 		}
 		if ($requests === []) {
 			return;
 		}
 		$agent = $this->getOrCreateAgent($userId);
-		// while the scope is not set everything is in scope, adding would narrow it to this item
-		if (!$agent->getIsScopeSet()) {
+		// an agent that is not limited has the access already, adding would limit it to this item
+		if (!$agent->isLimited()) {
 			return;
 		}
 		// either all the confirmed access is stored or none, so a failure leaves nothing half granted
@@ -541,7 +590,7 @@ class AgentScopeService {
 	}
 
 	/**
-	 * @param list<string> $scopeItemIds
+	 * @param list<?string> $scopeItemIds
 	 * @param list<int> $attachedFileIds
 	 * @throws BadRequestException
 	 */
@@ -549,7 +598,7 @@ class AgentScopeService {
 		[$type, $value] = explode(':', $itemId, 2);
 		$node = match ($type) {
 			'folder', 'file' => $this->getNodeById($userId, $value),
-			'path' => $this->getClosestNodeByPath($userId, $value),
+			'path' => $this->getNodeByPath($userId, $value),
 			default => throw new BadRequestException($this->l10n->t('Invalid item id')),
 		};
 		if ($node === null) {
@@ -560,17 +609,14 @@ class AgentScopeService {
 			return true;
 		}
 
-		$folderIds = [];
-		foreach ($scopeItemIds as $scopeItemId) {
-			if (str_starts_with($scopeItemId, 'folder:')) {
-				$folderIds[(int)substr($scopeItemId, 7)] = true;
-			}
+		if (!$node instanceof Folder && in_array('file:' . $node->getId(), $scopeItemIds, true)) {
+			return true;
 		}
 
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$current = $node;
 		while (true) {
-			if (isset($folderIds[$current->getId()])) {
+			if (in_array('folder:' . $current->getId(), $scopeItemIds, true)) {
 				return true;
 			}
 			if ($current->getPath() === $userFolder->getPath()) {
@@ -594,24 +640,24 @@ class AgentScopeService {
 	}
 
 	/**
-	 * The path of a folder entry, and whether the folder is gone; a folder that could not
+	 * The path of a file or folder entry, and whether it is gone; one that could not
 	 * be looked up has no path but is not reported as gone
 	 *
 	 * @return array{0: ?string, 1: bool}
 	 */
-	private function describeFolderEntry(?Folder $userFolder, AgentScope $entry): array {
+	private function describeFileEntry(?Folder $userFolder, AgentScope $entry): array {
 		$itemId = $entry->getItemId();
-		if ($userFolder === null || $entry->getApp() !== self::APP_FILES || $itemId === null || !str_starts_with($itemId, 'folder:')) {
+		if ($userFolder === null || $entry->getApp() !== self::APP_FILES || $itemId === null) {
 			return [null, false];
 		}
 		try {
-			$node = $userFolder->getFirstNodeById((int)substr($itemId, 7));
+			$node = $userFolder->getFirstNodeById((int)explode(':', $itemId, 2)[1]);
 			if ($node === null) {
 				return [null, true];
 			}
 			return [$userFolder->getRelativePath($node->getPath()), false];
 		} catch (\Throwable $e) {
-			$this->logger->debug('Could not get the path of folder ' . $itemId, ['exception' => $e]);
+			$this->logger->debug('Could not get the path of ' . $itemId, ['exception' => $e]);
 			return [null, false];
 		}
 	}
@@ -628,7 +674,11 @@ class AgentScopeService {
 		}
 	}
 
-	private function getClosestNodeByPath(string $userId, string $path): ?Node {
+	/**
+	 * The file or folder at a path; for one that does not exist yet the closest folder above it,
+	 * or null with $mustExist
+	 */
+	private function getNodeByPath(string $userId, string $path, bool $mustExist = false): ?Node {
 		try {
 			$userFolder = $this->rootFolder->getUserFolder($userId);
 		} catch (\Throwable $e) {
@@ -643,6 +693,9 @@ class AgentScopeService {
 			try {
 				return $userFolder->get($path);
 			} catch (FilesNotFoundException) {
+				if ($mustExist) {
+					return null;
+				}
 				// not created yet, try the folder above
 			} catch (\Throwable $e) {
 				$this->logger->debug('Could not get file ' . $path . ' of user ' . $userId, ['exception' => $e]);

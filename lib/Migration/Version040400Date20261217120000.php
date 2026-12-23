@@ -40,11 +40,10 @@ class Version040400Date20261217120000 extends SimpleMigrationStep {
 				'notnull' => true,
 				'length' => 64,
 			]);
-			// whether the user has chosen the scope themselves;
-			// until then the agent keeps the default scope
-			$table->addColumn('is_scope_set', Types::SMALLINT, [
-				'notnull' => true,
-				'default' => 0,
+			// 1: the agent may access everything, 0: only its scope;
+			// null: the user has not chosen yet, until then it may access everything
+			$table->addColumn('is_unrestricted', Types::SMALLINT, [
+				'notnull' => false,
 			]);
 			$table->setPrimaryKey(['id']);
 			// one agent per user for now

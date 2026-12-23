@@ -55,13 +55,13 @@ class AgentScopeApiControllerTest extends TestCase {
 		$agent = new PersonalAgent();
 		$agent->setId(7);
 		$agent->setUserId('user1');
-		$agent->setIsScopeSet(false);
+		$agent->setIsUnrestricted(null);
 		$this->agentScopeService->method('getOrCreateAgent')->with('user1')->willReturn($agent);
 
 		$response = $this->makeController()->getAgent();
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
-		$this->assertSame(['agent' => ['id' => 7, 'isScopeSet' => false]], $response->getData());
+		$this->assertSame(['agent' => ['id' => 7, 'isUnrestricted' => null]], $response->getData());
 	}
 
 	public function testUnauthenticatedRequestsAreRejected(): void {
@@ -86,7 +86,7 @@ class AgentScopeApiControllerTest extends TestCase {
 	}
 
 	public function testUserAddsToTheScopeAndGetsTheNewScope(): void {
-		$scope = ['isScopeSet' => true, 'entries' => [['app' => 'deck', 'itemId' => 'board:1']]];
+		$scope = ['isUnrestricted' => false, 'entries' => [['app' => 'deck', 'itemId' => 'board:1']]];
 		$this->agentScopeService->expects($this->once())->method('addToScope')->with('user1', 7, 'deck', 'board:1');
 		$this->agentScopeService->method('getScope')->with('user1', 7)->willReturn($scope);
 
@@ -113,23 +113,6 @@ class AgentScopeApiControllerTest extends TestCase {
 		$response = $this->makeController()->isInScope(7, 'files', 'path:/Other/notes.md', '21,x,35,');
 
 		$this->assertSame(['inScope' => true], $response->getData());
-	}
-
-	public function testCheckForANewItemAsksWhetherTheAgentMayCreateInTheApp(): void {
-		$this->agentScopeService->expects($this->never())->method('isInScope');
-		$this->agentScopeService->method('mayCreateIn')->with('user1', 7, 'deck')->willReturn(false);
-
-		$response = $this->makeController()->isInScope(7, 'deck', newItem: true);
-
-		$this->assertSame(['inScope' => false], $response->getData());
-	}
-
-	public function testCheckForANewItemWithAnItemIdIsABadRequest(): void {
-		$this->agentScopeService->expects($this->never())->method('mayCreateIn');
-
-		$response = $this->makeController()->isInScope(7, 'deck', 'board:1', newItem: true);
-
-		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 	}
 
 	public function testAgentOfAnotherUserIsNotFound(): void {
@@ -175,23 +158,47 @@ class AgentScopeApiControllerTest extends TestCase {
 	public function testSetScopePassesEntriesWithoutItemIdAsWholeApps(): void {
 		$this->agentScopeService->expects($this->once())
 			->method('setScope')
-			->with('user1', 7, [['app' => 'files', 'itemId' => null], ['app' => 'deck', 'itemId' => 'board:1']], false);
-		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+			->with('user1', 7, [['app' => 'files', 'itemId' => null], ['app' => 'deck', 'itemId' => 'board:1']], false, false);
+		$this->agentScopeService->method('getScope')->willReturn(['isUnrestricted' => false, 'entries' => []]);
 
 		$response = $this->makeController()->setScope(7, [['app' => 'files'], ['app' => 'deck', 'itemId' => 'board:1']]);
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
 	}
 
-	public function testSetScopePassesOnlyIfUnset(): void {
-		$this->agentScopeService->expects($this->once())
-			->method('setScope')
-			->with('user1', 7, [['app' => 'files', 'itemId' => null]], true)
-			->willReturn(false);
-		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+	public function testSetScopePassesTheChoiceOfEverythingAndKeepsTheEntries(): void {
+		$this->agentScopeService->expects($this->once())->method('setScope')->with('user1', 7, null, true, true);
+		$this->agentScopeService->method('getScope')->willReturn(['isUnrestricted' => true, 'entries' => []]);
 
-		$response = $this->makeController()->setScope(7, [['app' => 'files']], true);
+		$response = $this->makeController()->setScope(7, isUnrestricted: true, onlyIfUnset: true);
 
 		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testSeveralItemsAreCheckedTogether(): void {
+		$this->agentScopeService->expects($this->once())
+			->method('areInScope')
+			->with('user1', 7, [['app' => 'deck', 'itemId' => 'board:1'], ['app' => 'mail', 'itemId' => null]], [21])
+			->willReturn([true, false]);
+
+		$response = $this->makeController()->areInScope(7, [['app' => 'deck', 'itemId' => 'board:1'], ['app' => 'mail']], [21, 'x']);
+
+		$this->assertSame(['inScope' => [true, false]], $response->getData());
+	}
+
+	public static function invalidItemsProvider(): array {
+		return [
+			'malformed' => [[['itemId' => 'board:1']]],
+			'too many' => [array_fill(0, 501, ['app' => 'deck'])],
+		];
+	}
+
+	/**
+	 * @dataProvider invalidItemsProvider
+	 */
+	public function testInvalidItemsAreNotChecked(array $items): void {
+		$this->agentScopeService->expects($this->never())->method('areInScope');
+
+		$this->assertSame(Http::STATUS_BAD_REQUEST, $this->makeController()->areInScope(7, $items)->getStatus());
 	}
 }

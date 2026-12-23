@@ -4,7 +4,7 @@
   -->
 <template>
 	<div class="container" @keydown="onKeydownCancelGeneration">
-		<AgentScopeOnboarding v-if="agencyAvailable" />
+		<AgentScopeOnboarding v-if="agentScopeAvailable" />
 		<NcAppNavigation>
 			<template #search>
 				<NcAppNavigationSearch v-model="searchQuery"
@@ -523,6 +523,7 @@ export default {
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
+			agentScopeAvailable: loadState('assistant', 'agent_scope_available', false),
 		}
 	},
 

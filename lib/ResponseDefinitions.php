@@ -143,7 +143,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *
  * @psalm-type AssistantPersonalAgent = array{
  *     id: int,
- *     isScopeSet: bool,
+ *     isUnrestricted: ?bool,
  * }
  */
 class ResponseDefinitions {

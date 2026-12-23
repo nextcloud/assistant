@@ -64,6 +64,7 @@ return [
 
 		['name' => 'agentScopeApi#getAgent', 'url' => '/api/{apiVersion}/agent', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'agentScopeApi#addCreatedItem', 'url' => '/api/{apiVersion}/agent/created-items', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'agentScopeApi#areInScope', 'url' => '/api/{apiVersion}/agent/{agentId}/scope-checks', 'verb' => 'POST', 'requirements' => $requirements],
 		['name' => 'agentScopeApi#getScope', 'url' => '/api/{apiVersion}/scope/{agentId}', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'agentScopeApi#setScope', 'url' => '/api/{apiVersion}/scope/{agentId}', 'verb' => 'PUT', 'requirements' => $requirements],
 		// app-level entries have no item id; item ids may contain slashes ("path:/a/b")

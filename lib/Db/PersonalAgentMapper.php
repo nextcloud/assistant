@@ -51,30 +51,30 @@ class PersonalAgentMapper extends QBMapper {
 	}
 
 	/**
-	 * Mark the scope of the agent as set, unless it is set already
+	 * Store whether the agent may access everything, unless the user has chosen that already
 	 *
-	 * @return bool whether this call set it
+	 * @return bool whether this call stored it
 	 * @throws Exception
 	 */
-	public function markScopeSet(int $id): bool {
+	public function setUnrestrictedIfUnset(int $id, bool $isUnrestricted): bool {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update($this->getTableName())
-			->set('is_scope_set', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT))
+			->set('is_unrestricted', $qb->createPositionalParameter((int)$isUnrestricted, IQueryBuilder::PARAM_INT))
 			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('is_scope_set', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)));
+			->andWhere($qb->expr()->isNull('is_unrestricted'));
 		return $qb->executeStatement() === 1;
 	}
 
 	/**
-	 * Mark the scope of the agent as set, even if it is set already, so the agent row is
-	 * locked until the transaction ends
+	 * Store whether the agent may access everything, even if it does not change, so the
+	 * agent row is locked until the transaction ends
 	 *
 	 * @throws Exception
 	 */
-	public function setScopeSet(int $id): void {
+	public function setUnrestricted(int $id, bool $isUnrestricted): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update($this->getTableName())
-			->set('is_scope_set', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT))
+			->set('is_unrestricted', $qb->createPositionalParameter((int)$isUnrestricted, IQueryBuilder::PARAM_INT))
 			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id, IQueryBuilder::PARAM_INT)));
 		$qb->executeStatement();
 	}

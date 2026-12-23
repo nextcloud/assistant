@@ -90,18 +90,21 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
-	 * What confirming a request of the agent for access adds to the scope, or null if it is malformed
+	 * What confirming a request of the agent for access adds to the scope, or null if it adds nothing
 	 *
-	 * @return array{app: string, appName: string, itemId: ?string, folder: ?string}|null
+	 * @return array{app: string, appName: string, itemId: ?string, file: ?string, folder: ?string}|null
 	 */
 	private function describeScopeRequest(object $action): ?array {
 		$args = $action->args ?? null;
 		if ($this->userId === null || !is_object($args) || !is_string($args->app ?? null)) {
 			return null;
 		}
-		$item = $args->item ?? null;
+		// what the request stood for when the agent made it, which is what confirming grants
+		if (!property_exists($action, AgentScopeService::RESOLVED_ITEM_KEY)) {
+			return null;
+		}
 		try {
-			return $this->agentScopeService->describeRequest($this->userId, $args->app, is_string($item) ? $item : null);
+			return $this->agentScopeService->describeRequest($this->userId, $args->app, $action->{AgentScopeService::RESOLVED_ITEM_KEY});
 		} catch (BadRequestException) {
 			return null;
 		}

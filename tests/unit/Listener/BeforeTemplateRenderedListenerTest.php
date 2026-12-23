@@ -11,6 +11,7 @@ namespace OCA\Assistant\Tests\Unit\Listener;
 
 use OCA\Assistant\Listener\BeforeTemplateRenderedListener;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\ContextAgentInfoService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -24,6 +25,7 @@ use OCP\IUser;
 use OCP\IUserSession;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\Util;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
 
@@ -44,6 +46,7 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 	private AssistantService&MockObject $assistantService;
 	private ITaskProcessingManager&MockObject $taskProcessingManager;
 	private IAppManager&MockObject $appManager;
+	private ContextAgentInfoService&MockObject $contextAgentInfoService;
 	/** @var list<Event> */
 	private array $dispatchedEvents;
 
@@ -61,6 +64,7 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 		$informationSourcesProperty->setValue($this->assistantService, []);
 		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
 		$this->appManager = $this->createMock(IAppManager::class);
+		$this->contextAgentInfoService = $this->createMock(ContextAgentInfoService::class);
 
 		$this->dispatchedEvents = [];
 		$this->eventDispatcher->method('dispatchTyped')
@@ -92,6 +96,7 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 			'admin',
 			$this->taskProcessingManager,
 			$this->appManager,
+			$this->contextAgentInfoService,
 		);
 	}
 
@@ -140,6 +145,28 @@ class BeforeTemplateRenderedListenerTest extends TestCase {
 			});
 		$this->getListener()->handle($this->getEvent());
 		return $state;
+	}
+
+	/**
+	 * @return array<string, array{array<string, array>, bool, bool}>
+	 */
+	public static function scopeAvailableProvider(): array {
+		$agent = [\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID => []];
+		return [
+			'agent that enforces the scope' => [$agent, true, true],
+			'agent that does not enforce the scope' => [$agent, false, false],
+			'no agent' => [[], true, false],
+		];
+	}
+
+	#[DataProvider('scopeAvailableProvider')]
+	public function testTheScopeIsOfferedOnlyWhenTheAgentEnforcesIt(array $taskTypes, bool $enforced, bool $expected): void {
+		$this->userSession->method('getUser')->willReturn($this->createMock(IUser::class));
+		$this->appManager->method('isEnabledForUser')->willReturn(true);
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn($taskTypes);
+		$this->contextAgentInfoService->method('enforcesScope')->willReturn($enforced);
+
+		$this->assertSame($expected, $this->handleAndCollectState()['agent_scope_available']);
 	}
 
 	public function testMailIsAScopeQuickStartOptionWhenTheAgentAndMailAreAvailable(): void {

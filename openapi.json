@@ -417,15 +417,16 @@
                 "type": "object",
                 "required": [
                     "id",
-                    "isScopeSet"
+                    "isUnrestricted"
                 ],
                 "properties": {
                     "id": {
                         "type": "integer",
                         "format": "int64"
                     },
-                    "isScopeSet": {
-                        "type": "boolean"
+                    "isUnrestricted": {
+                        "type": "boolean",
+                        "nullable": true
                     }
                 }
             },
@@ -6498,7 +6499,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Agent returned; isScopeSet is false while everything is in scope because the user has not chosen the scope yet",
+                        "description": "Agent returned; isUnrestricted is true when it may access everything, false when only its scope, and null while the user has not chosen, which allows everything too",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6690,7 +6691,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Scope returned; an entry without an item ID covers the whole app; folders come with their path as name, and missing is true for folders that are gone; while isScopeSet is false, everything is in scope",
+                        "description": "Scope returned; an entry without an item ID covers the whole app; files and folders come with their path as name, and missing is true for those that are gone; the scope only limits the agent while isUnrestricted is false",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6712,12 +6713,13 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "isScopeSet",
+                                                        "isUnrestricted",
                                                         "entries"
                                                     ],
                                                     "properties": {
-                                                        "isScopeSet": {
-                                                            "type": "boolean"
+                                                        "isUnrestricted": {
+                                                            "type": "boolean",
+                                                            "nullable": true
                                                         },
                                                         "entries": {
                                                             "type": "array",
@@ -6877,7 +6879,7 @@
             },
             "put": {
                 "operationId": "agent_scope_api-set-scope",
-                "summary": "Replace the scope of an agent of the current user",
+                "summary": "Choose what an agent of the current user may access: everything or only its scope, and replace the scope",
                 "description": "Only the user can change the scope, external apps acting for the user cannot.",
                 "tags": [
                     "agent_scope"
@@ -6891,18 +6893,17 @@
                     }
                 ],
                 "requestBody": {
-                    "required": true,
+                    "required": false,
                     "content": {
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "entries"
-                                ],
                                 "properties": {
                                     "entries": {
                                         "type": "array",
-                                        "description": "The new scope; an entry without an item ID covers the whole app",
+                                        "nullable": true,
+                                        "default": null,
+                                        "description": "The new scope; an entry without an item ID covers the whole app. Without it, the scope is kept",
                                         "items": {
                                             "type": "object",
                                             "required": [
@@ -6919,10 +6920,15 @@
                                             }
                                         }
                                     },
+                                    "isUnrestricted": {
+                                        "type": "boolean",
+                                        "default": false,
+                                        "description": "Whether the agent may access everything instead of only its scope"
+                                    },
                                     "onlyIfUnset": {
                                         "type": "boolean",
                                         "default": false,
-                                        "description": "Only replace the scope if none is set yet, otherwise keep it"
+                                        "description": "Only change anything if the user has not chosen yet"
                                     }
                                 }
                             }
@@ -6965,7 +6971,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Scope replaced, or kept as it was set already",
+                        "description": "Changed, or kept because the user had chosen already",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -6987,12 +6993,13 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "isScopeSet",
+                                                        "isUnrestricted",
                                                         "entries"
                                                     ],
                                                     "properties": {
-                                                        "isScopeSet": {
-                                                            "type": "boolean"
+                                                        "isUnrestricted": {
+                                                            "type": "boolean",
+                                                            "nullable": true
                                                         },
                                                         "entries": {
                                                             "type": "array",
@@ -7231,7 +7238,7 @@
             "post": {
                 "operationId": "agent_scope_api-add-to-scope-app",
                 "summary": "Add an app or an item to the scope of an agent of the current user",
-                "description": "Only the user can change the scope, external apps acting for the user cannot. Adding a whole app replaces its item entries. If the scope was not set yet, it starts from this entry alone.",
+                "description": "Only the user can change the scope, external apps acting for the user cannot. Adding a whole app replaces its item entries. If the user had not chosen yet, this limits the agent to this entry alone.",
                 "tags": [
                     "agent_scope"
                 ],
@@ -7328,12 +7335,13 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "isScopeSet",
+                                                        "isUnrestricted",
                                                         "entries"
                                                     ],
                                                     "properties": {
-                                                        "isScopeSet": {
-                                                            "type": "boolean"
+                                                        "isUnrestricted": {
+                                                            "type": "boolean",
+                                                            "nullable": true
                                                         },
                                                         "entries": {
                                                             "type": "array",
@@ -7659,12 +7667,13 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "isScopeSet",
+                                                        "isUnrestricted",
                                                         "entries"
                                                     ],
                                                     "properties": {
-                                                        "isScopeSet": {
-                                                            "type": "boolean"
+                                                        "isUnrestricted": {
+                                                            "type": "boolean",
+                                                            "nullable": true
                                                         },
                                                         "entries": {
                                                             "type": "array",
@@ -7682,7 +7691,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid app or item ID, or the scope is not set yet",
+                        "description": "Invalid app or item ID, or the user has not chosen yet",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -7903,7 +7912,7 @@
             "post": {
                 "operationId": "agent_scope_api-add-to-scope",
                 "summary": "Add an app or an item to the scope of an agent of the current user",
-                "description": "Only the user can change the scope, external apps acting for the user cannot. Adding a whole app replaces its item entries. If the scope was not set yet, it starts from this entry alone.",
+                "description": "Only the user can change the scope, external apps acting for the user cannot. Adding a whole app replaces its item entries. If the user had not chosen yet, this limits the agent to this entry alone.",
                 "tags": [
                     "agent_scope"
                 ],
@@ -7994,12 +8003,13 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "isScopeSet",
+                                                        "isUnrestricted",
                                                         "entries"
                                                     ],
                                                     "properties": {
-                                                        "isScopeSet": {
-                                                            "type": "boolean"
+                                                        "isUnrestricted": {
+                                                            "type": "boolean",
+                                                            "nullable": true
                                                         },
                                                         "entries": {
                                                             "type": "array",
@@ -8327,12 +8337,13 @@
                                                 "data": {
                                                     "type": "object",
                                                     "required": [
-                                                        "isScopeSet",
+                                                        "isUnrestricted",
                                                         "entries"
                                                     ],
                                                     "properties": {
-                                                        "isScopeSet": {
-                                                            "type": "boolean"
+                                                        "isUnrestricted": {
+                                                            "type": "boolean",
+                                                            "nullable": true
                                                         },
                                                         "entries": {
                                                             "type": "array",
@@ -8350,7 +8361,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid app or item ID, or the scope is not set yet",
+                        "description": "Invalid app or item ID, or the user has not chosen yet",
                         "content": {
                             "application/json": {
                                 "schema": {

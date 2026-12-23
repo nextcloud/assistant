@@ -32,6 +32,7 @@ use OCP\ISession;
 class AgentScopeApiController extends OCSController {
 
 	private const CONTEXT_AGENT_APP_ID = 'context_agent';
+	private const MAX_CHECKED_ITEMS = 500;
 
 	public function __construct(
 		string $appName,
@@ -51,7 +52,7 @@ class AgentScopeApiController extends OCSController {
 	 *
 	 * @return DataResponse<Http::STATUS_OK, array{agent: AssistantPersonalAgent}, array{}>|DataResponse<Http::STATUS_UNAUTHORIZED|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
-	 * 200: Agent returned; isScopeSet is false while everything is in scope because the user has not chosen the scope yet
+	 * 200: Agent returned; isUnrestricted is true when it may access everything, false when only its scope, and null while the user has not chosen, which allows everything too
 	 * 401: User is not authenticated
 	 */
 	#[NoAdminRequired]
@@ -67,7 +68,7 @@ class AgentScopeApiController extends OCSController {
 		}
 		return new DataResponse(['agent' => [
 			'id' => $agent->getId(),
-			'isScopeSet' => $agent->getIsScopeSet(),
+			'isUnrestricted' => $agent->getIsUnrestricted(),
 		]]);
 	}
 
@@ -75,9 +76,9 @@ class AgentScopeApiController extends OCSController {
 	 * Get the scope of an agent of the current user
 	 *
 	 * @param int $agentId ID of the agent
-	 * @return DataResponse<Http::STATUS_OK, array{isScopeSet: bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{isUnrestricted: ?bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
-	 * 200: Scope returned; an entry without an item ID covers the whole app; folders come with their path as name, and missing is true for folders that are gone; while isScopeSet is false, everything is in scope
+	 * 200: Scope returned; an entry without an item ID covers the whole app; files and folders come with their path as name, and missing is true for those that are gone; the scope only limits the agent while isUnrestricted is false
 	 * 401: User is not authenticated
 	 * 404: Agent not found
 	 */
@@ -97,16 +98,17 @@ class AgentScopeApiController extends OCSController {
 	}
 
 	/**
-	 * Replace the scope of an agent of the current user
+	 * Choose what an agent of the current user may access: everything or only its scope, and replace the scope
 	 *
 	 * Only the user can change the scope, external apps acting for the user cannot.
 	 *
 	 * @param int $agentId ID of the agent
-	 * @param list<array{app: string, itemId?: ?string}> $entries The new scope; an entry without an item ID covers the whole app
-	 * @param bool $onlyIfUnset Only replace the scope if none is set yet, otherwise keep it
-	 * @return DataResponse<Http::STATUS_OK, array{isScopeSet: bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 * @param list<array{app: string, itemId?: ?string}>|null $entries The new scope; an entry without an item ID covers the whole app. Without it, the scope is kept
+	 * @param bool $isUnrestricted Whether the agent may access everything instead of only its scope
+	 * @param bool $onlyIfUnset Only change anything if the user has not chosen yet
+	 * @return DataResponse<Http::STATUS_OK, array{isUnrestricted: ?bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
-	 * 200: Scope replaced, or kept as it was set already
+	 * 200: Changed, or kept because the user had chosen already
 	 * 400: Invalid entry
 	 * 401: User is not authenticated
 	 * 403: Requested by an external app
@@ -114,19 +116,19 @@ class AgentScopeApiController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['agent_scope'])]
-	public function setScope(int $agentId, array $entries, bool $onlyIfUnset = false): DataResponse {
+	public function setScope(int $agentId, ?array $entries = null, bool $isUnrestricted = false, bool $onlyIfUnset = false): DataResponse {
 		$error = $this->checkUserRequest();
 		if ($error !== null) {
 			return $error;
 		}
 		/** @var string $userId */
 		$userId = $this->userId;
-		$validEntries = self::normalizeEntries($entries);
-		if ($validEntries === null) {
+		$validEntries = $entries === null ? null : self::normalizeEntries($entries);
+		if ($entries !== null && $validEntries === null) {
 			return new DataResponse(['error' => $this->l10n->t('Invalid scope entry')], Http::STATUS_BAD_REQUEST);
 		}
 		try {
-			$this->agentScopeService->setScope($userId, $agentId, $validEntries, $onlyIfUnset);
+			$this->agentScopeService->setScope($userId, $agentId, $validEntries, $isUnrestricted, $onlyIfUnset);
 			return new DataResponse($this->agentScopeService->getScope($userId, $agentId));
 		} catch (BadRequestException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
@@ -144,35 +146,66 @@ class AgentScopeApiController extends OCSController {
 	 *
 	 * @param int $agentId ID of the agent
 	 * @param string $app ID of the app, e.g. "deck"
-	 * @param string|null $itemId ID of a container item, e.g. "board:12"; files also accept "file:{fileId}" and "path:{path}". Without it, whether the whole app is in scope
+	 * @param string|null $itemId ID of a container item, e.g. "board:12"; files also accept "file:{fileId}" and "path:{path}", and "new" asks whether the agent may create an item in the app. Without it, whether the whole app is in scope
 	 * @param string|null $attachedFileIds Comma-separated IDs of the files attached to the message the agent answers; they are in scope for that answer
-	 * @param bool $newItem Whether the agent may create a new item in the app instead, which it may when the app or any of its items is in scope; without an item ID only
 	 * @return DataResponse<Http::STATUS_OK, array{inScope: bool}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Checked
-	 * 400: Invalid app or item ID, or an item ID together with newItem
+	 * 400: Invalid app or item ID
 	 * 401: User is not authenticated
 	 * 404: Agent not found
 	 */
 	#[ExAppRequired]
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_EX_APP, tags: ['agent_scope'])]
-	public function isInScope(int $agentId, string $app, ?string $itemId = null, ?string $attachedFileIds = null, bool $newItem = false): DataResponse {
+	public function isInScope(int $agentId, string $app, ?string $itemId = null, ?string $attachedFileIds = null): DataResponse {
 		if ($this->userId === null) {
 			return new DataResponse(['error' => $this->l10n->t('Unknown user')], Http::STATUS_UNAUTHORIZED);
-		}
-		if ($newItem && $itemId !== null) {
-			return new DataResponse(['error' => $this->l10n->t('A new item has no item ID yet')], Http::STATUS_BAD_REQUEST);
 		}
 		$attached = array_values(array_map('intval', array_filter(
 			explode(',', $attachedFileIds ?? ''),
 			static fn (string $id): bool => preg_match('/^\d+$/', $id) === 1,
 		)));
 		try {
-			$inScope = $newItem
-				? $this->agentScopeService->mayCreateIn($this->userId, $agentId, $app)
-				: $this->agentScopeService->isInScope($this->userId, $agentId, $app, $itemId, $attached);
-			return new DataResponse(['inScope' => $inScope]);
+			return new DataResponse(['inScope' => $this->agentScopeService->isInScope($this->userId, $agentId, $app, $itemId, $attached)]);
+		} catch (BadRequestException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+		} catch (NotFoundException $e) {
+			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (InternalException) {
+			return new DataResponse(['error' => $this->l10n->t('Could not check the scope')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		}
+	}
+
+	/**
+	 * Check several apps or items against the scope of an agent of the current user
+	 *
+	 * Only external apps acting for the user can call this. It is meant for the Context Agent.
+	 *
+	 * @param int $agentId ID of the agent
+	 * @param list<array{app: string, itemId?: ?string}> $items What to check, at most 500 items; each like the app and item ID of a single check
+	 * @param list<int> $attachedFileIds IDs of the files attached to the message the agent answers; they are in scope for that answer
+	 * @return DataResponse<Http::STATUS_OK, array{inScope: list<bool>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 *
+	 * 200: Checked, with one answer per item in the same order
+	 * 400: Invalid app or item ID, or too many items
+	 * 401: User is not authenticated
+	 * 404: Agent not found
+	 */
+	#[ExAppRequired]
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_EX_APP, tags: ['agent_scope'])]
+	public function areInScope(int $agentId, array $items, array $attachedFileIds = []): DataResponse {
+		if ($this->userId === null) {
+			return new DataResponse(['error' => $this->l10n->t('Unknown user')], Http::STATUS_UNAUTHORIZED);
+		}
+		$validItems = self::normalizeEntries($items);
+		if ($validItems === null || count($validItems) > self::MAX_CHECKED_ITEMS) {
+			return new DataResponse(['error' => $this->l10n->t('Invalid items')], Http::STATUS_BAD_REQUEST);
+		}
+		$attached = array_values(array_filter($attachedFileIds, 'is_int'));
+		try {
+			return new DataResponse(['inScope' => $this->agentScopeService->areInScope($this->userId, $agentId, $validItems, $attached)]);
 		} catch (BadRequestException $e) {
 			return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 		} catch (NotFoundException $e) {
@@ -192,7 +225,7 @@ class AgentScopeApiController extends OCSController {
 	 * @param string $itemId ID of the new container item, e.g. "board:12"
 	 * @return DataResponse<Http::STATUS_OK, array{added: bool}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
-	 * 200: Added, or nothing to add because everything is in scope while the scope is not set
+	 * 200: Added, or nothing to add because the agent may access everything
 	 * 400: Invalid app or item ID
 	 * 401: User is not authenticated
 	 * 403: Requested by another external app
@@ -223,12 +256,12 @@ class AgentScopeApiController extends OCSController {
 	 * Add an app or an item to the scope of an agent of the current user
 	 *
 	 * Only the user can change the scope, external apps acting for the user cannot.
-	 * Adding a whole app replaces its item entries. If the scope was not set yet, it starts from this entry alone.
+	 * Adding a whole app replaces its item entries. If the user had not chosen yet, this limits the agent to this entry alone.
 	 *
 	 * @param int $agentId ID of the agent
 	 * @param string $app ID of the app, e.g. "deck"
 	 * @param string|null $itemId ID of a container item, e.g. "board:12" or "folder:345". Without it, the whole app
-	 * @return DataResponse<Http::STATUS_OK, array{isScopeSet: bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{isUnrestricted: ?bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Added
 	 * 400: Invalid app or item ID
@@ -265,10 +298,10 @@ class AgentScopeApiController extends OCSController {
 	 * @param int $agentId ID of the agent
 	 * @param string $app ID of the app, e.g. "deck"
 	 * @param string|null $itemId ID of a container item, e.g. "board:12". Without it, the whole app with all its items
-	 * @return DataResponse<Http::STATUS_OK, array{isScopeSet: bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
+	 * @return DataResponse<Http::STATUS_OK, array{isUnrestricted: ?bool, entries: list<AssistantAgentScopeListEntry>}, array{}>|DataResponse<Http::STATUS_BAD_REQUEST|Http::STATUS_UNAUTHORIZED|Http::STATUS_FORBIDDEN|Http::STATUS_NOT_FOUND|Http::STATUS_INTERNAL_SERVER_ERROR, array{error: string}, array{}>
 	 *
 	 * 200: Removed
-	 * 400: Invalid app or item ID, or the scope is not set yet
+	 * 400: Invalid app or item ID, or the user has not chosen yet
 	 * 401: User is not authenticated
 	 * 403: Requested by an external app
 	 * 404: Agent not found

@@ -14,8 +14,8 @@ use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\ContextAgentInfoService;
 use OCA\Assistant\Service\McpServersService;
-use OCP\App\IAppManager;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\Files\IRootFolder;
@@ -36,9 +36,6 @@ use Psr\Log\LoggerInterface;
  */
 class Personal implements ISettings {
 
-	// the first Context Agent version that exposes an MCP server
-	private const CONTEXT_AGENT_MCP_MIN_VERSION = '2.1.0';
-
 	public function __construct(
 		private IConfig $config,
 		private IAppConfig $appConfig,
@@ -51,11 +48,11 @@ class Personal implements ISettings {
 		private ChatService $chatService,
 		private McpServersService $mcpServersService,
 		private LoggerInterface $logger,
-		private IAppManager $appManager,
 		private IURLGenerator $urlGenerator,
 		private AgentScopeService $agentScopeService,
 		private AssistantService $assistantService,
 		private IRootFolder $rootFolder,
+		private ContextAgentInfoService $contextAgentInfoService,
 	) {
 	}
 
@@ -149,7 +146,7 @@ class Personal implements ISettings {
 		$this->initialStateService->provideInitialState('agentContent', $this->chatService->isContextAgentAvailable() ? $this->getAgentContent() : false);
 		$this->initialStateService->provideInitialState('mcpServers', $this->getMcpServers());
 		$this->initialStateService->provideInitialState('contextAgentMcpUrl', $this->getContextAgentMcpUrl());
-		$this->initialStateService->provideInitialState('agentScope', $this->chatService->isContextAgentAvailable() ? $this->getAgentScope() : false);
+		$this->initialStateService->provideInitialState('agentScope', $this->chatService->isContextAgentAvailable() && $this->contextAgentInfoService->enforcesScope() ? $this->getAgentScope() : false);
 		return new TemplateResponse(Application::APP_ID, 'personalSettings');
 	}
 
@@ -178,7 +175,7 @@ class Personal implements ISettings {
 	/**
 	 * The scope of the user's agent and the apps that can be added to it, or false if it could not be loaded
 	 *
-	 * @return false|array{agentId: int, isScopeSet: bool, entries: list<array{app: string, itemId: ?string, name: ?string, missing: bool}>, apps: list<array{id: string, name: string, itemType: ?string}>, assistantFolder: ?string}
+	 * @return false|array{agentId: int, isUnrestricted: ?bool, entries: list<array{app: string, itemId: ?string, name: ?string, missing: bool}>, apps: list<array{id: string, name: string, itemType: ?string}>, assistantFolder: ?string}
 	 */
 	private function getAgentScope(): false|array {
 		try {
@@ -199,7 +196,7 @@ class Personal implements ISettings {
 		}
 		return [
 			'agentId' => $agentId,
-			'isScopeSet' => $scope['isScopeSet'],
+			'isUnrestricted' => $scope['isUnrestricted'],
 			'entries' => $scope['entries'],
 			'apps' => $this->agentScopeService->getAvailableApps($this->userId),
 			'assistantFolder' => $assistantFolder,
@@ -235,20 +232,7 @@ class Personal implements ISettings {
 	 * The URL of the MCP server exposed by the Context Agent, or null if it is not available
 	 */
 	private function getContextAgentMcpUrl(): ?string {
-		if (!$this->chatService->isContextAgentAvailable()
-			|| !$this->appManager->isEnabledForUser('app_api')
-			|| !class_exists('OCA\\AppAPI\\PublicFunctions')) {
-			return null;
-		}
-		try {
-			$exApp = \OCP\Server::get(\OCA\AppAPI\PublicFunctions::class)->getExApp('context_agent');
-		} catch (\Throwable $e) {
-			$this->logger->debug('Could not get the Context Agent ExApp info', ['exception' => $e]);
-			return null;
-		}
-		if ($exApp === null
-			|| !$exApp['enabled']
-			|| version_compare((string)$exApp['version'], self::CONTEXT_AGENT_MCP_MIN_VERSION, '<')) {
+		if (!$this->chatService->isContextAgentAvailable() || !$this->contextAgentInfoService->hasMcpServer()) {
 			return null;
 		}
 		return $this->urlGenerator->linkToRouteAbsolute('app_api.ExAppProxy.ExAppGet', [

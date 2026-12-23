@@ -83,6 +83,34 @@ const fetchers = {
 }
 
 /**
+ * What limiting the assistant to a scope means, for the places where the user chooses it
+ *
+ * @return {string}
+ */
+export function getLimitedAccessHint() {
+	return t('assistant', 'The assistant asks you before it opens anything else. It can still see names, such as those of files, boards and conversations, and search your contacts. Scheduled tasks may pause until you allow access.')
+}
+
+/** The item id that lets the assistant create items in an app, without opening those it already has */
+export const NEW_ITEM = 'new'
+
+/**
+ * The name of the entry that lets the assistant create items in the app
+ *
+ * @param {string} app the app id
+ * @return {string|undefined} undefined if the assistant does not create items in the app
+ */
+export function getNewItemLabel(app) {
+	return {
+		deck: t('assistant', 'New boards the assistant creates'),
+		spreed: t('assistant', 'New conversations the assistant creates'),
+		tables: t('assistant', 'New tables the assistant creates'),
+		forms: t('assistant', 'New forms the assistant creates'),
+		collectives: t('assistant', 'New collectives the assistant creates'),
+	}[app]
+}
+
+/**
  * Whether the items of the app can be listed; an app that cannot lists none
  *
  * @param {string} app the app id
@@ -93,12 +121,16 @@ export function canFetchScopeItems(app) {
 }
 
 /**
+ * The items of the app that can be in scope, with the entry for creating new ones first
+ *
  * @param {string} app the app id
  * @return {Promise<Array<{itemId: string, name: string}>>}
  */
 export async function fetchScopeItems(app) {
 	const fetcher = fetchers[app]
-	return fetcher ? await fetcher() : []
+	const items = fetcher ? await fetcher() : []
+	const newItemLabel = getNewItemLabel(app)
+	return newItemLabel ? [{ itemId: NEW_ITEM, name: newItemLabel }, ...items] : items
 }
 
 const cachedItems = {}

@@ -76,11 +76,11 @@ class AgentScopeServiceTest extends TestCase {
 		);
 	}
 
-	private function makeAgent(string $userId = self::USER, bool $isScopeSet = true): PersonalAgent {
+	private function makeAgent(string $userId = self::USER, ?bool $isUnrestricted = false): PersonalAgent {
 		$agent = new PersonalAgent();
 		$agent->setId(self::AGENT_ID);
 		$agent->setUserId($userId);
-		$agent->setIsScopeSet($isScopeSet);
+		$agent->setIsUnrestricted($isUnrestricted);
 		return $agent;
 	}
 
@@ -139,7 +139,7 @@ class AgentScopeServiceTest extends TestCase {
 			->method('insert')
 			->willReturnCallback(function (PersonalAgent $agent) {
 				$this->assertSame(self::USER, $agent->getUserId());
-				$this->assertFalse($agent->getIsScopeSet());
+				$this->assertNull($agent->getIsUnrestricted());
 				return $agent;
 			});
 
@@ -171,12 +171,23 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->getScope(self::USER, self::AGENT_ID);
 	}
 
-	public function testEverythingIsInScopeUntilTheScopeIsSet(): void {
-		$this->givenAgent($this->makeAgent(isScopeSet: false));
+	public static function notLimitedProvider(): array {
+		return [
+			'not chosen yet' => [null],
+			'everything chosen' => [true],
+		];
+	}
+
+	/**
+	 * @dataProvider notLimitedProvider
+	 */
+	public function testEverythingIsInScopeUnlessTheUserLimitedTheAgent(?bool $isUnrestricted): void {
+		$this->givenAgent($this->makeAgent(isUnrestricted: $isUnrestricted));
 		$this->agentScopeMapper->expects($this->never())->method('getByAgentIdAndApp');
 
 		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', 'board:1'));
 		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'mail', null));
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', 'new'));
 	}
 
 	public function testAppEntryCoversAllItemsOfTheApp(): void {
@@ -305,18 +316,23 @@ class AgentScopeServiceTest extends TestCase {
 		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:/'));
 	}
 
-	public function testAPathOfFoldersThatDoNotExistYetEndsAtTheUserFolder(): void {
+	public function testAPathOfFoldersThatDoNotExistYetIsCheckedByTheUserFolder(): void {
 		$this->givenAgent($this->makeAgent());
-		$this->givenScope('files', []);
+		$this->givenScope('files', ['folder:1']);
 		$this->userFolder->method('get')->willThrowException(new FilesNotFoundException());
-		$this->agentScopeMapper->expects($this->once())
-			->method('insert')
-			->willReturnCallback(function (AgentScope $entry) {
-				$this->assertSame('folder:1', $entry->getItemId());
-				return $entry;
-			});
 
-		$this->service->addToScope(self::USER, self::AGENT_ID, 'files', 'path:/new/plan.md');
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:/new/plan.md'));
+	}
+
+	public function testALongPathCanBeChecked(): void {
+		$path = '/' . str_repeat('Документы/', 100) . 'план.md';
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', ['folder:20']);
+		$folder = $this->makeFolder(20, '/user1/files/Документы', $this->userFolder);
+		$file = $this->makeFile(30, '/user1/files' . $path, $folder);
+		$this->userFolder->method('get')->with($path)->willReturn($file);
+
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:' . $path));
 	}
 
 	public function testPathWithParentReferencesIsNotInScope(): void {
@@ -359,7 +375,7 @@ class AgentScopeServiceTest extends TestCase {
 		$this->userFolder->method('getRelativePath')->with('/user1/files/Projects')->willReturn('/Projects');
 
 		$this->assertSame([
-			'isScopeSet' => true,
+			'isUnrestricted' => false,
 			'entries' => [
 				['app' => 'deck', 'itemId' => 'board:1', 'name' => null, 'missing' => false],
 				['app' => 'files', 'itemId' => 'folder:10', 'name' => '/Projects', 'missing' => false],
@@ -395,8 +411,8 @@ class AgentScopeServiceTest extends TestCase {
 		);
 	}
 
-	public function testAddingToAScopeThatIsNotSetStartsFromThatEntryAlone(): void {
-		$agent = $this->makeAgent(isScopeSet: false);
+	public function testAddingBeforeTheUserHasChosenLimitsTheAgentToThatEntry(): void {
+		$agent = $this->makeAgent(isUnrestricted: null);
 		$this->givenAgent($agent);
 		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID);
 		$this->agentScopeMapper->expects($this->once())
@@ -406,15 +422,15 @@ class AgentScopeServiceTest extends TestCase {
 				$this->assertSame('board:1', $entry->getItemId());
 				return $entry;
 			});
-		$this->personalAgentMapper->expects($this->once())->method('markScopeSet')->with(self::AGENT_ID)->willReturn(true);
+		$this->personalAgentMapper->expects($this->once())->method('setUnrestrictedIfUnset')->with(self::AGENT_ID, false)->willReturn(true);
 
 		$this->service->addToScope(self::USER, self::AGENT_ID, 'deck', 'board:1');
-		$this->assertTrue($agent->getIsScopeSet());
+		$this->assertFalse($agent->getIsUnrestricted());
 	}
 
 	public function testAddingWhileAnotherRequestSetsTheScopeKeepsItsEntries(): void {
-		$this->givenAgent($this->makeAgent(isScopeSet: false));
-		$this->personalAgentMapper->method('markScopeSet')->willReturn(false);
+		$this->givenAgent($this->makeAgent(isUnrestricted: null));
+		$this->personalAgentMapper->method('setUnrestrictedIfUnset')->willReturn(false);
 		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
 		$this->agentScopeMapper->expects($this->once())
 			->method('insert')
@@ -458,39 +474,39 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->addToScope(self::USER, self::AGENT_ID, 'files', 'folder:12');
 	}
 
-	public function testAddingAFileAddsTheFolderItIsIn(): void {
-		$this->givenAgent($this->makeAgent());
-		$this->givenScope('files', []);
-		$projects = $this->makeFolder(10, '/user1/files/Projects', $this->userFolder);
-		$this->userFolder->method('getFirstNodeById')->with(12)->willReturn($this->makeFile(12, '/user1/files/Projects/x.txt', $projects));
-		$this->agentScopeMapper->expects($this->once())
-			->method('insert')
-			->willReturnCallback(function (AgentScope $entry) {
-				$this->assertSame('folder:10', $entry->getItemId());
-				return $entry;
-			});
-
-		$this->service->addToScope(self::USER, self::AGENT_ID, 'files', 'file:12');
+	public static function fileItemProvider(): array {
+		return [
+			'by id' => ['file:12'],
+			'by path' => ['path:/plan.pdf'],
+		];
 	}
 
-	public function testAddingAPathThatDoesNotExistYetAddsTheClosestFolder(): void {
+	/**
+	 * @dataProvider fileItemProvider
+	 */
+	public function testAddingAFileAddsOnlyThatFile(string $itemId): void {
 		$this->givenAgent($this->makeAgent());
 		$this->givenScope('files', []);
-		$projects = $this->makeFolder(10, '/user1/files/Projects', $this->userFolder);
-		$this->userFolder->method('get')->willReturnCallback(function (string $path) use ($projects): Node {
-			if ($path === '/Projects') {
-				return $projects;
-			}
-			throw new FilesNotFoundException();
-		});
+		$file = $this->makeFile(12, '/user1/files/plan.pdf', $this->userFolder);
+		$this->userFolder->method('getFirstNodeById')->with(12)->willReturn($file);
+		$this->userFolder->method('get')->with('/plan.pdf')->willReturn($file);
 		$this->agentScopeMapper->expects($this->once())
 			->method('insert')
 			->willReturnCallback(function (AgentScope $entry) {
-				$this->assertSame('folder:10', $entry->getItemId());
+				$this->assertSame('file:12', $entry->getItemId());
 				return $entry;
 			});
 
-		$this->service->addToScope(self::USER, self::AGENT_ID, 'files', 'path:/Projects/new/plan.md');
+		$this->service->addToScope(self::USER, self::AGENT_ID, 'files', $itemId);
+	}
+
+	public function testAddingAPathThatDoesNotExistIsRejected(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->userFolder->method('get')->willThrowException(new FilesNotFoundException());
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->addToScope(self::USER, self::AGENT_ID, 'files', 'path:/new/plan.md');
 	}
 
 	public function testAFileOutsideTheScopeDoesNotCreateTheAssistantFolder(): void {
@@ -504,14 +520,25 @@ class AgentScopeServiceTest extends TestCase {
 		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'file:21'));
 	}
 
-	public function testARequestForAFileIsDescribedByTheFolderItGrants(): void {
+	public function testARequestForAFileIsDescribedByThatFile(): void {
 		$projects = $this->makeFolder(10, '/user1/files/Projects', $this->userFolder);
 		$this->userFolder->method('getFirstNodeById')->with(12)->willReturn($this->makeFile(12, '/user1/files/Projects/x.txt', $projects));
+		$this->userFolder->method('getRelativePath')->with('/user1/files/Projects/x.txt')->willReturn('/Projects/x.txt');
+
+		$this->assertSame(
+			['app' => 'files', 'appName' => 'Files', 'itemId' => 'file:12', 'file' => '/Projects/x.txt', 'folder' => null],
+			$this->service->describeRequest(self::USER, 'files', 'file:12'),
+		);
+	}
+
+	public function testARequestForAFolderIsDescribedByThatFolder(): void {
+		$projects = $this->makeFolder(10, '/user1/files/Projects', $this->userFolder);
+		$this->userFolder->method('get')->with('/Projects')->willReturn($projects);
 		$this->userFolder->method('getRelativePath')->with('/user1/files/Projects')->willReturn('/Projects');
 
 		$this->assertSame(
-			['app' => 'files', 'appName' => 'Files', 'itemId' => 'file:12', 'folder' => '/Projects'],
-			$this->service->describeRequest(self::USER, 'files', 'file:12'),
+			['app' => 'files', 'appName' => 'Files', 'itemId' => 'path:/Projects', 'file' => null, 'folder' => '/Projects'],
+			$this->service->describeRequest(self::USER, 'files', 'path:/Projects'),
 		);
 	}
 
@@ -527,8 +554,9 @@ class AgentScopeServiceTest extends TestCase {
 
 		$this->service->grantRequestedAccess(self::USER, [
 			['name' => 'add_card', 'args' => ['board_id' => 2]],
-			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r'], 'scopeItem' => 'board:1'],
 			['name' => 'request_access', 'args' => ['app' => 'Deck!', 'reason' => 'malformed']],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:7', 'reason' => 'not resolved']],
 			'not an action',
 		]);
 
@@ -547,8 +575,8 @@ class AgentScopeServiceTest extends TestCase {
 		});
 
 		$this->service->grantRequestedAccess(self::USER, [
-			['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'file:404', 'reason' => 'r']],
-			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'file:404', 'reason' => 'r'], 'scopeItem' => 'file:404'],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r'], 'scopeItem' => 'board:1'],
 		]);
 
 		$this->assertSame([['deck', 'board:1']], $inserted);
@@ -569,27 +597,75 @@ class AgentScopeServiceTest extends TestCase {
 
 		$this->expectException(InternalException::class);
 		$this->service->grantRequestedAccess(self::USER, [
-			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
-			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:2', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r'], 'scopeItem' => 'board:1'],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:2', 'reason' => 'r'], 'scopeItem' => 'board:2'],
 		]);
 	}
 
-	public function testConfirmedAccessDoesNotNarrowAScopeThatIsNotSet(): void {
-		// while the scope is not set everything is in scope, adding would narrow it to this item
-		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent(isScopeSet: false));
+	public function testConfirmedAccessDoesNotLimitTheAgent(): void {
+		// an agent that is not limited has the access already, adding would limit it to this item
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent(isUnrestricted: null));
 		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
 		$this->agentScopeMapper->expects($this->never())->method('insert');
 
 		$this->service->grantRequestedAccess(self::USER, [
-			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r']],
+			['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1', 'reason' => 'r'], 'scopeItem' => 'board:1'],
 		]);
 	}
 
-	public function testACreatedItemIsAddedToAScopeThatIsSet(): void {
+	public function testAConfirmedPathGrantsTheFolderItLedToWhenTheAgentAsked(): void {
+		// another folder is at the path by now
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent());
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', []);
+		$this->userFolder->method('get')->willReturn($this->makeFolder(77, '/user1/files/Projects', $this->userFolder));
+		$this->userFolder->method('getFirstNodeById')->with(10)->willReturn($this->makeFolder(10, '/user1/files/Old projects', $this->userFolder));
+		$inserted = [];
+		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) use (&$inserted) {
+			$inserted[] = $entry->getItemId();
+			return $entry;
+		});
+
+		$this->service->grantRequestedAccess(self::USER, [
+			['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'path:/Projects', 'reason' => 'r'], 'scopeItem' => 'folder:10'],
+		]);
+
+		$this->assertSame(['folder:10'], $inserted);
+	}
+
+	public function testRequestsAreStoredWithTheItemTheyStandFor(): void {
+		$this->userFolder->method('get')->willReturnCallback(fn (string $path) => $path === '/Projects'
+			? $this->makeFolder(10, '/user1/files/Projects', $this->userFolder)
+			: throw new FilesNotFoundException());
+		$request = static fn (array $args, array $more = []): array => ['name' => 'request_access', 'args' => $args] + $more;
+
+		$resolved = json_decode($this->service->resolveRequestedAccess(self::USER, json_encode([
+			$request(['app' => 'files', 'item' => 'path:/Projects']),
+			$request(['app' => 'deck', 'item' => 'board:1']),
+			$request(['app' => 'deck']),
+			// what the agent claims is not trusted
+			$request(['app' => 'files', 'item' => 'path:/gone.md'], ['scopeItem' => 'folder:1']),
+			['name' => 'add_card', 'args' => new \stdClass()],
+		])));
+
+		$this->assertSame('folder:10', $resolved[0]->scopeItem);
+		$this->assertSame('board:1', $resolved[1]->scopeItem);
+		$this->assertNull($resolved[2]->scopeItem);
+		$this->assertObjectNotHasProperty('scopeItem', $resolved[3]);
+		$this->assertEquals((object)['name' => 'add_card', 'args' => new \stdClass()], $resolved[4]);
+	}
+
+	public function testActionsWithoutRequestsAreStoredAsTheAgentSentThem(): void {
+		foreach (['[{"name": "add_card", "args": {}}]', 'not json'] as $actions) {
+			$this->assertSame($actions, $this->service->resolveRequestedAccess(self::USER, $actions));
+		}
+	}
+
+	public function testACreatedItemIsAddedToTheScopeOfALimitedAgent(): void {
 		$agent = $this->makeAgent();
 		$this->personalAgentMapper->method('getByUserId')->willReturn($agent);
 		$this->givenAgent($agent);
-		$this->givenScope('deck', ['board:1']);
+		$this->givenScope('deck', ['new']);
 		$this->agentScopeMapper->expects($this->once())
 			->method('insert')
 			->willReturnCallback(function (AgentScope $entry) {
@@ -600,9 +676,9 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
 	}
 
-	public function testACreatedItemDoesNotSetTheScope(): void {
-		// while the scope is not set everything is in scope, adding would narrow it to this item
-		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent(isScopeSet: false));
+	public function testACreatedItemDoesNotLimitTheAgent(): void {
+		// an agent that is not limited has the access already, adding would limit it to this item
+		$this->personalAgentMapper->method('getByUserId')->willReturn($this->makeAgent(isUnrestricted: null));
 		$this->agentScopeMapper->expects($this->never())->method('insert');
 		$this->personalAgentMapper->expects($this->never())->method('update');
 
@@ -627,26 +703,6 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
 	}
 
-	public function testTheAgentMayCreateInAnAppWithSomeOfItsItemsInScope(): void {
-		$this->givenAgent($this->makeAgent());
-		$this->givenScope('deck', ['board:1']);
-
-		$this->assertTrue($this->service->mayCreateIn(self::USER, self::AGENT_ID, 'deck'));
-	}
-
-	public function testTheAgentMayNotCreateInAnAppLeftOutOfTheScope(): void {
-		$this->givenAgent($this->makeAgent());
-
-		$this->assertFalse($this->service->mayCreateIn(self::USER, self::AGENT_ID, 'deck'));
-	}
-
-	public function testTheAgentMayCreateAnywhereWhileTheScopeIsNotSet(): void {
-		$this->givenAgent($this->makeAgent(isScopeSet: false));
-		$this->agentScopeMapper->expects($this->never())->method('getByAgentIdAndApp');
-
-		$this->assertTrue($this->service->mayCreateIn(self::USER, self::AGENT_ID, 'deck'));
-	}
-
 	public function testAddingToTheScopeOfAnotherUserIsRejected(): void {
 		$this->givenAgent($this->makeAgent('other'));
 		$this->agentScopeMapper->expects($this->never())->method('insert');
@@ -655,8 +711,8 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->addToScope(self::USER, self::AGENT_ID, 'deck', 'board:1');
 	}
 
-	public function testRemovingFromAScopeThatIsNotSetIsRejected(): void {
-		$this->givenAgent($this->makeAgent(isScopeSet: false));
+	public function testRemovingBeforeTheUserHasChosenIsRejected(): void {
+		$this->givenAgent($this->makeAgent(isUnrestricted: null));
 		$this->agentScopeMapper->expects($this->never())->method('delete');
 
 		$this->expectException(BadRequestException::class);
@@ -676,9 +732,9 @@ class AgentScopeServiceTest extends TestCase {
 		$this->service->removeFromScope(self::USER, self::AGENT_ID, 'deck', 'board:2');
 	}
 
-	public function testSetScopeReplacesTheEntriesWithoutDuplicatesAndMarksTheScopeSet(): void {
+	public function testSetScopeReplacesTheEntriesWithoutDuplicatesAndLimitsTheAgent(): void {
 		$this->givenAgent($this->makeAgent());
-		$this->personalAgentMapper->expects($this->once())->method('setScopeSet')->with(self::AGENT_ID);
+		$this->personalAgentMapper->expects($this->once())->method('setUnrestricted')->with(self::AGENT_ID, false);
 		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID);
 		$inserted = [];
 		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) use (&$inserted) {
@@ -686,33 +742,164 @@ class AgentScopeServiceTest extends TestCase {
 			return $entry;
 		});
 
-		$replaced = $this->service->setScope(self::USER, self::AGENT_ID, [
+		$this->service->setScope(self::USER, self::AGENT_ID, [
 			['app' => 'mail', 'itemId' => null],
 			['app' => 'deck', 'itemId' => 'board:1'],
 			['app' => 'deck', 'itemId' => 'board:1'],
 		]);
 
-		$this->assertTrue($replaced);
 		$this->assertSame([['mail', null], ['deck', 'board:1']], $inserted);
 	}
 
-	public function testSetScopeOnlyIfUnsetSetsTheFirstScope(): void {
-		$this->givenAgent($this->makeAgent(isScopeSet: false));
-		$this->personalAgentMapper->expects($this->once())->method('markScopeSet')->with(self::AGENT_ID)->willReturn(true);
-		$this->personalAgentMapper->expects($this->never())->method('setScopeSet');
-		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID);
-		$this->agentScopeMapper->expects($this->once())->method('insert')->willReturnArgument(0);
+	public function testSetScopeKeepsAnEntryWhoseFolderIsGone(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', ['folder:20']);
+		$this->userFolder->method('getFirstNodeById')->willReturn(null);
+		$inserted = [];
+		$this->agentScopeMapper->method('insert')->willReturnCallback(function (AgentScope $entry) use (&$inserted) {
+			$inserted[] = $entry->getItemId();
+			return $entry;
+		});
 
-		$this->assertTrue($this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => null]], true));
+		$this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => 'folder:20']]);
+
+		$this->assertSame(['folder:20'], $inserted);
 	}
 
-	public function testSetScopeOnlyIfUnsetKeepsAScopeSetMeanwhile(): void {
-		// read as unset, but another request set the scope before this one got to it
-		$this->givenAgent($this->makeAgent(isScopeSet: false));
-		$this->personalAgentMapper->method('markScopeSet')->willReturn(false);
+	public function testSetScopeRejectsANewEntryForAFolderThatDoesNotExist(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', ['folder:20']);
+		$this->userFolder->method('getFirstNodeById')->willReturn(null);
+		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->setScope(self::USER, self::AGENT_ID, [
+			['app' => 'files', 'itemId' => 'folder:20'],
+			['app' => 'files', 'itemId' => 'folder:21'],
+		]);
+	}
+
+	public function testChoosingEverythingKeepsTheEntries(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->personalAgentMapper->expects($this->once())->method('setUnrestricted')->with(self::AGENT_ID, true);
 		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
 		$this->agentScopeMapper->expects($this->never())->method('insert');
 
-		$this->assertFalse($this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => null]], true));
+		$this->service->setScope(self::USER, self::AGENT_ID, null, true);
+	}
+
+	public function testSetScopeOnlyIfUnsetStoresTheFirstChoice(): void {
+		$this->givenAgent($this->makeAgent(isUnrestricted: null));
+		$this->personalAgentMapper->expects($this->once())->method('setUnrestrictedIfUnset')->with(self::AGENT_ID, false)->willReturn(true);
+		$this->personalAgentMapper->expects($this->never())->method('setUnrestricted');
+		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID);
+		$this->agentScopeMapper->expects($this->once())->method('insert')->willReturnArgument(0);
+
+		$this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => null]], onlyIfUnset: true);
+	}
+
+	public function testSetScopeOnlyIfUnsetKeepsAChoiceMadeMeanwhile(): void {
+		// read as not chosen, but another request stored a choice before this one got to it
+		$this->givenAgent($this->makeAgent(isUnrestricted: null));
+		$this->personalAgentMapper->method('setUnrestrictedIfUnset')->willReturn(false);
+		$this->agentScopeMapper->expects($this->never())->method('deleteByAgentId');
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->service->setScope(self::USER, self::AGENT_ID, [['app' => 'files', 'itemId' => null]], onlyIfUnset: true);
+	}
+
+	public function testAddingWhileEverythingIsAllowedDoesNotLimitTheAgent(): void {
+		$agent = $this->makeAgent(isUnrestricted: true);
+		$this->givenAgent($agent);
+		$this->givenScope('deck', []);
+		$this->personalAgentMapper->expects($this->never())->method('setUnrestrictedIfUnset');
+		$this->agentScopeMapper->expects($this->once())->method('insert')->willReturnArgument(0);
+
+		$this->service->addToScope(self::USER, self::AGENT_ID, 'deck', 'board:1');
+		$this->assertTrue($agent->getIsUnrestricted());
+	}
+
+	public function testSeveralItemsAreAnsweredInTheirOrder(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->agentScopeMapper->expects($this->exactly(2))
+			->method('getByAgentIdAndApp')
+			->willReturnCallback(function (int $agentId, string $app): array {
+				$entry = new AgentScope();
+				$entry->setApp($app);
+				$entry->setItemId($app === 'deck' ? 'board:1' : null);
+				return [$entry];
+			});
+
+		$this->assertSame([false, true, true, false], $this->service->areInScope(self::USER, self::AGENT_ID, [
+			['app' => 'deck', 'itemId' => 'board:2'],
+			['app' => 'mail', 'itemId' => null],
+			['app' => 'deck', 'itemId' => 'board:1'],
+			['app' => 'deck', 'itemId' => null],
+		]));
+	}
+
+	public function testAFileEntryCoversOnlyThatFile(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', ['file:12']);
+		$plan = $this->makeFile(12, '/user1/files/plan.pdf', $this->userFolder);
+		$other = $this->makeFile(13, '/user1/files/other.pdf', $this->userFolder);
+		$this->userFolder->method('get')->willReturnCallback(static fn (string $path): Node => match ($path) {
+			'/plan.pdf' => $plan,
+			'/other.pdf' => $other,
+			default => throw new FilesNotFoundException(),
+		});
+		$this->givenNoAssistantFolderMatch();
+
+		$this->assertSame([true, false, false, false], $this->service->areInScope(self::USER, self::AGENT_ID, [
+			['app' => 'files', 'itemId' => 'path:/plan.pdf'],
+			['app' => 'files', 'itemId' => 'path:/other.pdf'],
+			['app' => 'files', 'itemId' => 'path:/new.pdf'],
+			['app' => 'files', 'itemId' => 'path:/'],
+		]));
+	}
+
+	public function testNewItemsCanBeAllowedWithoutOpeningExistingOnes(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', ['new']);
+
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', 'new'));
+		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', 'board:1'));
+		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', null));
+	}
+
+	public function testAnItemInScopeDoesNotAllowNewOnes(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', ['board:1']);
+
+		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', 'new'));
+	}
+
+	public function testAWholeAppInScopeAllowsNewItems(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', [null]);
+
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'deck', 'new'));
+	}
+
+	public function testAllowingNewItemsStoresThem(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('deck', []);
+		$this->agentScopeMapper->expects($this->once())
+			->method('insert')
+			->willReturnCallback(function (AgentScope $entry) {
+				$this->assertSame('deck', $entry->getApp());
+				$this->assertSame('new', $entry->getItemId());
+				return $entry;
+			});
+
+		$this->service->addToScope(self::USER, self::AGENT_ID, 'deck', 'new');
+	}
+
+	public function testNewItemsCannotBeAllowedInAppsTheAgentDoesNotCreateThemIn(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->addToScope(self::USER, self::AGENT_ID, 'mail', 'new');
 	}
 }

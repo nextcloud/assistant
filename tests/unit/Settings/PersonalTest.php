@@ -16,9 +16,9 @@ use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\ChatService;
+use OCA\Assistant\Service\ContextAgentInfoService;
 use OCA\Assistant\Service\McpServersService;
 use OCA\Assistant\Settings\Personal;
-use OCP\App\IAppManager;
 use OCP\AppFramework\Services\IInitialState;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -38,7 +38,7 @@ class PersonalTest extends TestCase {
 	private AgentMemoriesService&MockObject $agentMemoriesService;
 	private ChatService&MockObject $chatService;
 	private McpServersService&MockObject $mcpServersService;
-	private IAppManager&MockObject $appManager;
+	private ContextAgentInfoService&MockObject $contextAgentInfoService;
 	private AgentScopeService&MockObject $agentScopeService;
 	private AssistantService&MockObject $assistantService;
 	/** @var array<string, mixed> */
@@ -52,7 +52,7 @@ class PersonalTest extends TestCase {
 		$this->agentMemoriesService = $this->createMock(AgentMemoriesService::class);
 		$this->chatService = $this->createMock(ChatService::class);
 		$this->mcpServersService = $this->createMock(McpServersService::class);
-		$this->appManager = $this->createMock(IAppManager::class);
+		$this->contextAgentInfoService = $this->createMock(ContextAgentInfoService::class);
 		$this->agentScopeService = $this->createMock(AgentScopeService::class);
 		$this->assistantService = $this->createMock(AssistantService::class);
 
@@ -81,11 +81,11 @@ class PersonalTest extends TestCase {
 			$this->chatService,
 			$this->mcpServersService,
 			$this->createMock(LoggerInterface::class),
-			$this->appManager,
 			$this->createMock(IURLGenerator::class),
 			$this->agentScopeService,
 			$this->assistantService,
 			$rootFolder,
+			$this->contextAgentInfoService,
 		);
 	}
 
@@ -114,10 +114,21 @@ class PersonalTest extends TestCase {
 		$this->assertFalse($this->initialState['agentScope']);
 	}
 
+	public function testAgentScopeIsFalseWhenTheContextAgentDoesNotEnforceIt(): void {
+		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
+		$this->contextAgentInfoService->method('enforcesScope')->willReturn(false);
+		$this->agentScopeService->expects($this->never())->method('getOrCreateAgent');
+
+		$this->personal->getForm();
+
+		$this->assertFalse($this->initialState['agentScope']);
+	}
+
 	public function testAgentScopeListsTheScopeAppsAndAssistantFolder(): void {
 		$agent = new PersonalAgent();
 		$agent->setId(7);
-		$scope = ['isScopeSet' => true, 'entries' => [['app' => 'deck', 'itemId' => 'board:1', 'name' => null]]];
+		$this->contextAgentInfoService->method('enforcesScope')->willReturn(true);
+		$scope = ['isUnrestricted' => false, 'entries' => [['app' => 'deck', 'itemId' => 'board:1', 'name' => null]]];
 		$apps = [['id' => 'files', 'name' => 'Files', 'itemType' => 'folder']];
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->agentScopeService->method('getOrCreateAgent')->with(self::USER_ID)->willReturn($agent);
@@ -131,7 +142,7 @@ class PersonalTest extends TestCase {
 
 		$this->assertSame([
 			'agentId' => 7,
-			'isScopeSet' => true,
+			'isUnrestricted' => false,
 			'entries' => $scope['entries'],
 			'apps' => $apps,
 			'assistantFolder' => '/Assistant',
@@ -141,9 +152,10 @@ class PersonalTest extends TestCase {
 	public function testAReadOnlyAssistantFolderIsNotReplacedByOpeningTheSettings(): void {
 		$agent = new PersonalAgent();
 		$agent->setId(7);
+		$this->contextAgentInfoService->method('enforcesScope')->willReturn(true);
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->agentScopeService->method('getOrCreateAgent')->willReturn($agent);
-		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+		$this->agentScopeService->method('getScope')->willReturn(['isUnrestricted' => false, 'entries' => []]);
 		$dataFolder = $this->folder(30);
 		$dataFolder->method('getPath')->willReturn('/' . self::USER_ID . '/files/Assistant');
 		$this->assistantService->method('getExistingAssistantDataFolder')->with(self::USER_ID)->willReturn($dataFolder);
@@ -157,9 +169,10 @@ class PersonalTest extends TestCase {
 	public function testAnAssistantFolderInsideAnotherFolderIsShownWithItsWholePath(): void {
 		$agent = new PersonalAgent();
 		$agent->setId(7);
+		$this->contextAgentInfoService->method('enforcesScope')->willReturn(true);
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
 		$this->agentScopeService->method('getOrCreateAgent')->willReturn($agent);
-		$this->agentScopeService->method('getScope')->willReturn(['isScopeSet' => true, 'entries' => []]);
+		$this->agentScopeService->method('getScope')->willReturn(['isUnrestricted' => false, 'entries' => []]);
 		$dataFolder = $this->folder(30);
 		$dataFolder->method('getName')->willReturn('Assistant');
 		$dataFolder->method('getPath')->willReturn('/' . self::USER_ID . '/files/Projects/Assistant');
@@ -292,16 +305,16 @@ class PersonalTest extends TestCase {
 
 	public function testContextAgentMcpUrlIsNullWithoutContextAgent(): void {
 		$this->chatService->method('isContextAgentAvailable')->willReturn(false);
-		$this->appManager->expects($this->never())->method('isEnabledForUser');
+		$this->contextAgentInfoService->method('hasMcpServer')->willReturn(true);
 
 		$this->personal->getForm();
 
 		$this->assertNull($this->initialState['contextAgentMcpUrl']);
 	}
 
-	public function testContextAgentMcpUrlIsNullWithoutAppApi(): void {
+	public function testContextAgentMcpUrlIsNullWhenItsVersionHasNoMcpServer(): void {
 		$this->chatService->method('isContextAgentAvailable')->willReturn(true);
-		$this->appManager->method('isEnabledForUser')->with('app_api')->willReturn(false);
+		$this->contextAgentInfoService->method('hasMcpServer')->willReturn(false);
 
 		$this->personal->getForm();
 

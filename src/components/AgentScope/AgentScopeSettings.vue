@@ -5,62 +5,87 @@
 <template>
 	<div id="agent-scope" class="agent-scope">
 		<h3>{{ t('assistant', 'Scope') }}</h3>
-		<p>{{ t('assistant', 'The apps and items the assistant can access in chat. It can always see which items exist, and asks you before it accesses one that is not in its scope.') }}</p>
-		<NcNoteCard v-if="!isScopeSet" type="info">
-			{{ t('assistant', 'The assistant can currently access all your apps. Adding an app or an item limits it to what you add.') }}
-		</NcNoteCard>
+		<p id="agent-scope-description">
+			{{ t('assistant', 'What the assistant can access in chat, scheduled tasks and connected MCP clients.') }}
+		</p>
+		<div role="radiogroup" aria-labelledby="agent-scope-description">
+			<NcCheckboxRadioSwitch :model-value="access"
+				type="radio"
+				value="everything"
+				name="agent-scope-access"
+				:disabled="saving"
+				@update:model-value="setUnrestricted(true)">
+				{{ t('assistant', 'Keep access to everything') }}
+			</NcCheckboxRadioSwitch>
+			<NcCheckboxRadioSwitch :model-value="access"
+				type="radio"
+				value="chosen"
+				name="agent-scope-access"
+				:disabled="saving"
+				@update:model-value="setUnrestricted(false)">
+				{{ t('assistant', 'Only what I choose') }}
+			</NcCheckboxRadioSwitch>
+		</div>
+		<p v-if="isUnrestricted === null">
+			{{ t('assistant', 'You have not chosen yet. Until you do, the assistant can access everything.') }}
+		</p>
+		<template v-if="isUnrestricted === false">
+			<p class="agent-scope__hint">
+				{{ limitedAccessHint }}
+			</p>
 
-		<ul class="agent-scope__list">
-			<li v-if="assistantFolder" class="agent-scope__entry agent-scope__entry--locked">
-				<LockOutlineIcon :size="20" />
-				<div class="agent-scope__text">
-					<span>{{ t('assistant', '{path} (including subfolders)', { path: assistantFolder }) }}</span>
-					<span class="agent-scope__hint">{{ t('assistant', 'Always in scope: your chat attachments, the memories and the skills of the assistant are stored here.') }}</span>
-				</div>
-			</li>
-			<li v-for="group in groups" :key="group.app.id">
-				<NcCheckboxRadioSwitch v-if="group.whole"
-					class="agent-scope__whole"
-					:model-value="true"
-					:disabled="saving"
-					@update:model-value="removeEntry(group.app.id, null)">
-					{{ group.app.itemType ? t('assistant', '{app} (all)', { app: group.app.name }) : group.app.name }}
-				</NcCheckboxRadioSwitch>
-				<!-- only some items are in scope: shown like a partly checked box, a click shows the items -->
-				<button v-else
-					type="button"
-					class="agent-scope__group"
-					:aria-expanded="isExpanded(group.app.id) ? 'true' : 'false'"
-					@click="toggleExpanded(group.app.id)">
-					<ChevronDownIcon v-if="isExpanded(group.app.id)" :size="20" />
-					<ChevronRightIcon v-else :size="20" />
-					<MinusBoxIcon :size="20" class="agent-scope__partial" />
-					{{ n('assistant', '{app} ({n} selected)', '{app} ({n} selected)', group.items.length, { app: group.app.name, n: group.items.length }) }}
-				</button>
-				<ul v-if="!group.whole && isExpanded(group.app.id)" class="agent-scope__items">
-					<li v-for="item in group.items" :key="item.itemId">
-						<NcCheckboxRadioSwitch :model-value="true"
-							:disabled="saving"
-							@update:model-value="removeEntry(group.app.id, item.itemId)">
-							{{ getItemLabel(group.app, item) }}
-						</NcCheckboxRadioSwitch>
-					</li>
-				</ul>
-			</li>
-		</ul>
+			<ul class="agent-scope__list">
+				<li v-if="assistantFolder" class="agent-scope__entry agent-scope__entry--locked">
+					<LockOutlineIcon :size="20" />
+					<div class="agent-scope__text">
+						<span>{{ t('assistant', '{path} (including subfolders)', { path: assistantFolder }) }}</span>
+						<span class="agent-scope__hint">{{ t('assistant', 'Always in scope: your chat attachments, the memories and the skills of the assistant are stored here.') }}</span>
+					</div>
+				</li>
+				<li v-for="group in groups" :key="group.app.id">
+					<NcCheckboxRadioSwitch v-if="group.whole"
+						class="agent-scope__whole"
+						:model-value="true"
+						:disabled="saving"
+						@update:model-value="removeEntry(group.app.id, null)">
+						{{ group.app.itemType ? t('assistant', '{app} (all)', { app: group.app.name }) : group.app.name }}
+					</NcCheckboxRadioSwitch>
+					<!-- only some items are in scope: shown like a partly checked box, a click shows the items -->
+					<button v-else
+						type="button"
+						class="agent-scope__group"
+						:aria-expanded="isExpanded(group.app.id) ? 'true' : 'false'"
+						@click="toggleExpanded(group.app.id)">
+						<ChevronDownIcon v-if="isExpanded(group.app.id)" :size="20" />
+						<ChevronRightIcon v-else :size="20" />
+						<MinusBoxIcon :size="20" class="agent-scope__partial" />
+						{{ n('assistant', '{app} ({n} selected)', '{app} ({n} selected)', group.items.length, { app: group.app.name, n: group.items.length }) }}
+					</button>
+					<ul v-if="!group.whole && isExpanded(group.app.id)" class="agent-scope__items">
+						<li v-for="item in group.items" :key="item.itemId">
+							<NcCheckboxRadioSwitch :model-value="true"
+								:disabled="saving"
+								@update:model-value="removeEntry(group.app.id, item.itemId)">
+								{{ getItemLabel(group.app, item) }}
+							</NcCheckboxRadioSwitch>
+						</li>
+					</ul>
+				</li>
+			</ul>
 
-		<NcButton :disabled="saving" @click="dialogOpen = true">
-			<template #icon>
-				<PlusIcon :size="20" />
-			</template>
-			{{ t('assistant', 'Add to scope') }}
-		</NcButton>
+			<NcButton :disabled="saving" @click="dialogOpen = true">
+				<template #icon>
+					<PlusIcon :size="20" />
+				</template>
+				{{ t('assistant', 'Add to scope') }}
+			</NcButton>
 
-		<AgentScopeDialog :open="dialogOpen"
-			:apps="initialState.apps"
-			:whole-apps="wholeApps"
-			@close="dialogOpen = false"
-			@add="onAdd" />
+			<AgentScopeDialog :open="dialogOpen"
+				:apps="initialState.apps"
+				:whole-apps="wholeApps"
+				@close="dialogOpen = false"
+				@add="onAdd" />
+		</template>
 	</div>
 </template>
 
@@ -69,7 +94,6 @@ import AgentScopeDialog from './AgentScopeDialog.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import ChevronRightIcon from 'vue-material-design-icons/ChevronRight.vue'
@@ -80,7 +104,7 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import axios from '@nextcloud/axios'
 import { showError } from '@nextcloud/dialogs'
 import { generateOcsUrl } from '@nextcloud/router'
-import { canFetchScopeItems, fetchScopeItems } from '../../agentScope.js'
+import { canFetchScopeItems, fetchScopeItems, getLimitedAccessHint, getNewItemLabel, NEW_ITEM } from '../../agentScope.js'
 
 export default {
 	name: 'AgentScopeSettings',
@@ -89,7 +113,6 @@ export default {
 		AgentScopeDialog,
 		NcButton,
 		NcCheckboxRadioSwitch,
-		NcNoteCard,
 		ChevronDownIcon,
 		ChevronRightIcon,
 		LockOutlineIcon,
@@ -106,20 +129,28 @@ export default {
 
 	data() {
 		return {
-			isScopeSet: this.initialState.isScopeSet,
+			isUnrestricted: this.initialState.isUnrestricted,
 			entries: this.initialState.entries,
 			assistantFolder: this.initialState.assistantFolder,
 			// item names by "app/itemId", looked up from the apps
 			names: {},
-			// apps whose items could be looked up, so missing items are deleted ones
+			// apps whose items could be looked up, so the others are not there any more
 			loadedApps: [],
 			expandedApps: [],
 			saving: false,
 			dialogOpen: false,
+			limitedAccessHint: getLimitedAccessHint(),
 		}
 	},
 
 	computed: {
+		// the selected option, none until the user has chosen
+		access() {
+			if (this.isUnrestricted === null) {
+				return ''
+			}
+			return this.isUnrestricted ? 'everything' : 'chosen'
+		},
 		wholeApps() {
 			return this.entries.filter(entry => entry.itemId === null).map(entry => entry.app)
 		},
@@ -159,16 +190,22 @@ export default {
 				: [...this.expandedApps, app]
 		},
 		getItemLabel(app, item) {
+			if (item.itemId.startsWith('file:')) {
+				return item.name ?? t('assistant', 'File not found')
+			}
 			if (app.itemType === 'folder') {
 				return item.name === null
-					? t('assistant', 'Deleted folder')
+					? t('assistant', 'Folder not found')
 					: t('assistant', '{path} (including subfolders)', { path: item.name })
+			}
+			if (item.itemId === NEW_ITEM) {
+				return getNewItemLabel(app.id)
 			}
 			const name = this.names[app.id + '/' + item.itemId]
 			if (name !== undefined) {
 				return name
 			}
-			return this.loadedApps.includes(app.id) ? t('assistant', 'Deleted item') : item.itemId
+			return this.loadedApps.includes(app.id) ? t('assistant', 'Item not found') : item.itemId
 		},
 		async loadNames() {
 			const apps = new Set(this.entries
@@ -185,23 +222,9 @@ export default {
 					console.error('Could not load the scope items of ' + app, error)
 				}
 			}))
-			await this.removeDeletedItems()
 		},
-		// items their app no longer lists, and folders the server no longer finds, were deleted;
-		// only apps whose list loaded are judged, so a failed request removes nothing
-		async removeDeletedItems() {
-			const deleted = this.entries.filter(entry => entry.itemId !== null && (entry.app === 'files'
-				? entry.missing === true
-				: this.loadedApps.includes(entry.app) && this.names[entry.app + '/' + entry.itemId] === undefined))
-			for (const entry of deleted) {
-				try {
-					const response = await axios.delete(this.getEntryUrl(entry.app, entry.itemId))
-					this.applyScope(response.data.ocs.data)
-				} catch (error) {
-					// it stays listed as deleted, the user can remove it
-					console.error('Could not remove the deleted item ' + entry.itemId, error)
-				}
-			}
+		getScopeUrl() {
+			return generateOcsUrl('/apps/assistant/api/v1/scope/{agentId}', { agentId: this.initialState.agentId })
 		},
 		getEntryUrl(app, itemId) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/scope/{agentId}/{app}', { agentId: this.initialState.agentId, app })
@@ -209,8 +232,25 @@ export default {
 			return itemId === null ? url : url + '/' + itemId.split('/').map(encodeURIComponent).join('/')
 		},
 		applyScope(scope) {
-			this.isScopeSet = scope.isScopeSet
+			this.isUnrestricted = scope.isUnrestricted
 			this.entries = scope.entries
+		},
+		async setUnrestricted(isUnrestricted) {
+			const previous = this.isUnrestricted
+			// set first and taken back on failure, so that the radio buttons follow
+			this.isUnrestricted = isUnrestricted
+			this.saving = true
+			try {
+				// without entries the scope is kept, so switching back restores it
+				const response = await axios.put(this.getScopeUrl(), { isUnrestricted })
+				this.applyScope(response.data.ocs.data)
+			} catch (error) {
+				this.isUnrestricted = previous
+				console.error('Could not change what the assistant can access', error)
+				showError(error?.response?.data?.ocs?.data?.error ?? t('assistant', 'Could not change the scope'))
+			} finally {
+				this.saving = false
+			}
 		},
 		async removeEntry(app, itemId) {
 			this.saving = true
@@ -240,8 +280,7 @@ export default {
 						.filter(entry => entry.app !== app.id)
 						.map(entry => ({ app: entry.app, itemId: entry.itemId }))
 						.concat(items.map(item => ({ app: app.id, itemId: item.itemId })))
-					const url = generateOcsUrl('/apps/assistant/api/v1/scope/{agentId}', { agentId: this.initialState.agentId })
-					const response = await axios.put(url, { entries })
+					const response = await axios.put(this.getScopeUrl(), { entries })
 					for (const item of items) {
 						this.names[app.id + '/' + item.itemId] = item.name
 					}
