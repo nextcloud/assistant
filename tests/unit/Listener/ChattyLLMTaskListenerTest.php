@@ -210,6 +210,8 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->messageMapper->method('getMessageByTaskId')
 			->willThrowException(new DoesNotExistException('Message not found'));
 		$this->messageMapper->method('insert')->willReturnArgument(0);
+		$this->mockTaskEntity();
+		$this->mockPendingPersistence();
 		$this->session->setSummaryAttempts(1);
 		$this->session->setSummaryRetryAfter(time() + 3600);
 
@@ -224,6 +226,8 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->messageMapper->method('getMessageByTaskId')
 			->willThrowException(new DoesNotExistException('Message not found'));
 		$this->messageMapper->method('insert')->willReturnArgument(0);
+		$this->mockTaskEntity();
+		$this->mockPendingPersistence();
 		$this->session->setSummaryAttempts(SessionSummaryService::MAX_SUMMARY_ATTEMPTS);
 
 		$this->handleTask();
