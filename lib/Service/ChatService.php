@@ -708,6 +708,7 @@ class ChatService {
 			$message->setSources($sourceMessage->getSources() ?? '[]');
 			$message->setAttachments($sourceMessage->getAttachments() ?? '[]');
 			$message->setReasoning($sourceMessage->getReasoning());
+			$message->setProviderName($sourceMessage->getProviderName());
 			$this->messageMapper->insert($message);
 			$this->db->commit();
 		} catch (\Throwable $e) {

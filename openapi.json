@@ -110,7 +110,8 @@
                     "attachments",
                     "ocp_task_id",
                     "sources",
-                    "reasoning"
+                    "reasoning",
+                    "provider_name"
                 ],
                 "properties": {
                     "id": {
@@ -158,6 +159,10 @@
                         "type": "string"
                     },
                     "reasoning": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "provider_name": {
                         "type": "string",
                         "nullable": true
                     }
