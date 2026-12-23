@@ -121,6 +121,21 @@ class TeamAgentUserServiceTest extends TestCase {
 	}
 
 	/**
+	 * A user backend can also fail with an \Error (e.g. a TypeError).
+	 */
+	public function testDeletesTheAccountWhenStoringTheDisplayNameThrowsAnError(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$user = $this->createMock(IUser::class);
+		$user->method('setDisplayName')->willThrowException(new \TypeError('backend error'));
+		$this->userManager->method('createUser')->willReturn($user);
+		$this->userManager->expects($this->never())->method('get');
+		$user->expects($this->once())->method('delete');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
 	 * An account with the same login can be created by someone else between
 	 * the userExists() check and createUser(): that account is not deleted.
 	 */
@@ -128,6 +143,19 @@ class TeamAgentUserServiceTest extends TestCase {
 		$this->userManager->method('userExists')->willReturn(false);
 		$this->userManager->method('createUser')
 			->willThrowException(new \InvalidArgumentException('The Login is already being used'));
+		$this->userManager->expects($this->never())->method('get');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
+	 * An event listener can fail with an \Error after the account was stored:
+	 * the failure is reported and no account is looked up by login.
+	 */
+	public function testReportsAnErrorThrownWhileCreatingTheAccount(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->method('createUser')->willThrowException(new \TypeError('listener error'));
 		$this->userManager->expects($this->never())->method('get');
 
 		$this->expectException(TeamAgentUserException::class);
