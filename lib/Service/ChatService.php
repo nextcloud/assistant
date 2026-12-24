@@ -855,7 +855,7 @@ class ChatService {
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function scheduleMessageGeneration(?string $userId, int $sessionId, int $agencyConfirm = 0, ?string $originRoomInfo = null, bool $cancelRunningTask = false): int {
+	public function scheduleMessageGeneration(?string $userId, int $sessionId, int $agencyConfirm = 0, ?string $originRoomInfo = null, bool $cancelRunningTask = false, ?string $agencyRequestId = null): int {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -896,6 +896,11 @@ class ChatService {
 			// e.g. a confirmation sent from another tab after the run was cancelled
 			if ($agencyConfirm !== 0 && $session->getAgencyPendingActions() === null) {
 				throw new BadRequestException('no_pending_actions');
+			}
+
+			// e.g. a card in another tab that shows an earlier request
+			if ($session->isAgencyRequestOutdated($agencyRequestId)) {
+				throw new BadRequestException('outdated_request');
 			}
 
 			if ($session->getAssignmentId() !== null) {

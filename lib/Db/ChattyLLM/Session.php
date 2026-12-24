@@ -225,6 +225,26 @@ class Session extends Entity implements \JsonSerializable {
 	}
 
 	/**
+	 * Identifies the pending actions, so that an answer can be matched with the request it was given to
+	 */
+	public function getAgencyRequestId(): ?string {
+		$pendingActions = $this->getAgencyPendingActions();
+		return $pendingActions === null
+			? null
+			: hash('sha256', $this->getAgencyConversationToken() . "\n" . $pendingActions);
+	}
+
+	/**
+	 * Whether other actions are pending now than those of the given request
+	 *
+	 * @param ?string $agencyRequestId null if the client did not tell which request was answered
+	 */
+	public function isAgencyRequestOutdated(?string $agencyRequestId): bool {
+		$current = $this->getAgencyRequestId();
+		return $agencyRequestId !== null && $current !== null && $agencyRequestId !== $current;
+	}
+
+	/**
 	 * Lets the summary be attempted again right away, even after earlier attempts failed
 	 */
 	public function resetSummaryAttempts(): void {

@@ -9,6 +9,11 @@ $requirements = [
 	'apiVersion' => '(v1)',
 ];
 
+$itemRequirements = [
+	'apiVersion' => '(v1)',
+	'itemId' => '.+',
+];
+
 return [
 	'routes' => [
 		['name' => 'config#getConfigValue', 'url' => '/config', 'verb' => 'GET'],
@@ -56,6 +61,19 @@ return [
 		['name' => 'mcpServersApi#getConnections', 'url' => '/api/{apiVersion}/mcp-servers/connections', 'verb' => 'GET', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#updateServer', 'url' => '/api/{apiVersion}/mcp-servers/{serverId}', 'verb' => 'PUT', 'requirements' => $requirements],
 		['name' => 'mcpServersApi#deleteServer', 'url' => '/api/{apiVersion}/mcp-servers/{serverId}', 'verb' => 'DELETE', 'requirements' => $requirements],
+
+		['name' => 'agentScopeApi#getAgent', 'url' => '/api/{apiVersion}/agent', 'verb' => 'GET', 'requirements' => $requirements],
+		['name' => 'agentScopeApi#addCreatedItem', 'url' => '/api/{apiVersion}/agent/created-items', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'agentScopeApi#areInScope', 'url' => '/api/{apiVersion}/agent/{agentId}/scope-checks', 'verb' => 'POST', 'requirements' => $requirements],
+		['name' => 'agentScopeApi#getScope', 'url' => '/api/{apiVersion}/scope/{agentId}', 'verb' => 'GET', 'requirements' => $requirements],
+		['name' => 'agentScopeApi#setScope', 'url' => '/api/{apiVersion}/scope/{agentId}', 'verb' => 'PUT', 'requirements' => $requirements],
+		// app-level entries have no item id; item ids may contain slashes ("path:/a/b")
+		['name' => 'agentScopeApi#isInScope', 'url' => '/api/{apiVersion}/scope/{agentId}/{app}', 'verb' => 'GET', 'requirements' => $requirements, 'postfix' => 'app'],
+		['name' => 'agentScopeApi#isInScope', 'url' => '/api/{apiVersion}/scope/{agentId}/{app}/{itemId}', 'verb' => 'GET', 'requirements' => $itemRequirements],
+		['name' => 'agentScopeApi#addToScope', 'url' => '/api/{apiVersion}/scope/{agentId}/{app}', 'verb' => 'POST', 'requirements' => $requirements, 'postfix' => 'app'],
+		['name' => 'agentScopeApi#addToScope', 'url' => '/api/{apiVersion}/scope/{agentId}/{app}/{itemId}', 'verb' => 'POST', 'requirements' => $itemRequirements],
+		['name' => 'agentScopeApi#removeFromScope', 'url' => '/api/{apiVersion}/scope/{agentId}/{app}', 'verb' => 'DELETE', 'requirements' => $requirements, 'postfix' => 'app'],
+		['name' => 'agentScopeApi#removeFromScope', 'url' => '/api/{apiVersion}/scope/{agentId}/{app}/{itemId}', 'verb' => 'DELETE', 'requirements' => $itemRequirements],
 
 		['name' => 'chattyLLM#newSession', 'url' => '/chat/sessions', 'verb' => 'POST', 'postfix' => 'restful'],
 		['name' => 'chattyLLM#updateChatSession', 'url' => '/chat/sessions/{sessionId}', 'verb' => 'PUT', 'postfix' => 'restful'],

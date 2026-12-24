@@ -14,6 +14,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
@@ -42,6 +43,7 @@ class ChattyLLMTaskListener implements IEventListener {
 		private LoggerInterface $logger,
 		private NotificationService $notificationService,
 		private ChatService $chatService,
+		private AgentScopeService $agentScopeService,
 	) {
 	}
 
@@ -263,7 +265,9 @@ class ChattyLLMTaskListener implements IEventListener {
 				$conversationToken = ($taskOutput['conversation_token'] ?? null) ?: null;
 				$pendingActions = ($taskOutput['actions'] ?? null) ?: null;
 				$session->setAgencyConversationToken($conversationToken);
-				$session->setAgencyPendingActions($pendingActions);
+				$session->setAgencyPendingActions($pendingActions === null
+					? null
+					: $this->agentScopeService->resolveRequestedAccess($task->getUserId(), $pendingActions));
 			}
 			// Set flag that the conversation summary needs to be regenerated
 			$session->setIsSummaryUpToDate(false);

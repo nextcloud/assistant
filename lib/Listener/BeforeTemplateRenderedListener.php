@@ -11,6 +11,7 @@ namespace OCA\Assistant\Listener;
 
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\ContextAgentInfoService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Http\Events\BeforeTemplateRenderedEvent;
 use OCP\AppFramework\Http\TemplateResponse;
@@ -41,6 +42,7 @@ class BeforeTemplateRenderedListener implements IEventListener {
 		private ?string $userId,
 		private IManager $taskProcessingManager,
 		private IAppManager $appManager,
+		private ContextAgentInfoService $contextAgentInfoService,
 	) {
 	}
 
@@ -88,6 +90,9 @@ class BeforeTemplateRenderedListener implements IEventListener {
 			$this->initialStateService->provideInitialState('chat_auto_title_enabled', $autoTitleEnabled);
 			$agencyAvailable = class_exists('OCP\\TaskProcessing\\TaskTypes\\ContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\ContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes());
 			$this->initialStateService->provideInitialState('agency_available', $agencyAvailable);
+			$this->initialStateService->provideInitialState('agent_scope_available', $agencyAvailable && $this->contextAgentInfoService->enforcesScope());
+			// offered as a quick start option of the agent scope onboarding
+			$this->initialStateService->provideInitialState('agent_scope_mail_available', $agencyAvailable && $this->appManager->isEnabledForUser('mail'));
 
 			$multimodalChatAvailable = $agencyAvailable
 				? (class_exists('OCP\\TaskProcessing\\TaskTypes\\MultimodalContextAgentInteraction') && array_key_exists(\OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction::ID, $this->taskProcessingManager->getAvailableTaskTypes()))

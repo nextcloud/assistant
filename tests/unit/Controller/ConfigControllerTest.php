@@ -18,6 +18,7 @@ use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\Log\Audit\CriticalActionPerformedEvent;
 use PHPUnit\Framework\MockObject\MockObject;
 use Test\TestCase;
@@ -28,6 +29,7 @@ class ConfigControllerTest extends TestCase {
 	private IAppConfig&MockObject $appConfig;
 	private AgentSkillsService&MockObject $agentSkillsService;
 	private IEventDispatcher&MockObject $eventDispatcher;
+	private ISession&MockObject $session;
 	/** @var list<CriticalActionPerformedEvent> */
 	private array $auditEvents = [];
 	private ConfigController $controller;
@@ -39,6 +41,7 @@ class ConfigControllerTest extends TestCase {
 		$this->appConfig = $this->createMock(IAppConfig::class);
 		$this->agentSkillsService = $this->createMock(AgentSkillsService::class);
 		$this->eventDispatcher = $this->createMock(IEventDispatcher::class);
+		$this->session = $this->createMock(ISession::class);
 		$this->auditEvents = [];
 		$this->eventDispatcher->method('dispatchTyped')
 			->willReturnCallback(function (object $event): void {
@@ -55,6 +58,7 @@ class ConfigControllerTest extends TestCase {
 			$this->agentSkillsService,
 			'admin',
 			$this->eventDispatcher,
+			$this->session,
 		);
 	}
 
@@ -205,6 +209,22 @@ class ConfigControllerTest extends TestCase {
 			McpServersService::USER_CONFIG_KEY => '[{"url": "https://127.0.0.1"}]',
 		])->getStatus());
 		self::assertSame(Http::STATUS_BAD_REQUEST, $this->controller->getConfigValue(McpServersService::USER_CONFIG_KEY)->getStatus());
+	}
+
+	public function testAnExternalAppCannotChangeTheAssistantFolder(): void {
+		$this->session->method('get')->with('app_api')->willReturn(true);
+		$this->config->expects(self::never())->method('setUserValue');
+
+		self::assertSame(Http::STATUS_FORBIDDEN, $this->controller->setConfig([
+			'autoplay_audio_chat' => '1',
+			'data_folder' => 'Documents',
+		])->getStatus());
+	}
+
+	public function testTheUserCanChangeTheAssistantFolder(): void {
+		$this->config->expects(self::once())->method('setUserValue')->with('admin', Application::APP_ID, 'data_folder', 'Documents');
+
+		self::assertSame(Http::STATUS_OK, $this->controller->setConfig(['data_folder' => 'Documents'])->getStatus());
 	}
 
 	public function testMcpServerPresetsCannotBeSetAsPlainAdminConfig(): void {

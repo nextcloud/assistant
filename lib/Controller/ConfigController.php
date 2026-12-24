@@ -19,6 +19,7 @@ use OCP\EventDispatcher\IEventDispatcher;
 use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\PreConditionNotMetException;
 
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
@@ -33,6 +34,7 @@ class ConfigController extends Controller {
 		private AgentSkillsService $agentSkillsService,
 		private ?string $userId,
 		private IEventDispatcher $eventDispatcher,
+		private ISession $session,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -55,6 +57,10 @@ class ConfigController extends Controller {
 		// managed by McpServersService, which validates them and encrypts their secrets
 		if (array_key_exists(McpServersService::USER_CONFIG_KEY, $values)) {
 			return new DataResponse('MCP servers cannot be set here', Http::STATUS_BAD_REQUEST);
+		}
+		// this folder is always in the scope of the agent, which only the user can change
+		if (array_key_exists('data_folder', $values) && $this->session->get('app_api') === true) {
+			return new DataResponse('External apps cannot change the Assistant folder', Http::STATUS_FORBIDDEN);
 		}
 		foreach ($values as $key => $value) {
 			$this->config->setUserValue($this->userId, Application::APP_ID, $key, $value);

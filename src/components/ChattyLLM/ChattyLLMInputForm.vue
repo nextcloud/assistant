@@ -4,6 +4,7 @@
   -->
 <template>
 	<div class="container" @keydown="onKeydownCancelGeneration">
+		<AgentScopeOnboarding v-if="agentScopeAvailable" />
 		<NcAppNavigation>
 			<template #search>
 				<NcAppNavigationSearch v-model="searchQuery"
@@ -348,6 +349,7 @@ import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
+import AgentScopeOnboarding from '../AgentScope/AgentScopeOnboarding.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
@@ -424,6 +426,7 @@ export default {
 		InputArea,
 		NoSession,
 		WelcomeScreen,
+		AgentScopeOnboarding,
 	},
 
 	mixins: [navAutoCollapse],
@@ -523,6 +526,7 @@ export default {
 			autoTitleEnabled: loadState('assistant', 'chat_auto_title_enabled', true),
 			slowPickup: false,
 			agencyAvailable: loadState('assistant', 'agency_available', false),
+			agentScopeAvailable: loadState('assistant', 'agent_scope_available', false),
 		}
 	},
 
@@ -790,6 +794,7 @@ export default {
 				// also in a response to a check that started before the answer
 				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
 					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
+					session.sessionAgencyRequestId = checkSessionResponseData?.sessionAgencyRequestId
 					// while an answer is generated, the card waits for it
 					session.agencyAnswered = checkSessionResponseData.messageTaskId !== null
 				}
@@ -1612,7 +1617,7 @@ export default {
 			}
 		},
 
-		async newMessage(role, content, timestamp, sessionId, attachments = null, replaceLastMessage = true, agencyConfirm = null) {
+		async newMessage(role, content, timestamp, sessionId, attachments = null, replaceLastMessage = true, agencyConfirm = null, agencyRequestId = null) {
 			try {
 				this.loading.newHumanMessage = true
 				const firstHumanMessage = this.messages.length === 1 && this.messages[0].role === Roles.HUMAN
@@ -1645,7 +1650,7 @@ export default {
 				// only generate a title from a text message, for audio messages the backend
 				// schedules the title generation once it has the transcript
 				const generateTitle = this.autoTitleEnabled && firstHumanMessage && content.trim() !== ''
-				await this.runGenerationTask(sessionId, agencyConfirm, generateTitle)
+				await this.runGenerationTask(sessionId, agencyConfirm, generateTitle, agencyRequestId)
 			} catch (error) {
 				this.loading.newHumanMessage = false
 				// the message, and so an answer to a confirmation card, was not sent
@@ -1682,7 +1687,7 @@ export default {
 			}
 		},
 
-		async runGenerationTask(sessionId, agencyConfirm = null, generateTitle = false) {
+		async runGenerationTask(sessionId, agencyConfirm = null, generateTitle = false, agencyRequestId = null) {
 			const requestSeq = ++this.generationRequestSeq
 			let taskId = null
 			if (generateTitle) {
@@ -1700,6 +1705,7 @@ export default {
 				}
 				if (agencyConfirm !== null) {
 					params.agencyConfirm = agencyConfirm ? 1 : 0
+					params.agencyRequestId = agencyRequestId ?? undefined
 				}
 				this.saveLastSelectedTaskType('chatty-llm')
 				const generationResponse = await axios.get(getChatURL('/generate'), { params })
@@ -1729,6 +1735,14 @@ export default {
 				if (code === 'no_pending_actions') {
 					// confirmed or cancelled elsewhere in the meantime
 					this.dropAgencyActions(sessionId)
+					return
+				}
+				if (code === 'outdated_request') {
+					// the conversation went on elsewhere and waits for other actions to be confirmed now
+					const session = this.sessionById(sessionId)
+					if (session) {
+						session.agencyRequestOutdated = true
+					}
 					return
 				}
 				if (code === 'session_already_thinking') {
@@ -1994,6 +2008,7 @@ export default {
 						this.pollMessageGenerationCancel = null
 						if (sessionId === this.active.id) {
 							this.active.sessionAgencyPendingActions = responseData.sessionAgencyPendingActions
+							this.active.sessionAgencyRequestId = responseData.sessionAgencyRequestId
 							this.active.agencyAnswered = false
 							// update content of previous message if we receive an audio message from the assistant
 							// or if the last human message had an audio attachment
@@ -2267,6 +2282,7 @@ export default {
 
 		async onAgencyAnswer(confirm) {
 			const session = this.active
+			const agencyRequestId = session.sessionAgencyRequestId
 			this.markAgencyAnswered()
 			session.agencyAnswerInFlight = true
 			try {
@@ -2286,12 +2302,33 @@ export default {
 				// this.messages.push({ role, content, timestamp })
 				this.chatContent = ''
 				this.scrollToLastMessage()
-				await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
+				await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm, agencyRequestId)
 			} finally {
 				session.agencyAnswerInFlight = false
 				// a check started while the answer was handled read the actions it answered
 				session.agencyAnswerSeq = (session.agencyAnswerSeq ?? 0) + 1
+				if (session.agencyRequestOutdated) {
+					session.agencyRequestOutdated = false
+					// a session that is not shown is loaded again when it is opened
+					if (this.active === session) {
+						showError(t('assistant', 'This conversation has continued elsewhere. Please check the current request.'))
+						this.reloadConversation()
+					}
+				}
 			}
+		},
+
+		async reloadConversation() {
+			const session = this.active
+			this.allMessagesLoaded = false
+			this.msgCursor = 0
+			this.messages = []
+			await this.fetchMessages()
+			if (this.active !== session) {
+				return
+			}
+			this.scrollToLastMessage()
+			await this.checkSession(session.id, this.isAssignment)
 		},
 
 		markAgencyAnswered() {

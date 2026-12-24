@@ -175,6 +175,7 @@
 					</NcButton>
 				</div>
 			</template>
+			<AgentScopeSettings v-if="agentScope" :initial-state="agentScope" />
 			<McpServersSettings v-if="mcpServers" :initial-state="mcpServers" />
 			<div v-if="contextAgentMcpUrl" class="context-agent-mcp">
 				<h3>{{ t('assistant', 'Nextcloud MCP server') }}</h3>
@@ -213,6 +214,7 @@
 </template>
 
 <script>
+import AgentScopeSettings from './AgentScope/AgentScopeSettings.vue'
 import AssistantIcon from './icons/AssistantIcon.vue'
 import McpServersSettings from './McpServersSettings.vue'
 
@@ -240,6 +242,7 @@ export default {
 	name: 'PersonalSettings',
 
 	components: {
+		AgentScopeSettings,
 		AssistantIcon,
 		McpServersSettings,
 		NcButton,
@@ -265,6 +268,7 @@ export default {
 			rememberedConversations: loadState('assistant', 'rememberedSessions'),
 			agentContent: loadState('assistant', 'agentContent', false),
 			mcpServers: loadState('assistant', 'mcpServers', false),
+			agentScope: loadState('assistant', 'agentScope', false),
 			contextAgentMcpUrl: loadState('assistant', 'contextAgentMcpUrl', null),
 			mcpUrlCopied: false,
 			optionsToSave: {},

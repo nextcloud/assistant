@@ -14,6 +14,7 @@ use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AgencyActionService;
 use OCA\Assistant\Service\AgentMemoriesService;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AgentSkillsService;
 use OCA\Assistant\Service\BadRequestException;
 use OCA\Assistant\Service\ChatService;
@@ -32,6 +33,7 @@ use OCP\Exceptions\AppConfigTypeConflictException;
 use OCP\IAppConfig;
 use OCP\IL10N;
 use OCP\IRequest;
+use OCP\ISession;
 use OCP\IUserManager;
 use OCP\TaskProcessing\Exception\NotFoundException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
@@ -62,6 +64,8 @@ class ChattyLLMController extends OCSController {
 		private AgentSkillsService $agentSkillsService,
 		private AgentMemoriesService $agentMemoriesService,
 		private AgencyActionService $agencyActionService,
+		private AgentScopeService $agentScopeService,
+		private ISession $session,
 	) {
 		parent::__construct($appName, $request);
 	}
@@ -69,6 +73,9 @@ class ChattyLLMController extends OCSController {
 	private function improveAgencyActionNames(array $actions): array {
 		return array_map(function ($action) {
 			if (isset($action->name)) {
+				if ($action->name === AgentScopeService::REQUEST_ACCESS_ACTION) {
+					$action->scopeRequest = $this->describeScopeRequest($action);
+				}
 				$icon = $this->agencyActionService->getActionIcon($action->name);
 				$title = $this->agencyActionService->getActionTitle($action->name);
 				if ($icon !== null) {
@@ -80,6 +87,27 @@ class ChattyLLMController extends OCSController {
 			}
 			return $action;
 		}, $actions);
+	}
+
+	/**
+	 * What confirming a request of the agent for access adds to the scope, or null if it adds nothing
+	 *
+	 * @return array{app: string, appName: string, itemId: ?string, file: ?string, folder: ?string}|null
+	 */
+	private function describeScopeRequest(object $action): ?array {
+		$args = $action->args ?? null;
+		if ($this->userId === null || !is_object($args) || !is_string($args->app ?? null)) {
+			return null;
+		}
+		// what the request stood for when the agent made it, which is what confirming grants
+		if (!property_exists($action, AgentScopeService::RESOLVED_ITEM_KEY)) {
+			return null;
+		}
+		try {
+			return $this->agentScopeService->describeRequest($this->userId, $args->app, $action->{AgentScopeService::RESOLVED_ITEM_KEY});
+		} catch (BadRequestException) {
+			return null;
+		}
 	}
 
 	/**
@@ -495,6 +523,7 @@ class ChattyLLMController extends OCSController {
 	 *
 	 * @param integer $sessionId The session ID
 	 * @param int $agencyConfirm Potential agency sensitive actions confirmation (1: accept, 0: reject)
+	 * @param ?string $agencyRequestId The sessionAgencyRequestId of the actions that are answered. If other actions are pending by now, the answer is refused with the error "outdated_request"
 	 * @return JSONResponse<Http::STATUS_OK, array{taskId: int}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_UNAUTHORIZED|Http::STATUS_BAD_REQUEST|Http::STATUS_NOT_FOUND, array{error: string}, array{}>
 	 * @throws AppConfigTypeConflictException
 	 * @throws DoesNotExistException
@@ -508,9 +537,22 @@ class ChattyLLMController extends OCSController {
 	 */
 	#[NoAdminRequired]
 	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
-	public function generateForSession(int $sessionId, int $agencyConfirm = 0): JSONResponse {
+	public function generateForSession(int $sessionId, int $agencyConfirm = 0, ?string $agencyRequestId = null): JSONResponse {
+		// the user confirming a request of the agent for access is what grants it; an external
+		// app acting for the user confirms nothing here, it could be the agent granting itself access
+		if ($agencyConfirm === 1 && $this->userId !== null && $this->session->get('app_api') !== true) {
+			try {
+				$this->grantRequestedAccess($this->userId, $sessionId, $agencyRequestId);
+			} catch (BadRequestException $e) {
+				return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
+			} catch (InternalException $e) {
+				// going on would have the agent refused again and ask for the same access
+				$this->logger->warning('Could not grant the access the agent asked for', ['exception' => $e]);
+				return new JSONResponse(['error' => $this->l10n->t('Could not grant the access the agent asked for')], Http::STATUS_INTERNAL_SERVER_ERROR);
+			}
+		}
 		try {
-			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, $agencyConfirm);
+			$taskId = $this->chatService->scheduleMessageGeneration($this->userId, $sessionId, $agencyConfirm, agencyRequestId: $agencyRequestId);
 		} catch (InternalException $e) {
 			$this->logger->warning('Failed to schedule message generation', ['exception' => $e]);
 			return new JSONResponse(['error' => $this->l10n->t('Failed to schedule message generation')], Http::STATUS_INTERNAL_SERVER_ERROR);
@@ -523,6 +565,31 @@ class ChattyLLMController extends OCSController {
 		}
 
 		return new JSONResponse(['taskId' => $taskId]);
+	}
+
+	/**
+	 * @throws BadRequestException
+	 * @throws InternalException
+	 */
+	private function grantRequestedAccess(string $userId, int $sessionId, ?string $agencyRequestId): void {
+		try {
+			$session = $this->sessionMapper->getUserSession($userId, $sessionId);
+		} catch (DoesNotExistException|MultipleObjectsReturnedException $e) {
+			// scheduling the generation reports the session
+			$this->logger->debug('Could not read the pending actions of session ' . $sessionId, ['exception' => $e]);
+			return;
+		} catch (\OCP\DB\Exception $e) {
+			throw new InternalException(previous: $e);
+		}
+		if ($session->isAgencyRequestOutdated($agencyRequestId)) {
+			throw new BadRequestException('outdated_request');
+		}
+		$pendingActions = $session->getAgencyPendingActions();
+		$actions = $pendingActions === null ? null : json_decode($pendingActions, true);
+		if (!is_array($actions)) {
+			return;
+		}
+		$this->agentScopeService->grantRequestedAccess($userId, array_values($actions));
 	}
 
 	/**
@@ -636,6 +703,7 @@ class ChattyLLMController extends OCSController {
 				$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
 				$jsonMessage = $message->jsonSerialize();
 				$session = $this->sessionMapper->getUserSession($this->userId, $sessionId);
+				$jsonMessage['sessionAgencyRequestId'] = $session->getAgencyRequestId();
 				$jsonMessage['sessionAgencyPendingActions'] = $session->getAgencyPendingActions();
 				if ($jsonMessage['sessionAgencyPendingActions'] !== null) {
 					$jsonMessage['sessionAgencyPendingActions'] = json_decode($jsonMessage['sessionAgencyPendingActions']);
@@ -726,6 +794,7 @@ class ChattyLLMController extends OCSController {
 			'sessionTitle' => $session->getTitle(),
 			'is_remembered' => $session->getIsRemembered(),
 			'sessionAgencyPendingActions' => $p,
+			'sessionAgencyRequestId' => $session->getAgencyRequestId(),
 		];
 		if (!empty($messageTasks)) {
 			$task = array_pop($messageTasks);
