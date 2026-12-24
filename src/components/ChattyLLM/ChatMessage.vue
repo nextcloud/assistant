@@ -3,7 +3,7 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div v-if="message.content || message.reasoning || streamedMessageContent || parsedSources.length || hasAttachments"
+	<div v-if="message.content || message.reasoning || streamedMessageContent || toolIds.length || hasAttachments"
 		class="message"
 		@mouseover="showMessageActions = true"
 		@mouseleave="showMessageActions = false">
@@ -34,29 +34,6 @@
 				<div class="message__header__role__name">
 					{{ message.role === 'human' ? displayName : t('assistant', 'Nextcloud Assistant') }}
 				</div>
-				<div style="display: flex; gap: 5px">
-					<NcPopover v-if="parsedSources.length && !streaming">
-						<template #trigger>
-							<NcButton
-								:aria-label="t('assistant', 'Information sources & actions')"
-								:title="t('assistant', 'Information sources & actions')">
-								<template #icon>
-									<ToolInformationIcon :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<template #default>
-							<div class="toolinfo_popover_inner">
-								<h6>{{ t('assistant', 'Information sources & actions') }}</h6>
-								<ul>
-									<li v-for="source in parsedSources" :key="source">
-										{{ source }}
-									</li>
-								</ul>
-							</div>
-						</template>
-					</NcPopover>
-				</div>
 			</div>
 			<NcDateTime class="message__header__timestamp" :timestamp="new Date((message?.timestamp ?? 0) * 1000)" :ignore-seconds="true" />
 		</div>
@@ -83,20 +60,18 @@
 				:references="reasoningReferences"
 				:autolink="true" />
 		</div>
-		<div v-else-if="streaming && !streamedMessageContent" class="message__streamed-reasoning">
+		<div v-else-if="streaming && !streamedMessageContent && !toolIds.length" class="message__streamed-reasoning">
 			<NcChip :text="t('assistant', 'Reasoning…')"
 				no-close
-				:variant="!parsedSources.length ? 'primary' : 'secondary'"
+				variant="primary"
 				style="display: block; margin-bottom: 0.5em;" />
 		</div>
-		<div v-if="streaming" class="message__streamed-sources">
-			<NcChip v-for="(source, index) in parsedSources"
-				:key="source"
-				:text="source"
-				no-close
-				:variant="index === parsedSources.length - 1 ? 'primary' : 'secondary'"
-				style="display: block; margin-bottom: 0.5em;" />
-		</div>
+		<ToolSteps v-if="toolIds.length"
+			class="message__tool-steps"
+			:sources="toolIds"
+			:information-source-names="informationSourceNames"
+			:streaming="streaming"
+			:in-progress="streaming && !streamedMessageContent" />
 		<NcRichText class="message__content"
 			:text="streaming ? streamedMessageContent : message.content"
 			:use-extended-markdown="true"
@@ -128,7 +103,6 @@ import AssistantIcon from '../icons/AssistantIcon.vue'
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import NcDateTime from '@nextcloud/vue/components/NcDateTime'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
-import NcPopover from '@nextcloud/vue/components/NcPopover'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcChip from '@nextcloud/vue/components/NcChip'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -136,7 +110,7 @@ import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import MessageActions from './MessageActions.vue'
 import AudioDisplay from '../fields/AudioDisplay.vue'
-import { ToolInformationIcon } from '../icons/aliases.js'
+import ToolSteps from './ToolSteps.vue'
 import ChevronRightSymbol from '@material-symbols/svg-700/outlined/chevron_right.svg?raw'
 
 import { getCurrentUser } from '@nextcloud/auth'
@@ -161,13 +135,12 @@ export default {
 		NcDateTime,
 		NcLoadingIcon,
 		NcRichText,
-		NcPopover,
 		NcButton,
 		NcIconSvgWrapper,
-		ToolInformationIcon,
 
 		MessageActions,
 		NcChip,
+		ToolSteps,
 	},
 
 	props: {
@@ -235,13 +208,17 @@ export default {
 	},
 
 	computed: {
-		parsedSources() {
+		toolIds() {
 			if (!this.message.sources || ['', '[]'].includes(this.message.sources)) {
 				return []
 			}
-			let parsedSources = JSON.parse(this.message.sources)
-			parsedSources = parsedSources.map((source) => this.getSourceString(source))
-			return [...new Set(parsedSources)]
+			try {
+				const sources = JSON.parse(this.message.sources)
+				return Array.isArray(sources) ? sources.filter(source => typeof source === 'string') : []
+			} catch (error) {
+				console.error('Failed to parse the sources of a message', error)
+				return []
+			}
 		},
 		hasAttachments() {
 			return this.message.attachments?.length > 0
@@ -322,12 +299,6 @@ export default {
 					})
 			}
 		},
-		getSourceString(source) {
-			if (source.startsWith('mcp_')) {
-				return t('assistant', 'MCP server: {tool_id}', { tool_id: source.substring('mcp_'.length) })
-			}
-			return this.informationSourceNames[source] ? this.informationSourceNames[source] : source
-		},
 		toViewerPath(path) {
 			// `/userId/files/foo` -> `/foo` (Viewer expects a user-files-relative path)
 			const match = /^\/[^/]+\/files(\/.*)$/.exec(path)
@@ -402,7 +373,7 @@ export default {
 		}
 	}
 
-	&__streamed-sources,
+	&__tool-steps,
 	&__streamed-reasoning,
 	&__reasoning {
 		margin-left: 2.6em;
@@ -460,19 +431,6 @@ export default {
 		flex-direction: row;
 		flex-wrap: wrap;
 		gap: 0.5em;
-	}
-}
-</style>
-
-<style lang="scss">
-.toolinfo_popover_inner {
-	margin: 12px;
-	h6 {
-		margin: 2px;
-	}
-	ul {
-		list-style-type: disc;
-		padding-left: 18px;
 	}
 }
 </style>
