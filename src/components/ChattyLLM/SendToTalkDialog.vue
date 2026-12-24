@@ -58,8 +58,27 @@ import { getTalkAttachmentFolder } from '../../utils.js'
 
 // see the Talk and files_sharing APIs
 const TALK_ROOM_TYPE_CHANGELOG = 4
+const TALK_PERMISSION_LOBBY_IGNORE = 8
 const TALK_PERMISSION_CHAT = 128
+const TALK_LOBBY_NONE = 0
+const TALK_MODERATOR_TYPES = [1, 2, 6]
 const SHARE_TYPE_ROOM = 10
+
+/**
+ * Talk only accepts a shared file in a local conversation in which the user can chat and is not held in the lobby
+ *
+ * @param {object} room A conversation from the Talk API
+ * @return {boolean} Whether a file can be shared in the conversation
+ */
+function acceptsFileShare(room) {
+	return room.type !== TALK_ROOM_TYPE_CHANGELOG
+		&& !room.remoteServer
+		&& !room.readOnly
+		&& (room.permissions & TALK_PERMISSION_CHAT) !== 0
+		&& (room.lobbyState === TALK_LOBBY_NONE
+			|| TALK_MODERATOR_TYPES.includes(room.participantType)
+			|| (room.permissions & TALK_PERMISSION_LOBBY_IGNORE) !== 0)
+}
 
 export default {
 	name: 'SendToTalkDialog',
@@ -95,9 +114,7 @@ export default {
 		try {
 			const response = await axios.get(generateOcsUrl('/apps/spreed/api/v4/room'))
 			this.conversations = response.data.ocs.data
-				.filter(room => room.type !== TALK_ROOM_TYPE_CHANGELOG
-					&& !room.readOnly
-					&& (room.permissions & TALK_PERMISSION_CHAT) !== 0)
+				.filter(acceptsFileShare)
 				.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0))
 				.map(room => ({ token: room.token, displayName: room.displayName }))
 		} catch (error) {
