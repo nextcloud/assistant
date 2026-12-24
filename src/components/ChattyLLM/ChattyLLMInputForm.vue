@@ -1146,8 +1146,11 @@ export default {
 				const link = document.createElement('a')
 				link.href = url
 				link.download = fileName
+				// Some browsers only download from a link in the document, and read the blob after the click handler
+				document.body.appendChild(link)
 				link.click()
-				URL.revokeObjectURL(url)
+				link.remove()
+				setTimeout(() => URL.revokeObjectURL(url), 1000)
 			} catch (error) {
 				console.error('onDownloadSession error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
