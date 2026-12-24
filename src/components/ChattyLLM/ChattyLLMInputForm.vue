@@ -197,6 +197,12 @@
 							</template>
 							{{ t('assistant', 'Copy as Markdown') }}
 						</NcActionButton>
+						<NcActionButton v-if="talkAvailable" @click="sendToTalkSessionId = active.id">
+							<template #icon>
+								<ForumOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Send to Talk…') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -327,6 +333,9 @@
 				</NcButton>
 			</template>
 		</NcDialog>
+		<SendToTalkDialog v-if="sendToTalkSessionId !== null"
+			:session-id="sendToTalkSessionId"
+			@close="sendToTalkSessionId = null" />
 	</div>
 </template>
 
@@ -341,6 +350,7 @@ import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline
 import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
 import DownloadOutlineIcon from 'vue-material-design-icons/DownloadOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
+import ForumOutlineIcon from 'vue-material-design-icons/ForumOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -364,6 +374,7 @@ import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
+import SendToTalkDialog from './SendToTalkDialog.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
@@ -385,7 +396,7 @@ import {
 } from '../../assistant.js'
 
 import navAutoCollapse from '../../mixins/navAutoCollapse.js'
-import { isTemporaryRequestError, requestBrowserNotificationPermission } from '../../utils.js'
+import { getTalkAttachmentFolder, isTemporaryRequestError, requestBrowserNotificationPermission } from '../../utils.js'
 
 // future: type (text, image, file, etc), attachments, etc support
 
@@ -417,6 +428,7 @@ export default {
 		FileExportOutlineIcon,
 		DownloadOutlineIcon,
 		ContentCopyIcon,
+		ForumOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -440,6 +452,7 @@ export default {
 		EditableTextField,
 		InputArea,
 		NoSession,
+		SendToTalkDialog,
 		WelcomeScreen,
 	},
 
@@ -528,6 +541,8 @@ export default {
 			msgLimit: 20,
 			titleActionsOpen: false,
 			editingTitle: false,
+			talkAvailable: getTalkAttachmentFolder() !== null,
+			sendToTalkSessionId: null,
 			pollMessageGenerationTimerId: null,
 			pollMessageGenerationCancel: null,
 			// title generation polls by task ID, shared between their trackers

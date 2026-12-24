@@ -1,0 +1,170 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+<template>
+	<NcDialog :name="t('assistant', 'Send to Talk')"
+		:open="true"
+		:container="null"
+		size="small"
+		@update:open="onUpdateOpen">
+		<div class="send-to-talk">
+			<p class="send-to-talk__description">
+				{{ t('assistant', 'The chat session is saved as a Markdown file in your Talk attachments folder and shared in the Talk conversation you choose.') }}
+			</p>
+			<NcSelect v-model="selected"
+				:input-label="t('assistant', 'Talk conversation')"
+				:options="conversations"
+				label="displayName"
+				:loading="loadingConversations"
+				:disabled="sending"
+				:placeholder="t('assistant', 'Choose a conversation')"
+				:clearable="false" />
+			<NcNoteCard v-if="loadError" type="error">
+				{{ t('assistant', 'Could not load your Talk conversations') }}
+			</NcNoteCard>
+		</div>
+		<template #actions>
+			<NcButton variant="tertiary"
+				:disabled="sending"
+				@click="$emit('close')">
+				{{ t('assistant', 'Cancel') }}
+			</NcButton>
+			<NcButton variant="primary"
+				:disabled="selected === null || sending"
+				@click="send">
+				<template v-if="sending" #icon>
+					<NcLoadingIcon :size="20" />
+				</template>
+				{{ t('assistant', 'Send') }}
+			</NcButton>
+		</template>
+	</NcDialog>
+</template>
+
+<script>
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcDialog from '@nextcloud/vue/components/NcDialog'
+import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+
+import axios from '@nextcloud/axios'
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { getClient, getDefaultPropfind, getRootPath, resultToNode } from '@nextcloud/files/dav'
+import { generateOcsUrl } from '@nextcloud/router'
+
+import { getTalkAttachmentFolder } from '../../utils.js'
+
+// see the Talk and files_sharing APIs
+const TALK_ROOM_TYPE_CHANGELOG = 4
+const TALK_PERMISSION_CHAT = 128
+const SHARE_TYPE_ROOM = 10
+
+export default {
+	name: 'SendToTalkDialog',
+
+	components: {
+		NcButton,
+		NcDialog,
+		NcLoadingIcon,
+		NcNoteCard,
+		NcSelect,
+	},
+
+	props: {
+		sessionId: {
+			type: Number,
+			required: true,
+		},
+	},
+
+	emits: ['close'],
+
+	data() {
+		return {
+			conversations: [],
+			selected: null,
+			loadingConversations: true,
+			loadError: false,
+			sending: false,
+		}
+	},
+
+	async mounted() {
+		try {
+			const response = await axios.get(generateOcsUrl('/apps/spreed/api/v4/room'))
+			this.conversations = response.data.ocs.data
+				.filter(room => room.type !== TALK_ROOM_TYPE_CHANGELOG
+					&& !room.readOnly
+					&& (room.permissions & TALK_PERMISSION_CHAT) !== 0)
+				.sort((a, b) => (b.lastActivity ?? 0) - (a.lastActivity ?? 0))
+				.map(room => ({ token: room.token, displayName: room.displayName }))
+		} catch (error) {
+			console.error('Talk conversations error:', error)
+			this.loadError = true
+		} finally {
+			this.loadingConversations = false
+		}
+	},
+
+	methods: {
+		onUpdateOpen(open) {
+			if (!open && !this.sending) {
+				this.$emit('close')
+			}
+		},
+
+		/**
+		 * @return {Promise<number>} The file ID of the user's Talk attachments folder, which is created if needed
+		 */
+		async getAttachmentFolderId() {
+			const client = getClient()
+			const davPath = getRootPath() + getTalkAttachmentFolder()
+			if (!await client.exists(davPath)) {
+				await client.createDirectory(davPath, { recursive: true })
+			}
+			const { data } = await client.stat(davPath, { details: true, data: getDefaultPropfind() })
+			return resultToNode(data).fileid
+		},
+
+		async send() {
+			const conversation = this.selected
+			this.sending = true
+			try {
+				const folderId = await this.getAttachmentFolderId()
+				const exportResponse = await axios.post(
+					generateOcsUrl('/apps/assistant/chat/sessions/{sessionId}/export', { sessionId: this.sessionId }),
+					{ folderId },
+				)
+				await axios.post(generateOcsUrl('/apps/files_sharing/api/v1/shares'), {
+					shareType: SHARE_TYPE_ROOM,
+					shareWith: conversation.token,
+					path: exportResponse.data.path,
+				})
+				showSuccess(t('assistant', 'Chat session sent to "{conversation}"', { conversation: conversation.displayName }))
+				this.$emit('close')
+			} catch (error) {
+				console.error('Send to Talk error:', error)
+				showError(error?.response?.data?.ocs?.meta?.message
+					|| error?.response?.data?.error
+					|| t('assistant', 'Could not send the chat session to Talk'))
+			} finally {
+				this.sending = false
+			}
+		},
+	},
+}
+</script>
+
+<style lang="scss" scoped>
+.send-to-talk {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--default-grid-baseline) * 3);
+
+	&__description {
+		color: var(--color-text-maxcontrast);
+	}
+}
+</style>
