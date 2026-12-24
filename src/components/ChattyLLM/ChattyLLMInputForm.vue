@@ -191,7 +191,7 @@
 							</template>
 							{{ t('assistant', 'Download as Markdown') }}
 						</NcActionButton>
-						<NcActionButton @click="onCopySessionMarkdown">
+						<NcActionButton v-if="clipboardAvailable" @click="onCopySessionMarkdown">
 							<template #icon>
 								<ContentCopyIcon :size="20" />
 							</template>
@@ -542,6 +542,8 @@ export default {
 			titleActionsOpen: false,
 			editingTitle: false,
 			talkAvailable: getTalkAttachmentFolder() !== null,
+			// The clipboard API is only available in a secure context
+			clipboardAvailable: !!navigator.clipboard,
 			sendToTalkSessionId: null,
 			pollMessageGenerationTimerId: null,
 			pollMessageGenerationCancel: null,
