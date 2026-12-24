@@ -5,6 +5,7 @@
 
 import { generateOcsUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
+import { loadState } from '@nextcloud/initial-state'
 
 import { PLAYLIST_MIME_TYPES } from './constants.js'
 
@@ -123,4 +124,15 @@ export async function requestBrowserNotificationPermission() {
 		return false
 	}
 	return permission === 'granted'
+}
+
+/**
+ * @return {string|null} The current user's Talk attachments folder, null when Talk is not available or does not allow attachments
+ */
+export function getTalkAttachmentFolder() {
+	const attachments = loadState('core', 'capabilities', {})?.spreed?.config?.attachments
+	if (!attachments?.allowed) {
+		return null
+	}
+	return attachments.folder || '/Talk'
 }
