@@ -19,11 +19,11 @@
 			:use-extended-markdown="true"
 			:autolink="true"
 			@dblclick="enterEditMode" />
-		<NcRichContenteditable
+		<PlainTextEditor
 			v-else
 			:id="id"
 			ref="input"
-			:model-value="editorValue"
+			:model-value="value ?? ''"
 			:link-autocomplete="false"
 			:multiline="isMobile"
 			:maxlength="maxLength"
@@ -32,7 +32,7 @@
 			:placeholder="placeholder"
 			:title="title"
 			@submit="hasValue && $emit('submit', $event)"
-			@update:model-value="onEditorUpdate"
+			@update:model-value="$emit('update:value', $event)"
 			@blur="onEditableBlur" />
 		<div v-if="isOutput && hasValue"
 			class="output-buttons">
@@ -83,9 +83,10 @@ import WrenchOutlineIcon from 'vue-material-design-icons/WrenchOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 import { NcLoadingIcon } from '@nextcloud/vue'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
+
+import PlainTextEditor from './PlainTextEditor.vue'
 
 import isMobile from '../../mixins/isMobile.js'
 
@@ -93,7 +94,6 @@ import axios from '@nextcloud/axios'
 import { getFilePickerBuilder, showError } from '@nextcloud/dialogs'
 import { generateOcsUrl } from '@nextcloud/router'
 import { VALID_TEXT_MIME_TYPES, MAX_TEXT_INPUT_LENGTH } from '../../constants.js'
-import { richEditorHtmlToText } from '../../utils.js'
 
 const picker = (callback, target) => getFilePickerBuilder(t('assistant', 'Choose a text file'))
 	.setMimeTypeFilter(VALID_TEXT_MIME_TYPES)
@@ -111,10 +111,10 @@ export default {
 	name: 'TextInput',
 
 	components: {
-		NcRichContenteditable,
 		NcRichText,
 		NcButton,
 		NcLoadingIcon,
+		PlainTextEditor,
 		FileDocumentOutlineIcon,
 		ClipboardCheckOutlineIcon,
 		ContentCopyIcon,
@@ -173,24 +173,10 @@ export default {
 			copied: false,
 			isEditing: false,
 			maxLength: MAX_TEXT_INPUT_LENGTH,
-			editorRawValue: null,
-			editorTextValue: null,
-			editableMissingWarned: false,
 		}
 	},
 
 	computed: {
-		editorValue() {
-			if (this.editorTextValue !== null && (this.value ?? '').trim() === this.editorTextValue.trim()) {
-				return this.editorRawValue
-			}
-			// NcRichContenteditable un-escapes &amp; when rendering, so a literal "&lt;" would show as "<"
-			// FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
-			// Remove together with richEditorHtmlToText once fixed, or every "&" would show as "&amp;"
-			// The editor's maxlength hint and its Enter to submit count this escaped string; the limit that
-			// applies (limitLabel, canSubmit of the form) counts the decoded value
-			return (this.value ?? '').replace(/&/g, '&amp;')
-		},
 		formattedValue() {
 			if (this.value) {
 				return this.value.trim()
@@ -209,12 +195,7 @@ export default {
 	},
 
 	watch: {
-		value(newValue) {
-			// The editor's own value is only echoed back while value still answers its last update
-			if (this.editorTextValue !== null && (newValue ?? '').trim() !== this.editorTextValue.trim()) {
-				this.editorRawValue = null
-				this.editorTextValue = null
-			}
+		value() {
 			if (!this.streaming()) {
 				return
 			}
@@ -235,18 +216,6 @@ export default {
 	},
 
 	methods: {
-		onEditorUpdate(rawValue) {
-			const editable = this.$refs.input?.$refs?.contenteditable
-				?? this.$refs.input?.$el?.querySelector?.('[contenteditable]')
-			if (!editable && !this.editableMissingWarned) {
-				this.editableMissingWarned = true
-				console.warn('[Assistant] Editable element of NcRichContenteditable not found, HTML entities in the value are not decoded')
-			}
-			const text = editable ? richEditorHtmlToText(editable.innerHTML) : rawValue
-			this.editorRawValue = rawValue
-			this.editorTextValue = text
-			this.$emit('update:value', text)
-		},
 		async onChooseFile() {
 			await picker(this.parseChosenFile).pick()
 		},
@@ -290,8 +259,6 @@ export default {
 			if (!this.isOutput) {
 				return
 			}
-			this.editorRawValue = null
-			this.editorTextValue = null
 			this.isEditing = true
 			this.$nextTick(() => {
 				const ref = this.$refs.input
