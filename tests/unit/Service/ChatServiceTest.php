@@ -605,6 +605,7 @@ class ChatServiceTest extends TestCase {
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
 			'deleteSessionMessage' => fn () => $this->service->deleteSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'exportSession' => fn () => $this->service->exportSession(self::TEST_USER, $sessionId, 0),
+			'getSessionExport' => fn () => $this->service->getSessionExport(self::TEST_USER, $sessionId),
 			'getSessionMessage' => fn () => $this->service->getSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'getSessionMessages' => fn () => $this->service->getSessionMessages(self::TEST_USER, $sessionId),
 			'regenerateMessage' => fn () => $this->service->regenerateMessage(self::TEST_USER, $sessionId, $messageId),
