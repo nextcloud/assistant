@@ -80,6 +80,20 @@ class PersonalAgentMapper extends QBMapper {
 	}
 
 	/**
+	 * Lock the agent row until the transaction ends, without changing it, so that what is
+	 * read afterwards stays as it is for the rest of the transaction
+	 *
+	 * @throws Exception
+	 */
+	public function lock(int $id): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update($this->getTableName())
+			->set('is_unrestricted', 'is_unrestricted')
+			->where($qb->expr()->eq('id', $qb->createPositionalParameter($id, IQueryBuilder::PARAM_INT)));
+		$qb->executeStatement();
+	}
+
+	/**
 	 * Delete the agents of a user together with their scope
 	 *
 	 * @throws Exception

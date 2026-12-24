@@ -88,6 +88,30 @@ class ChattyLLMControllerTest extends TestCase {
 		self::assertSame(Http::STATUS_OK, $response->getStatus());
 	}
 
+	public function testConfirmingTheShownRequestGrantsIt(): void {
+		$actions = [['name' => 'request_access', 'args' => ['app' => 'deck', 'item' => 'board:1']]];
+		$this->givenPendingActions($actions);
+		$this->sessionMapper->method('exists')->willReturn(true);
+		$requestId = $this->controller->checkSession(42)->getData()['sessionAgencyRequestId'];
+		$this->agentScopeService->expects(self::once())->method('grantRequestedAccess')->with('alice', $actions);
+
+		$response = $this->controller->generateForSession(42, 1, $requestId);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+	}
+
+	public function testConfirmingAnEarlierRequestGrantsNothing(): void {
+		$earlier = Session::fromRow(['id' => 42, 'user_id' => 'alice', 'agency_pending_actions' => json_encode([['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'file:1']]])]);
+		$this->givenPendingActions([['name' => 'request_access', 'args' => ['app' => 'files', 'item' => 'folder:2']]]);
+		$this->agentScopeService->expects(self::never())->method('grantRequestedAccess');
+		$this->chatService->expects(self::never())->method('scheduleMessageGeneration');
+
+		$response = $this->controller->generateForSession(42, 1, $earlier->getAgencyRequestId());
+
+		self::assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
+		self::assertSame(['error' => 'outdated_request'], $response->getData());
+	}
+
 	public function testAFailedGrantDoesNotScheduleTheGeneration(): void {
 		$session = Session::fromRow(['id' => 42, 'user_id' => 'alice', 'agency_pending_actions' => json_encode([['name' => 'request_access', 'args' => ['app' => 'deck']]])]);
 		$this->sessionMapper->method('getUserSession')->willReturn($session);

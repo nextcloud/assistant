@@ -322,15 +322,19 @@ class AgentScopeService {
 		}
 
 		try {
-			if ($itemId === null) {
-				$this->agentScopeMapper->deleteByAgentId($agentId, $app);
-				return;
-			}
-			foreach ($this->agentScopeMapper->getByAgentIdAndApp($agentId, $app) as $entry) {
-				if ($entry->getItemId() === $itemId) {
-					$this->agentScopeMapper->delete($entry);
+			$this->atomic(function () use ($agentId, $app, $itemId): void {
+				// an item that is being created meanwhile is added either before this or not at all
+				$this->personalAgentMapper->lock($agentId);
+				if ($itemId === null) {
+					$this->agentScopeMapper->deleteByAgentId($agentId, $app);
+					return;
 				}
-			}
+				foreach ($this->agentScopeMapper->getByAgentIdAndApp($agentId, $app) as $entry) {
+					if ($entry->getItemId() === $itemId) {
+						$this->agentScopeMapper->delete($entry);
+					}
+				}
+			}, $this->db);
 		} catch (Exception $e) {
 			throw new InternalException(previous: $e);
 		}
@@ -406,11 +410,15 @@ class AgentScopeService {
 			return;
 		}
 		try {
-			if (!$this->isInScope($userId, $agent->getId(), $app, self::NEW_ITEM)) {
-				throw new BadRequestException($this->l10n->t('The agent may not create items in this app'));
-			}
-			$this->addToScope($userId, $agent->getId(), $app, $itemId);
-		} catch (NotFoundException $e) {
+			$this->atomic(function () use ($userId, $agent, $app, $itemId): void {
+				// the user may be taking the app out of the scope at the same time
+				$this->personalAgentMapper->lock($agent->getId());
+				if (!$this->isInScope($userId, $agent->getId(), $app, self::NEW_ITEM)) {
+					throw new BadRequestException($this->l10n->t('The agent may not create items in this app'));
+				}
+				$this->addToScope($userId, $agent->getId(), $app, $itemId);
+			}, $this->db);
+		} catch (NotFoundException|Exception $e) {
 			throw new InternalException(previous: $e);
 		}
 	}
@@ -676,7 +684,7 @@ class AgentScopeService {
 
 	/**
 	 * The file or folder at a path; for one that does not exist yet the closest folder above it,
-	 * or null with $mustExist
+	 * or null with $mustExist or if there is a file in its way
 	 */
 	private function getNodeByPath(string $userId, string $path, bool $mustExist = false): ?Node {
 		try {
@@ -686,12 +694,14 @@ class AgentScopeService {
 			return null;
 		}
 		$path = '/' . trim($path, '/');
+		$requestedPath = $path;
 		if (in_array('..', explode('/', $path), true)) {
 			return null;
 		}
 		while ($path !== '/') {
 			try {
-				return $userFolder->get($path);
+				$node = $userFolder->get($path);
+				return $path === $requestedPath || $node instanceof Folder ? $node : null;
 			} catch (FilesNotFoundException) {
 				if ($mustExist) {
 					return null;

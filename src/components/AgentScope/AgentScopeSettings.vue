@@ -190,7 +190,7 @@ export default {
 				: [...this.expandedApps, app]
 		},
 		getItemLabel(app, item) {
-			if (item.itemId.startsWith('file:')) {
+			if (app.id === 'files' && item.itemId.startsWith('file:')) {
 				return item.name ?? t('assistant', 'File not found')
 			}
 			if (app.itemType === 'folder') {
@@ -235,6 +235,21 @@ export default {
 			this.isUnrestricted = scope.isUnrestricted
 			this.entries = scope.entries
 		},
+		/**
+		 * Show what is stored after a change failed, as it may have been stored nevertheless
+		 *
+		 * @return {Promise<boolean>} whether the scope could be loaded
+		 */
+		async reloadScope() {
+			try {
+				const response = await axios.get(this.getScopeUrl())
+				this.applyScope(response.data.ocs.data)
+				return true
+			} catch (error) {
+				console.error('Could not reload the scope', error)
+				return false
+			}
+		},
 		async setUnrestricted(isUnrestricted) {
 			const previous = this.isUnrestricted
 			// set first and taken back on failure, so that the radio buttons follow
@@ -245,9 +260,11 @@ export default {
 				const response = await axios.put(this.getScopeUrl(), { isUnrestricted })
 				this.applyScope(response.data.ocs.data)
 			} catch (error) {
-				this.isUnrestricted = previous
 				console.error('Could not change what the assistant can access', error)
 				showError(error?.response?.data?.ocs?.data?.error ?? t('assistant', 'Could not change the scope'))
+				if (!await this.reloadScope()) {
+					this.isUnrestricted = previous
+				}
 			} finally {
 				this.saving = false
 			}
@@ -260,6 +277,7 @@ export default {
 			} catch (error) {
 				console.error('Could not remove from the scope', error)
 				showError(error?.response?.data?.ocs?.data?.error ?? t('assistant', 'Could not change the scope'))
+				await this.reloadScope()
 			} finally {
 				this.saving = false
 			}
@@ -299,6 +317,7 @@ export default {
 			} catch (error) {
 				console.error('Could not add to the scope', error)
 				showError(error?.response?.data?.ocs?.data?.error ?? t('assistant', 'Could not change the scope'))
+				await this.reloadScope()
 			} finally {
 				this.saving = false
 			}

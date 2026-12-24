@@ -324,6 +324,17 @@ class AgentScopeServiceTest extends TestCase {
 		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:/new/plan.md'));
 	}
 
+	public function testAPathBelowAFileIsNotInScope(): void {
+		$this->givenAgent($this->makeAgent());
+		$this->givenScope('files', ['file:12']);
+		$file = $this->makeFile(12, '/user1/files/plan.pdf', $this->userFolder);
+		$this->userFolder->method('get')->willReturnCallback(
+			static fn (string $path) => $path === '/plan.pdf' ? $file : throw new FilesNotFoundException());
+
+		$this->assertTrue($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:/plan.pdf'));
+		$this->assertFalse($this->service->isInScope(self::USER, self::AGENT_ID, 'files', 'path:/plan.pdf/new.txt'));
+	}
+
 	public function testALongPathCanBeChecked(): void {
 		$path = '/' . str_repeat('Документы/', 100) . 'план.md';
 		$this->givenAgent($this->makeAgent());
@@ -701,6 +712,44 @@ class AgentScopeServiceTest extends TestCase {
 
 		$this->expectException(BadRequestException::class);
 		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
+	}
+
+	public function testACreatedItemIsRejectedWhenTheAppIsRemovedMeanwhile(): void {
+		$agent = $this->makeAgent();
+		$this->personalAgentMapper->method('getByUserId')->willReturn($agent);
+		$this->givenAgent($agent);
+		$newEntry = new AgentScope();
+		$newEntry->setAgentId(self::AGENT_ID);
+		$newEntry->setApp('deck');
+		$newEntry->setItemId('new');
+		$entries = [$newEntry];
+		// waiting for the lock lets the removal finish first
+		$this->personalAgentMapper->expects($this->once())->method('lock')->with(self::AGENT_ID)
+			->willReturnCallback(function () use (&$entries): void {
+				$entries = [];
+			});
+		$this->agentScopeMapper->method('getByAgentIdAndApp')->willReturnCallback(function () use (&$entries): array {
+			return $entries;
+		});
+		$this->agentScopeMapper->expects($this->never())->method('insert');
+
+		$this->expectException(BadRequestException::class);
+		$this->service->addCreatedItem(self::USER, 'deck', 'board:12');
+	}
+
+	public function testRemovingLocksTheAgentFirst(): void {
+		$this->givenAgent($this->makeAgent());
+		$locked = false;
+		$this->personalAgentMapper->expects($this->once())->method('lock')->with(self::AGENT_ID)
+			->willReturnCallback(function () use (&$locked): void {
+				$locked = true;
+			});
+		$this->agentScopeMapper->expects($this->once())->method('deleteByAgentId')->with(self::AGENT_ID, 'deck')
+			->willReturnCallback(function () use (&$locked): void {
+				$this->assertTrue($locked);
+			});
+
+		$this->service->removeFromScope(self::USER, self::AGENT_ID, 'deck', null);
 	}
 
 	public function testAddingToTheScopeOfAnotherUserIsRejected(): void {

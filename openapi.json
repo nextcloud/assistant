@@ -125,7 +125,8 @@
                     {
                         "type": "object",
                         "required": [
-                            "sessionAgencyPendingActions"
+                            "sessionAgencyPendingActions",
+                            "sessionAgencyRequestId"
                         ],
                         "properties": {
                             "sessionAgencyPendingActions": {
@@ -133,6 +134,10 @@
                                 "additionalProperties": {
                                     "type": "object"
                                 }
+                            },
+                            "sessionAgencyRequestId": {
+                                "type": "string",
+                                "nullable": true
                             }
                         }
                     }
@@ -287,6 +292,7 @@
                     "titleTaskId",
                     "sessionTitle",
                     "sessionAgencyPendingActions",
+                    "sessionAgencyRequestId",
                     "is_remembered"
                 ],
                 "properties": {
@@ -310,6 +316,10 @@
                         "additionalProperties": {
                             "type": "object"
                         }
+                    },
+                    "sessionAgencyRequestId": {
+                        "type": "string",
+                        "nullable": true
                     },
                     "is_remembered": {
                         "type": "boolean",
@@ -10951,6 +10961,16 @@
                             "type": "integer",
                             "format": "int64",
                             "default": 0
+                        }
+                    },
+                    {
+                        "name": "agencyRequestId",
+                        "in": "query",
+                        "description": "The sessionAgencyRequestId of the actions that are answered. If other actions are pending by now, the answer is refused with the error \"outdated_request\"",
+                        "schema": {
+                            "type": "string",
+                            "nullable": true,
+                            "default": null
                         }
                     },
                     {
