@@ -174,6 +174,71 @@ class TeamAgentTalkServiceTest extends TestCase {
 	}
 
 	/**
+	 * Stopping the confirmation follow-up of a scheduled task run ends the run:
+	 * leftover pending actions would make the scheduler skip all the next runs.
+	 */
+	public function testStopReactionEndsTheScheduledTaskRun(): void {
+		$this->setAssignmentWithPendingActions();
+		$this->chatService->method('cancelPendingGenerationTasks')->willReturn(1);
+
+		$this->service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
+
+		$this->assertNull($this->session->getAgencyPendingActions());
+		$this->assertNull($this->session->getAgencyConversationToken());
+	}
+
+	/**
+	 * When no generation was cancelled, the actions may still be answered or
+	 * processed: they are kept.
+	 */
+	public function testIgnoredStopReactionKeepsThePendingActions(): void {
+		$this->setAssignmentWithPendingActions();
+		$this->chatService->method('cancelPendingGenerationTasks')->willReturn(0);
+
+		$this->service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
+
+		$this->assertSame('{"actions":[]}', $this->session->getAgencyPendingActions());
+		$this->assertSame('token', $this->session->getAgencyConversationToken());
+	}
+
+	/**
+	 * A normal chat session keeps its conversation when it is stopped: the next
+	 * message goes on with it and drops the pending actions.
+	 */
+	public function testStopReactionKeepsTheConversationOfAChatSession(): void {
+		$this->setAssignmentWithPendingActions();
+		$this->session->setAssignmentId(null);
+		$this->chatService->method('cancelPendingGenerationTasks')->willReturn(1);
+
+		$this->service->handleStopReaction(self::HUMAN_USER_ID, $this->getRoom(), $this->getComment());
+
+		$this->assertSame('token', $this->session->getAgencyConversationToken());
+	}
+
+	/**
+	 * A failed confirmation follow-up ends the scheduled task run like a stopped
+	 * one, also when no seen message is tracked.
+	 */
+	public function testGenerationFailureEndsTheScheduledTaskRun(): void {
+		$this->setAssignmentWithPendingActions();
+		$this->session->setTeamAgentSeenRoomToken(null);
+		$this->session->setTeamAgentSeenCommentId(null);
+		$this->sessionMapper->method('getUserSession')->willReturn($this->session);
+		$this->sessionMapper->expects($this->once())->method('update');
+
+		$this->service->markGenerationFailed(self::TEAM_AGENT_USER_ID, self::SESSION_ID);
+
+		$this->assertNull($this->session->getAgencyPendingActions());
+		$this->assertNull($this->session->getAgencyConversationToken());
+	}
+
+	private function setAssignmentWithPendingActions(): void {
+		$this->session->setAssignmentId(7);
+		$this->session->setAgencyConversationToken('token');
+		$this->session->setAgencyPendingActions('{"actions":[]}');
+	}
+
+	/**
 	 * When nothing is scheduled or running, the stop reaction is ignored so
 	 * that a generation that just completed can still remove its ⏹️ stop
 	 * button.
