@@ -71,15 +71,16 @@ class AgentSkillsService {
 	 * List the skills available to a user, split into the user's own skills and the admin-configured global ones.
 	 * User skills include the file ID of their SKILL.md (null if it disappeared meanwhile).
 	 * Global skills overridden by a user skill of the same name are left out.
+	 * The user's skills whose SKILL.md header cannot be read are listed apart, with what is wrong.
 	 *
-	 * @return array{user: list<array{name: string, description: string, fileId: ?int}>, global: list<array{name: string, description: string}>}
+	 * @return array{user: list<array{name: string, description: string, fileId: ?int}>, global: list<array{name: string, description: string}>, unreadable: list<array{name: string, fileId: int, problem: string, line: ?int, field: ?string}>}
 	 * @throws NotFoundException if the skills folder cannot be resolved
 	 * @throws NotPermittedException if the skills folder cannot be created or read
 	 * @throws RuntimeException if the skills path or its parent exists but is not a folder
 	 * @throws \OC\User\NoUserException if the user does not exist
 	 */
 	public function listSkillsBySource(string $userId): array {
-		[$skillsFolder, $userSkills, $globalSkills] = $this->listUserAndGlobalSkills($userId);
+		[$skillsFolder, $userSkills, $globalSkills, $unreadable] = $this->listUserAndGlobalSkills($userId);
 		$userSkillsWithFileIds = [];
 		foreach ($userSkills as $folderName => $metadata) {
 			try {
@@ -92,34 +93,37 @@ class AgentSkillsService {
 		return [
 			'user' => $userSkillsWithFileIds,
 			'global' => array_values(array_diff_key($globalSkills, $userSkills)),
+			'unreadable' => array_values($unreadable),
 		];
 	}
 
 	/**
-	 * Get the user's skills folder, then the user's skills and the global skills, each indexed by folder name.
+	 * Get the user's skills folder, the user's skills, the global skills and the user's unreadable skills,
+	 * each indexed by folder name.
 	 *
-	 * @return array{0: Folder, 1: array<string, array{name: string, description: string}>, 2: array<string, array{name: string, description: string}>}
+	 * @return array{0: Folder, 1: array<string, array{name: string, description: string}>, 2: array<string, array{name: string, description: string}>, 3: array<string, array{name: string, fileId: int, problem: string, line: ?int, field: ?string}>}
 	 */
 	private function listUserAndGlobalSkills(string $userId): array {
 		$skillsFolder = $this->getSkillsFolder($userId);
-		$userSkills = $this->listSkillsFromFolder($skillsFolder, "skill:$userId:");
+		[$userSkills, $unreadable] = $this->listSkillsFromFolder($skillsFolder, "skill:$userId:");
 
 		$globalFolder = $this->getGlobalSkillsFolder();
 		$globalSkills = $globalFolder === null
 			? []
-			: $this->listSkillsFromFolder($globalFolder, self::GLOBAL_SKILL_CACHE_PREFIX);
-		return [$skillsFolder, $userSkills, $globalSkills];
+			: $this->listSkillsFromFolder($globalFolder, self::GLOBAL_SKILL_CACHE_PREFIX)[0];
+		return [$skillsFolder, $userSkills, $globalSkills, $unreadable];
 	}
 
 	/**
-	 * List metadata for all skills directly under the given folder.
+	 * List metadata for all skills directly under the given folder, and the skills whose header cannot be read.
 	 * Not cached as a whole: whether a SKILL.md can be seen changes with share permissions and settings,
 	 * which do not change any etag. The metadata of each skill is cached.
 	 *
-	 * @return array<string, array{name: string, description: string}> indexed by folder/skill name
+	 * @return array{0: array<string, array{name: string, description: string}>, 1: array<string, array{name: string, fileId: int, problem: string, line: ?int, field: ?string}>} both indexed by folder/skill name
 	 */
 	private function listSkillsFromFolder(Folder $folder, string $skillCacheKeyPrefix): array {
 		$skills = [];
+		$unreadable = [];
 		foreach ($folder->getDirectoryListing() as $node) {
 			if (!$node instanceof Folder) {
 				continue;
@@ -144,17 +148,26 @@ class AgentSkillsService {
 				);
 			} catch (RuntimeException $e) {
 				$this->logger->warning('Failed to read skill metadata for ' . $node->getName() . ': ' . $e->getMessage());
+				if ($e instanceof UnreadableSkillException) {
+					$unreadable[$node->getName()] = [
+						'name' => $node->getName(),
+						'fileId' => $skillFile->getId(),
+						'problem' => $e->problem,
+						'line' => $e->skillLine,
+						'field' => $e->field,
+					];
+				}
 			}
 		}
 
-		return $skills;
+		return [$skills, $unreadable];
 	}
 
 	/**
 	 * Get a single skill's metadata (name, description), using the per-skill cache keyed on the file etag.
 	 *
 	 * @return array{name: string, description: string}
-	 * @throws RuntimeException if the file has no valid frontmatter or is missing required fields
+	 * @throws UnreadableSkillException if the file has no valid frontmatter or is missing required fields
 	 */
 	private function getSkillMetadata(string $cacheKey, File $skillFile): array {
 		$etag = $skillFile->getEtag();
@@ -171,25 +184,36 @@ class AgentSkillsService {
 
 	/**
 	 * Parse the required metadata fields (name, description) from a YAML frontmatter string.
+	 * Line numbers in errors count from the first line of the file, as the frontmatter starts on its second.
 	 *
 	 * @return array{name: string, description: string}
-	 * @throws RuntimeException if the YAML is invalid or any required field is missing
+	 * @throws UnreadableSkillException if the YAML is invalid or any required field is missing
 	 */
 	public function parseMetadataFields(string $frontmatter, string $filePath): array {
 		try {
 			$parsed = Yaml::parse($frontmatter);
 		} catch (ParseException $e) {
-			throw new RuntimeException('Invalid YAML frontmatter in skill file ' . $filePath . ': ' . $e->getMessage(), 0, $e);
+			$line = $e->getParsedLine() > 0 ? $e->getParsedLine() + 1 : null;
+			throw new UnreadableSkillException(
+				'Invalid YAML frontmatter in skill file ' . $filePath . ': ' . $e->getMessage(),
+				UnreadableSkillException::PROBLEM_INVALID_HEADER,
+				$line,
+				previous: $e,
+			);
 		}
 		if (!is_array($parsed)) {
-			throw new RuntimeException('Skill frontmatter is not a YAML mapping: ' . $filePath);
+			throw new UnreadableSkillException('Skill frontmatter is not a YAML mapping: ' . $filePath, UnreadableSkillException::PROBLEM_INVALID_HEADER);
 		}
 
 		$result = [];
 		foreach (self::FRONTMATTER_METADATA_FIELDS as $field) {
 			$value = $parsed[$field] ?? null;
 			if (!is_string($value) || $value === '') {
-				throw new RuntimeException('Skill file missing required metadata field "' . $field . '": ' . $filePath);
+				throw new UnreadableSkillException(
+					'Skill file missing required metadata field "' . $field . '": ' . $filePath,
+					UnreadableSkillException::PROBLEM_MISSING_FIELD,
+					field: $field,
+				);
 			}
 			$result[$field] = $value;
 		}
@@ -319,7 +343,7 @@ class AgentSkillsService {
 	/**
 	 * Extract the YAML frontmatter (the text between the two `---` delimiters) from a SKILL.md file.
 	 *
-	 * @throws RuntimeException if the file has no valid frontmatter
+	 * @throws UnreadableSkillException if the file has no valid frontmatter
 	 * @throws NotPermittedException if the file cannot be read
 	 * @throws \OCP\Files\GenericFileException if reading the file fails
 	 * @throws \OCP\Lock\LockedException if the file is locked
@@ -330,13 +354,13 @@ class AgentSkillsService {
 
 		// must start with the opening delimiter followed by a newline
 		if (!str_starts_with($content, $delimiter . "\n") && !str_starts_with($content, $delimiter . "\r\n")) {
-			throw new RuntimeException('Skill file missing frontmatter opening delimiter: ' . $file->getPath());
+			throw new UnreadableSkillException('Skill file missing frontmatter opening delimiter: ' . $file->getPath(), UnreadableSkillException::PROBLEM_NO_HEADER);
 		}
 
 		$offset = strpos($content, "\n") + 1;
 		// match "---" on its own line (followed by a newline or end-of-line)
 		if (!preg_match('#\n' . $delimiter . '(?:\r?\n|$)#', $content, $matches, PREG_OFFSET_CAPTURE, $offset)) {
-			throw new RuntimeException('Skill file missing frontmatter closing delimiter: ' . $file->getPath());
+			throw new UnreadableSkillException('Skill file missing frontmatter closing delimiter: ' . $file->getPath(), UnreadableSkillException::PROBLEM_NO_HEADER);
 		}
 		$closingPos = $matches[0][1];
 
