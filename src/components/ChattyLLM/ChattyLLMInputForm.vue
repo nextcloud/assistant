@@ -191,6 +191,12 @@
 							</template>
 							{{ t('assistant', 'Download as Markdown') }}
 						</NcActionButton>
+						<NcActionButton @click="onCopySessionMarkdown">
+							<template #icon>
+								<ContentCopyIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Copy as Markdown') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -334,6 +340,7 @@ import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
 import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
 import DownloadOutlineIcon from 'vue-material-design-icons/DownloadOutline.vue'
+import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -409,6 +416,7 @@ export default {
 		DeleteSweepOutlineIcon,
 		FileExportOutlineIcon,
 		DownloadOutlineIcon,
+		ContentCopyIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -1106,11 +1114,19 @@ export default {
 			}
 		},
 
+		/**
+		 * @param {number} sessionId The session ID
+		 * @return {Promise<{fileName: string, content: string}>} The Markdown document of the session and a file name for it
+		 */
+		async fetchSessionExport(sessionId) {
+			const response = await axios.get(getChatURL(`/sessions/${sessionId}/export`))
+			return response.data
+		},
+
 		async onDownloadSession() {
 			this.loading.sessionDownload = true
 			try {
-				const response = await axios.get(getChatURL(`/sessions/${this.active.id}/export`))
-				const { fileName, content } = response.data
+				const { fileName, content } = await this.fetchSessionExport(this.active.id)
 				const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
 				const link = document.createElement('a')
 				link.href = url
@@ -1122,6 +1138,24 @@ export default {
 				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
 			} finally {
 				this.loading.sessionDownload = false
+			}
+		},
+
+		async onCopySessionMarkdown() {
+			const content = this.fetchSessionExport(this.active.id).then(data => data.content)
+			try {
+				if (typeof ClipboardItem === 'undefined') {
+					await navigator.clipboard.writeText(await content)
+				} else {
+					// The clipboard write has to start in the click handler, so the content is passed as a promise
+					await navigator.clipboard.write([new ClipboardItem({
+						'text/plain': content.then(text => new Blob([text], { type: 'text/plain' })),
+					})])
+				}
+				showSuccess(t('assistant', 'Chat session copied to clipboard'))
+			} catch (error) {
+				console.error('onCopySessionMarkdown error:', error)
+				showError(t('assistant', 'Could not copy to clipboard'))
 			}
 		},
 
