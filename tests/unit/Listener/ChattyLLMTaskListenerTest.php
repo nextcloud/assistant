@@ -23,11 +23,16 @@ use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
+use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
+use OCP\TaskProcessing\IProvider;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\ContextAgentAudioInteraction;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
+use OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools;
 use OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction;
 use OCP\TaskProcessing\TaskTypes\TextToTextChat;
+use OCP\TaskProcessing\TaskTypes\TextToTextChatWithTools;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -48,6 +53,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	private ChatService&MockObject $chatService;
 	private NotificationService&MockObject $notificationService;
 	private LoggerInterface&MockObject $logger;
+	private TaskProcessingService&MockObject $taskProcessingService;
 	private ChattyLLMTaskListener $listener;
 	private Session $session;
 
@@ -58,6 +64,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->chatService = $this->createMock(ChatService::class);
 		$this->notificationService = $this->createMock(NotificationService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->taskProcessingService = $this->createMock(TaskProcessingService::class);
 
 		$session = new Session();
 		$this->session = $session;
@@ -86,7 +93,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->listener = new ChattyLLMTaskListener(
 			$this->messageMapper,
 			$sessionMapper ?? $this->sessionMapper,
-			$this->createMock(TaskProcessingService::class),
+			$this->taskProcessingService,
 			$teamAgentTalkService,
 			$assignmentsService ?? $this->createMock(AssignmentsService::class),
 			$this->logger,
@@ -137,6 +144,72 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame(self::SESSION_ID, $storedMessage->getSessionId());
 		$this->assertSame(self::TASK_ID, $storedMessage->getOcpTaskId());
 		$this->assertSame(Message::ROLE_ASSISTANT, $storedMessage->getRole());
+		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
+	}
+
+	/**
+	 * Users can see in the chat which provider generated an answer,
+	 * for the agent that is the provider of the chat with tools it runs.
+	 */
+	public static function dataProviderNameIsStored(): array {
+		return [
+			'chat' => [TextToTextChat::ID, TextToTextChat::ID],
+			'agent' => [ContextAgentInteraction::ID, TextToTextChatWithTools::ID],
+			'audio agent' => [ContextAgentAudioInteraction::ID, TextToTextChatWithTools::ID],
+			'multimodal agent' => [MultimodalContextAgentInteraction::ID, MultimodalChatWithTools::ID],
+		];
+	}
+
+	#[DataProvider('dataProviderNameIsStored')]
+	public function testProviderNameIsStored(string $taskTypeId, string $inferenceTaskTypeId): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$storedMessage = null;
+		$this->messageMapper->method('insert')
+			->willReturnCallback(static function (Message $message) use (&$storedMessage): Message {
+				$storedMessage = $message;
+				return $message;
+			});
+		$provider = $this->createMock(IProvider::class);
+		$provider->method('getName')->willReturn('Example AI');
+		$this->taskProcessingService->expects($this->once())
+			->method('getPreferredProvider')
+			->with($inferenceTaskTypeId)
+			->willReturn($provider);
+
+		$task = new Task(
+			$taskTypeId,
+			['input' => 'What is a cat?'],
+			'assistant:chatty-llm',
+			'admin',
+			'chatty-llm:' . self::SESSION_ID,
+		);
+		$task->setId(self::TASK_ID);
+		$task->setOutput(['output' => 'A cat is an animal.']);
+		$this->listener->handle(new TaskSuccessfulEvent($task));
+
+		$this->assertNotNull($storedMessage);
+		$this->assertSame('Example AI', $storedMessage->getProviderName());
+		$this->assertSame('Example AI', $storedMessage->jsonSerialize()['provider_name']);
+	}
+
+	public function testMessageIsStoredWithoutProviderName(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$storedMessage = null;
+		$this->messageMapper->expects($this->once())
+			->method('insert')
+			->willReturnCallback(static function (Message $message) use (&$storedMessage): Message {
+				$storedMessage = $message;
+				return $message;
+			});
+		$this->taskProcessingService->method('getPreferredProvider')
+			->willThrowException(new TaskProcessingException('No provider'));
+
+		$this->handleTask();
+
+		$this->assertNotNull($storedMessage);
+		$this->assertNull($storedMessage->getProviderName());
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
 	}
 
