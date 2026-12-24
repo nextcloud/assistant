@@ -66,7 +66,10 @@
 							<NcCheckboxRadioSwitch :model-value="true"
 								:disabled="saving"
 								@update:model-value="removeEntry(group.app.id, item.itemId)">
-								{{ getItemLabel(group.app, item) }}
+								<span class="agent-scope__item" :class="{ 'agent-scope__item--new': item.itemId === NEW_ITEM }">
+									<PlusIcon v-if="item.itemId === NEW_ITEM" :size="20" />
+									{{ getItemLabel(group.app, item) }}
+								</span>
 							</NcCheckboxRadioSwitch>
 						</li>
 					</ul>
@@ -140,6 +143,7 @@ export default {
 			saving: false,
 			dialogOpen: false,
 			limitedAccessHint: getLimitedAccessHint(),
+			NEW_ITEM,
 		}
 	},
 
@@ -169,7 +173,11 @@ export default {
 				groups.push({
 					app,
 					whole: entries.some(entry => entry.itemId === null),
-					items: entries.filter(entry => entry.itemId !== null),
+					// creating new items is a permission rather than an item, so it comes before them
+					items: [
+						...entries.filter(entry => entry.itemId === NEW_ITEM),
+						...entries.filter(entry => entry.itemId !== null && entry.itemId !== NEW_ITEM),
+					],
 				})
 			}
 			return groups
@@ -378,6 +386,16 @@ export default {
 
 	&__partial {
 		color: var(--color-primary-element);
+	}
+
+	&__item {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+
+		&--new {
+			color: var(--color-primary-element);
+		}
 	}
 
 	&__items {

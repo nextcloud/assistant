@@ -54,7 +54,20 @@
 							label="name"
 							multiple
 							:loading="loadingItems"
-							:input-label="getItemTypeLabel(selectedApp.itemType)" />
+							:input-label="getItemTypeLabel(selectedApp.itemType)">
+							<template #option="item">
+								<span class="scope-dialog__option" :class="{ 'scope-dialog__option--new': item.itemId === NEW_ITEM }">
+									<PlusIcon v-if="item.itemId === NEW_ITEM" :size="20" />
+									{{ item.name }}
+								</span>
+							</template>
+							<template #selected-option="item">
+								<span class="scope-dialog__option" :class="{ 'scope-dialog__option--new': item.itemId === NEW_ITEM }">
+									<PlusIcon v-if="item.itemId === NEW_ITEM" :size="20" />
+									{{ item.name }}
+								</span>
+							</template>
+						</NcSelect>
 					</template>
 				</template>
 			</template>
@@ -79,8 +92,10 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 
+import PlusIcon from 'vue-material-design-icons/Plus.vue'
+
 import { getFilePickerBuilder } from '@nextcloud/dialogs'
-import { fetchScopeItems, getItemTypeLabel } from '../../agentScope.js'
+import { fetchScopeItems, getItemTypeLabel, NEW_ITEM } from '../../agentScope.js'
 
 export default {
 	name: 'AgentScopeDialog',
@@ -91,6 +106,7 @@ export default {
 		NcDialog,
 		NcNoteCard,
 		NcSelect,
+		PlusIcon,
 	},
 
 	props: {
@@ -119,6 +135,7 @@ export default {
 			selectedItems: [],
 			loadingItems: false,
 			loadError: false,
+			NEW_ITEM,
 		}
 	},
 
@@ -205,6 +222,16 @@ export default {
 	flex-direction: column;
 	gap: 8px;
 	padding-bottom: 8px;
+
+	&__option {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+
+		&--new {
+			color: var(--color-primary-element);
+		}
+	}
 
 	&__folders {
 		list-style: disc;

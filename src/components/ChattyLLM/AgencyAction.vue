@@ -10,7 +10,8 @@
 				{{ action.name }}
 			</strong>
 		</div>
-		<span v-if="scopeRequestText" class="label">
+		<span v-if="scopeRequestText" class="label scope-request" :class="{ 'scope-request--new': action.scopeRequest.itemId === NEW_ITEM }">
+			<PlusIcon v-if="action.scopeRequest.itemId === NEW_ITEM" :size="20" />
 			{{ scopeRequestText }}
 		</span>
 		<NcNoteCard v-if="action.scopeRequest?.folder" type="warning" class="scope-warning">
@@ -114,6 +115,7 @@ import {
 	mdiUpload,
 } from '@mdi/js'
 import ArrowExpandIcon from 'vue-material-design-icons/ArrowExpand.vue'
+import PlusIcon from 'vue-material-design-icons/Plus.vue'
 
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -251,6 +253,7 @@ export default {
 		NcDialog,
 		NcNoteCard,
 		ArrowExpandIcon,
+		PlusIcon,
 	},
 
 	props: {
@@ -266,6 +269,7 @@ export default {
 			hasTruncatedParams: false,
 			// the name of the item the agent asks access for, looked up from its app
 			scopeItemName: null,
+			NEW_ITEM,
 		}
 	},
 
@@ -439,6 +443,17 @@ export default {
 
 	.label {
 		overflow-wrap: anywhere;
+	}
+
+	.scope-request {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+
+		&--new {
+			// readable on the tinted background of the card
+			color: var(--color-primary-element-light-text);
+		}
 	}
 
 	.highlighted {
