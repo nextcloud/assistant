@@ -56,8 +56,34 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 		return 60;
 	}
 
+	/**
+	 * @throws \OCP\TaskProcessing\Exception\Exception if no provider is available for the task type
+	 */
+	private function getRequiredProvider(string $taskTypeId): IProvider {
+		try {
+			return $this->taskProcessingService->getPreferredProvider($taskTypeId);
+		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
+			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the ' . $taskTypeId . ' task type', 0, $e);
+		}
+	}
+
+	/**
+	 * Throws if any sub task type this provider depends on has no provider,
+	 * which keeps the task processing manager from listing this task type.
+	 *
+	 * @return array{IProvider, IProvider} the translate and the text-to-speech providers
+	 * @throws \OCP\TaskProcessing\Exception\Exception
+	 */
+	private function getDependencyProviders(): array {
+		$this->getRequiredProvider(AudioToText::ID);
+		return [
+			$this->getRequiredProvider(TextToTextTranslate::ID),
+			$this->getRequiredProvider(TextToSpeech::ID),
+		];
+	}
+
 	public function getInputShapeEnumValues(): array {
-		$translateProvider = $this->taskProcessingService->getPreferredProvider(TextToTextTranslate::ID);
+		$translateProvider = $this->getRequiredProvider(TextToTextTranslate::ID);
 
 		return [
 			'origin_language' => $translateProvider->getInputShapeEnumValues()['origin_language'],
@@ -66,24 +92,15 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 	}
 
 	public function getInputShapeDefaults(): array {
-		$translateProvider = $this->taskProcessingService->getPreferredProvider(TextToTextTranslate::ID);
+		$translateProvider = $this->getRequiredProvider(TextToTextTranslate::ID);
 		return [
 			'origin_language' => $translateProvider->getInputShapeDefaults()['origin_language'],
 		];
 	}
 
 	public function getOptionalInputShape(): array {
-		try {
-			$translateProvider = $this->taskProcessingService->getPreferredProvider(TextToTextTranslate::ID);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the translate task type', 0, $e);
-		}
+		[$translateProvider, $ttsProvider] = $this->getDependencyProviders();
 		$translateOptionalInputShape = $translateProvider->getOptionalInputShape();
-		try {
-			$ttsProvider = $this->taskProcessingService->getPreferredProvider(TextToSpeech::ID);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the speech-to-text task type', 0, $e);
-		}
 		$ttsOptionalInputShape = $ttsProvider->getOptionalInputShape();
 
 		$optionalInputShape = [];
@@ -124,19 +141,10 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 	}
 
 	public function getOptionalInputShapeEnumValues(): array {
-		try {
-			$translateProvider = $this->taskProcessingService->getPreferredProvider(TextToTextTranslate::ID);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the translate task type', 0, $e);
-		}
+		[$translateProvider, $ttsProvider] = $this->getDependencyProviders();
 		$translateOptionalInputShape = $translateProvider->getOptionalInputShape();
 		$translateEnumValues = $translateProvider->getOptionalInputShapeEnumValues();
 
-		try {
-			$ttsProvider = $this->taskProcessingService->getPreferredProvider(TextToSpeech::ID);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the speech-to-text task type', 0, $e);
-		}
 		$ttsOptionalInputShape = $ttsProvider->getOptionalInputShape();
 		$ttsEnumValues = $ttsProvider->getOptionalInputShapeEnumValues();
 
@@ -158,19 +166,10 @@ class AudioToAudioTranslateProvider implements IProvider, ISynchronousOptionsAwa
 	}
 
 	public function getOptionalInputShapeDefaults(): array {
-		try {
-			$translateProvider = $this->taskProcessingService->getPreferredProvider(TextToTextTranslate::ID);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the translate task type', 0, $e);
-		}
+		[$translateProvider, $ttsProvider] = $this->getDependencyProviders();
 		$translateOptionalInputShape = $translateProvider->getOptionalInputShape();
 		$translateOptionalInputShapeDefaults = $translateProvider->getOptionalInputShapeDefaults();
 
-		try {
-			$ttsProvider = $this->taskProcessingService->getPreferredProvider(TextToSpeech::ID);
-		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
-			throw new \OCP\TaskProcessing\Exception\Exception('Failed to get a provider for the speech-to-text task type', 0, $e);
-		}
 		$ttsOptionalInputShape = $ttsProvider->getOptionalInputShape();
 		$ttsOptionalInputShapeDefaults = $ttsProvider->getOptionalInputShapeDefaults();
 
