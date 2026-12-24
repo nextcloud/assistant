@@ -271,6 +271,10 @@ class ChattyLLMTaskListener implements IEventListener {
 			}
 			// Set flag that the conversation summary needs to be regenerated
 			$session->setIsSummaryUpToDate(false);
+			// the new message may change the outcome of a summary that failed before:
+			// try again without waiting, but keep the attempt count so a chat whose
+			// summary keeps failing still gives up after the maximum number of attempts
+			$session->setSummaryRetryAfter(0);
 
 			$assignmentId = $session->getAssignmentId();
 			if ($assignmentId !== null && $session->getRequesterUserId() === null) {

@@ -716,14 +716,7 @@ class TeamAgentTalkService {
 		}
 		// the ⏹️ stop button of the explanation must not survive as a dead
 		// button on the message it is edited into
-		$messageId = (int)$explanationComment->getId();
-		$this->deleteReaction($room, (string)$session->getUserId(), $messageId, self::REACTION_STOP);
-		// a ⏹️ added by the requester while the generation was completing
-		// (too late to stop it) must not survive as a dead button either
-		$requesterUserId = (string)$session->getRequesterUserId();
-		if ($requesterUserId !== '') {
-			$this->deleteReaction($room, $requesterUserId, $messageId, self::REACTION_STOP);
-		}
+		$this->removeStopReactions($session, $room, (int)$explanationComment->getId());
 		try {
 			/** @var \OCA\Talk\Service\ParticipantService $participantService */
 			$participantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
@@ -745,6 +738,18 @@ class TeamAgentTalkService {
 		// returns the message_edited system message: the edited comment is
 		// the explanation comment itself
 		return $explanationComment;
+	}
+
+	/**
+	 * Remove the ⏹️ stop button of an explanation message, and a ⏹️ added by
+	 * the requester while the generation was completing (too late to stop it).
+	 */
+	private function removeStopReactions(Session $session, \OCA\Talk\Room $room, int $messageId): void {
+		$this->deleteReaction($room, (string)$session->getUserId(), $messageId, self::REACTION_STOP);
+		$requesterUserId = (string)$session->getRequesterUserId();
+		if ($requesterUserId !== '') {
+			$this->deleteReaction($room, $requesterUserId, $messageId, self::REACTION_STOP);
+		}
 	}
 
 	/**
@@ -847,6 +852,8 @@ class TeamAgentTalkService {
 			/** @var \OCA\Talk\Service\ParticipantService $participantService */
 			$participantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
 			$participant = $participantService->getParticipant($room, $teamAgentUserId);
+			// Talk keeps the reactions of a deleted message
+			$this->removeStopReactions($session, $room, (int)$commentId);
 			$chatManager->deleteMessage($room, $comment, $participant, new DateTime());
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
 			// the room was deleted, the message is gone with it
@@ -1284,8 +1291,14 @@ class TeamAgentTalkService {
 				$this->postGroupRoomPointer($session, $room, $pointerComment, $groupExplanationRoom);
 			} catch (\Throwable $e) {
 				$this->logger->error('Failed to post the answer pointer message in the origin Talk room', ['exception' => $e]);
-				// the answer is posted but the group room must not be left with
-				// a stale "generating an answer" message and its dead ⏹️ button
+			}
+			// an explanation that was not edited into the answer, the confirmation
+			// request or the pointer (e.g. the turn only delivered a file) must not
+			// stay as a stale "generating an answer" message with a dead ⏹️ button.
+			// If a newer message superseded this turn, the database already tracks
+			// the explanation of the new turn, which must not be cleared
+			$explanationComment = $this->getGenerationExplanationComment($session);
+			if ($explanationComment !== null && $this->isPendingGenerationExplanation($session, $explanationComment)) {
 				$this->deleteGenerationExplanation($session);
 			}
 		}

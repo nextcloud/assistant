@@ -17,12 +17,14 @@ use OCP\IUser;
 use OCP\IUserManager;
 use OCP\Security\Events\GenerateSecurePasswordEvent;
 use PHPUnit\Framework\MockObject\MockObject;
+use Psr\Log\LoggerInterface;
 use Test\TestCase;
 
 class TeamAgentUserServiceTest extends TestCase {
 
 	private IUserManager&MockObject $userManager;
 	private IEventDispatcher&MockObject $eventDispatcher;
+	private LoggerInterface&MockObject $logger;
 	private TeamAgentUserService $service;
 
 	protected function setUp(): void {
@@ -33,7 +35,8 @@ class TeamAgentUserServiceTest extends TestCase {
 		$l10n->method('t')->willReturnCallback(
 			static fn (string $text, array $parameters = []): string => str_replace('%s', (string)($parameters[0] ?? ''), $text)
 		);
-		$this->service = new TeamAgentUserService($this->userManager, $this->eventDispatcher, $l10n);
+		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->service = new TeamAgentUserService($this->userManager, $this->eventDispatcher, $l10n, $this->logger);
 	}
 
 	public function testCreatesUserWithRandomPasswordAndDisplayName(): void {
@@ -113,11 +116,81 @@ class TeamAgentUserServiceTest extends TestCase {
 		$user->expects($this->once())->method('setDisplayName')
 			->willThrowException(new \Exception('display name too long for the backend'));
 		$this->userManager->method('createUser')->willReturn($user);
-		$this->userManager->expects($this->once())
-			->method('get')
-			->with('my_agent')
-			->willReturn($user);
+		$this->userManager->expects($this->never())->method('get');
 		$user->expects($this->once())->method('delete');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
+	 * A user backend can also fail with an \Error (e.g. a TypeError).
+	 */
+	public function testDeletesTheAccountWhenStoringTheDisplayNameThrowsAnError(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$user = $this->createMock(IUser::class);
+		$user->method('setDisplayName')->willThrowException(new \TypeError('backend error'));
+		$this->userManager->method('createUser')->willReturn($user);
+		$this->userManager->expects($this->never())->method('get');
+		$user->expects($this->once())->method('delete');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
+	 * A failed rollback is logged and does not hide the original failure.
+	 */
+	public function testReportsTheDisplayNameFailureWhenTheRollbackFails(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$displayNameError = new \Exception('display name error');
+		$deleteError = new \Exception('delete error');
+		$user = $this->createMock(IUser::class);
+		$user->method('setDisplayName')->willThrowException($displayNameError);
+		$user->method('delete')->willThrowException($deleteError);
+		$this->userManager->method('createUser')->willReturn($user);
+		$this->logger->expects($this->once())->method('error')
+			->with($this->anything(), ['exception' => $deleteError]);
+
+		try {
+			$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+			$this->fail('The display name failure must be reported');
+		} catch (TeamAgentUserException $e) {
+			$this->assertSame($displayNameError, $e->getPrevious());
+		}
+	}
+
+	/**
+	 * An account with the same login can be created by someone else between
+	 * the userExists() check and createUser(): that account is not deleted.
+	 */
+	public function testKeepsAnAccountCreatedConcurrentlyWithTheSameLogin(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->method('createUser')
+			->willThrowException(new \InvalidArgumentException('The Login is already being used'));
+		$this->userManager->expects($this->never())->method('get');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	/**
+	 * An event listener can fail with an \Error after the account was stored:
+	 * the failure is reported and no account is looked up by login.
+	 */
+	public function testReportsAnErrorThrownWhileCreatingTheAccount(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->method('createUser')->willThrowException(new \TypeError('listener error'));
+		$this->userManager->expects($this->never())->method('get');
+
+		$this->expectException(TeamAgentUserException::class);
+		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');
+	}
+
+	public function testFailsWhenNoBackendCreatedTheAccount(): void {
+		$this->userManager->method('userExists')->willReturn(false);
+		$this->userManager->method('createUser')->willReturn(false);
+		$this->userManager->expects($this->never())->method('get');
 
 		$this->expectException(TeamAgentUserException::class);
 		$this->service->createTeamAgentUser('My TeamAgent', 'my_agent');

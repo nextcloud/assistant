@@ -18,6 +18,7 @@ use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
+use OCA\Assistant\Service\SessionSummaryService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCA\Assistant\Service\TeamAgentTalkService;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -50,6 +51,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	private LoggerInterface&MockObject $logger;
 	private AgentScopeService&MockObject $agentScopeService;
 	private ChattyLLMTaskListener $listener;
+	private Session $session;
 
 	protected function setUp(): void {
 		parent::setUp();
@@ -61,6 +63,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->agentScopeService = $this->createMock(AgentScopeService::class);
 
 		$session = new Session();
+		$this->session = $session;
 		$session->setId(self::SESSION_ID);
 		$session->setUserId('admin');
 		$session->setAssignmentId(null);
@@ -139,6 +142,31 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->assertSame(self::TASK_ID, $storedMessage->getOcpTaskId());
 		$this->assertSame(Message::ROLE_ASSISTANT, $storedMessage->getRole());
 		$this->assertSame('A cat is an animal.', $storedMessage->getContent());
+	}
+
+	public function testNewMessageEndsSummaryRetryWaitButKeepsAttempts(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->method('insert')->willReturnArgument(0);
+		$this->session->setSummaryAttempts(1);
+		$this->session->setSummaryRetryAfter(time() + 3600);
+
+		$this->handleTask();
+
+		$this->assertSame(1, $this->session->getSummaryAttempts());
+		$this->assertSame(0, $this->session->getSummaryRetryAfter());
+		$this->assertFalse($this->session->getIsSummaryUpToDate());
+	}
+
+	public function testNewMessageDoesNotRestartGivenUpSummary(): void {
+		$this->messageMapper->method('getMessageByTaskId')
+			->willThrowException(new DoesNotExistException('Message not found'));
+		$this->messageMapper->method('insert')->willReturnArgument(0);
+		$this->session->setSummaryAttempts(SessionSummaryService::MAX_SUMMARY_ATTEMPTS);
+
+		$this->handleTask();
+
+		$this->assertSame(SessionSummaryService::MAX_SUMMARY_ATTEMPTS, $this->session->getSummaryAttempts());
 	}
 
 	public function testMessageIsStoredOnlyOnce(): void {

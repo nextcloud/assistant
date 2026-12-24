@@ -16,6 +16,7 @@ use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\BackgroundJob\IJobList;
 use OCP\DB\Exception;
 use OCP\IAppConfig;
@@ -34,6 +35,10 @@ class SessionSummaryService {
 
 	public const MAX_INJECTED_SUMMARIES = 10;
 
+	public const MAX_SUMMARY_ATTEMPTS = 3;
+	/** Wait after the first failed attempt, multiplied by 4 for each further one */
+	public const SUMMARY_RETRY_DELAY = 60 * 60;
+
 	public function __construct(
 		private SessionMapper $sessionMapper,
 		private MessageMapper $messageMapper,
@@ -41,6 +46,7 @@ class SessionSummaryService {
 		private LoggerInterface $logger,
 		private IAppConfig $appConfig,
 		private IJobList $jobList,
+		private ITimeFactory $timeFactory,
 	) {
 	}
 
@@ -57,6 +63,7 @@ class SessionSummaryService {
 		foreach ($sessions as $session) {
 			try {
 				$messages = $this->messageMapper->getMessages($session->getId(), 0, self::SUMMARY_MESSAGE_LIMIT);
+				$newestMessageId = $this->getNewestMessageId($messages);
 				if ($messages[0]->getRole() === Message::ROLE_SYSTEM) {
 					array_shift($messages);
 				}
@@ -69,12 +76,23 @@ class SessionSummaryService {
 				], 'assistant:summary-service', $session->getUserId());
 				$output = $this->taskProcessingService->runTaskProcessingTask($task);
 				$session->setSummary($output['output']);
-				$session->setIsSummaryUpToDate(true);
+				// a message that arrived while the summary was generated is not in it
+				$newMessages = $this->messageMapper->getMessages($session->getId(), 0, 1);
+				$session->setIsSummaryUpToDate($this->getNewestMessageId($newMessages) === $newestMessageId);
+				$session->resetSummaryAttempts();
 				$this->sessionMapper->update($session);
 			} catch (\Throwable $e) {
 				$this->logger->warning('Failed to generate summary for chat session ' . $session->getId(), ['exception' => $e]);
+				$this->recordFailedAttempt($session);
 			}
 		}
+	}
+
+	/**
+	 * @param list<Message> $messages oldest first
+	 */
+	private function getNewestMessageId(array $messages): ?int {
+		return $messages === [] ? null : $messages[count($messages) - 1]->getId();
 	}
 
 	/**
@@ -101,9 +119,23 @@ class SessionSummaryService {
 		return implode('', array_reverse($entries));
 	}
 
+	private function recordFailedAttempt(Session $session): void {
+		$attempts = $session->getSummaryAttempts() + 1;
+		$session->setSummaryAttempts($attempts);
+		$session->setSummaryRetryAfter($this->timeFactory->getTime() + self::SUMMARY_RETRY_DELAY * 4 ** ($attempts - 1));
+		try {
+			$this->sessionMapper->update($session);
+		} catch (Exception $e) {
+			$this->logger->warning('Failed to record the failed summary attempt for chat session ' . $session->getId(), ['exception' => $e]);
+		}
+		if ($attempts >= self::MAX_SUMMARY_ATTEMPTS) {
+			$this->logger->warning('Giving up on summarizing chat session ' . $session->getId() . ' after ' . $attempts . ' failed attempts');
+		}
+	}
+
 	public function regenerateSummariesForOutdatedSessions(string $userId): void {
 		try {
-			$sessions = $this->sessionMapper->getRememberedUserSessionsWithOutdatedSummaries($userId, self::BATCH_SIZE);
+			$sessions = $this->sessionMapper->getRememberedUserSessionsWithOutdatedSummaries($userId, self::BATCH_SIZE, self::MAX_SUMMARY_ATTEMPTS, $this->timeFactory->getTime());
 			$this->generateSummaries($sessions);
 		} catch (Exception $e) {
 			$this->logger->warning('Failed to generate chat summaries for outdated sessions', ['exception' => $e]);
@@ -112,7 +144,7 @@ class SessionSummaryService {
 
 	public function generateSummariesForNewSessions(string $userId): void {
 		try {
-			$sessions = $this->sessionMapper->getRememberedUserSessionsWithoutSummaries($userId, self::BATCH_SIZE);
+			$sessions = $this->sessionMapper->getRememberedUserSessionsWithoutSummaries($userId, self::BATCH_SIZE, self::MAX_SUMMARY_ATTEMPTS, $this->timeFactory->getTime());
 			$this->generateSummaries($sessions);
 		} catch (Exception $e) {
 			$this->logger->warning('Failed to generate chat summaries for new sessions', ['exception' => $e]);
