@@ -154,11 +154,19 @@ export default {
 					generateOcsUrl('/apps/assistant/chat/sessions/{sessionId}/export', { sessionId: this.sessionId }),
 					{ folderId },
 				)
-				await axios.post(generateOcsUrl('/apps/files_sharing/api/v1/shares'), {
-					shareType: SHARE_TYPE_ROOM,
-					shareWith: conversation.token,
-					path: exportResponse.data.path,
-				})
+				const path = exportResponse.data.path
+				try {
+					await axios.post(generateOcsUrl('/apps/files_sharing/api/v1/shares'), {
+						shareType: SHARE_TYPE_ROOM,
+						shareWith: conversation.token,
+						path,
+					})
+				} catch (error) {
+					// The file is only useful in the conversation
+					await getClient().deleteFile(getRootPath() + path)
+						.catch(deleteError => console.error('Could not delete the unshared file:', deleteError))
+					throw error
+				}
 				showSuccess(t('assistant', 'Chat session sent to "{conversation}"', { conversation: conversation.displayName }))
 				this.$emit('close')
 			} catch (error) {
