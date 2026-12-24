@@ -162,9 +162,12 @@ export default {
 						path,
 					})
 				} catch (error) {
-					// The file is only useful in the conversation
-					await getClient().deleteFile(getRootPath() + path)
-						.catch(deleteError => console.error('Could not delete the unshared file:', deleteError))
+					// The file is only useful in the conversation. Without a client error response the share might exist anyway.
+					const status = error?.response?.status
+					if (status >= 400 && status < 500) {
+						await getClient().deleteFile(getRootPath() + path)
+							.catch(deleteError => console.error('Could not delete the unshared file:', deleteError))
+					}
 					throw error
 				}
 				showSuccess(t('assistant', 'Chat session sent to "{conversation}"', { conversation: conversation.displayName }))
