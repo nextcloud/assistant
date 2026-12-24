@@ -1804,6 +1804,7 @@ class TeamAgentTalkService {
 			// "generating an answer" message is deleted
 			$this->deleteGenerationExplanation($session);
 		}
+		$this->endAssignmentRun($session);
 		$this->forgetSeenMessage($session);
 	}
 
@@ -2029,7 +2030,26 @@ class TeamAgentTalkService {
 	 */
 	private function handleGenerationFailure(Session $session): void {
 		$this->postGenerationFailureNotice($session);
+		$this->endAssignmentRun($session);
 		$this->forgetSeenMessage($session);
+	}
+
+	/**
+	 * End the run of a scheduled task whose generation was stopped or failed:
+	 * its pending actions cannot be answered in Talk anymore, and as long as
+	 * they are set, the next runs are skipped.
+	 */
+	private function endAssignmentRun(Session $session): void {
+		if ($session->getAssignmentId() === null || $session->getAgencyPendingActions() === null) {
+			return;
+		}
+		$session->setAgencyConversationToken(null);
+		$session->setAgencyPendingActions(null);
+		try {
+			$this->sessionMapper->update($session);
+		} catch (Exception $e) {
+			$this->logger->error('Failed to clear the pending actions of a scheduled task run', ['exception' => $e]);
+		}
 	}
 
 	/**
