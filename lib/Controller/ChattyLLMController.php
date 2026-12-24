@@ -392,6 +392,33 @@ class ChattyLLMController extends OCSController {
 	}
 
 	/**
+	 * Get a chat session as Markdown
+	 *
+	 * Get the Markdown document of a chat session, the same as when it is exported to a folder
+	 *
+	 * @param int $sessionId The session ID
+	 * @return JSONResponse<Http::STATUS_OK, array{fileName: string, content: string}, array{}>|JSONResponse<Http::STATUS_INTERNAL_SERVER_ERROR|Http::STATUS_NOT_FOUND|Http::STATUS_UNAUTHORIZED, array{error: string}, array{}>
+	 *
+	 * 200: The Markdown document and a file name for it
+	 * 401: Not logged in
+	 * 404: The session was not found
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function getSessionExport(int $sessionId): JSONResponse {
+		try {
+			return new JSONResponse($this->chatService->getSessionExport($this->userId, $sessionId));
+		} catch (InternalException $e) {
+			$this->logger->error('Failed to get the Markdown of a chat session', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Error exporting chat session')], Http::STATUS_INTERNAL_SERVER_ERROR);
+		} catch (\OCA\Assistant\Service\NotFoundException $e) {
+			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
+		} catch (UnauthorizedException $e) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+	}
+
+	/**
 	 * Export a chat session
 	 *
 	 * Save a chat session as a Markdown file in a folder of the current user's files

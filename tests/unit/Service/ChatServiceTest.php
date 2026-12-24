@@ -434,6 +434,28 @@ class ChatServiceTest extends TestCase {
 		$this->assertCount(1, $this->messageMapper->getMessages($otherSession->getId(), 0, 100));
 	}
 
+	public function testGetSessionExportReturnsFileNameAndMarkdown(): void {
+		$session = $this->createSession(self::TEST_USER, title: 'Title/ test');
+		$this->createMessage($session->getId(), 'system prompt', Message::ROLE_SYSTEM);
+		$this->createMessage($session->getId(), 'a question', Message::ROLE_HUMAN);
+		$this->createMessage($session->getId(), 'an answer', Message::ROLE_ASSISTANT);
+
+		$export = $this->service->getSessionExport(self::TEST_USER, $session->getId());
+
+		$this->assertSame('Title_ test.md', $export['fileName']);
+		$this->assertStringStartsWith("# Title/ test\n\n## User (", $export['content']);
+		$this->assertStringContainsString('an answer', $export['content']);
+		$this->assertStringNotContainsString('system prompt', $export['content']);
+	}
+
+	public function testGetSessionExportOfOtherUsersSessionIsNotFound(): void {
+		$otherSession = $this->createSession(self::OTHER_USER, title: 'Private');
+		$this->createMessage($otherSession->getId(), 'secret', Message::ROLE_HUMAN);
+
+		$this->expectException(NotFoundException::class);
+		$this->service->getSessionExport(self::TEST_USER, $otherSession->getId());
+	}
+
 	public function testExportSessionWritesMarkdownWithoutOverwriting(): void {
 		$session = $this->createSession(self::TEST_USER, title: 'Title/ test');
 		$this->createMessage($session->getId(), 'system prompt', Message::ROLE_SYSTEM);

@@ -524,17 +524,14 @@ class ChatService {
 	}
 
 	/**
-	 * Save a chat session as a Markdown file in a folder of the user's files.
-	 * Existing files are not overwritten.
+	 * Get a chat session as a Markdown document
 	 *
-	 * @return string The path of the new file, relative to the user's files
-	 * @throws BadRequestException
-	 * @throws ForbiddenException
+	 * @return array{fileName: string, content: string} The file name for the document and its content
 	 * @throws InternalException
 	 * @throws NotFoundException
 	 * @throws UnauthorizedException
 	 */
-	public function exportSession(?string $userId, int $sessionId, int $folderId): string {
+	public function getSessionExport(?string $userId, int $sessionId): array {
 		if ($userId === null) {
 			throw new UnauthorizedException($this->l10n->t('Unauthorized'));
 		}
@@ -549,13 +546,30 @@ class ChatService {
 		}
 
 		$title = $this->getExportTitle($session);
-		$content = $this->buildExportMarkdown($title, $session, $messages);
+		return [
+			'fileName' => $this->getExportBaseName($title) . '.md',
+			'content' => $this->buildExportMarkdown($title, $session, $messages),
+		];
+	}
+
+	/**
+	 * Save a chat session as a Markdown file in a folder of the user's files.
+	 * Existing files are not overwritten.
+	 *
+	 * @return string The path of the new file, relative to the user's files
+	 * @throws BadRequestException
+	 * @throws ForbiddenException
+	 * @throws InternalException
+	 * @throws NotFoundException
+	 * @throws UnauthorizedException
+	 */
+	public function exportSession(?string $userId, int $sessionId, int $folderId): string {
+		['fileName' => $fileName, 'content' => $content] = $this->getSessionExport($userId, $sessionId);
 
 		try {
 			$userFolder = $this->rootFolder->getUserFolder($userId);
 			$folder = $this->getExportFolder($userFolder, $folderId);
-			$fileName = $folder->getNonExistingName($this->getExportBaseName($title) . '.md');
-			$file = $folder->newFile($fileName, $content);
+			$file = $folder->newFile($folder->getNonExistingName($fileName), $content);
 
 			return $userFolder->getRelativePath($file->getPath()) ?? throw new InternalException('The exported file is outside of the user folder');
 		} catch (BadRequestException|ForbiddenException|InternalException|NotFoundException $e) {

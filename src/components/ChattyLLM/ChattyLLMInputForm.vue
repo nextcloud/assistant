@@ -184,6 +184,13 @@
 							</template>
 							{{ t('assistant', 'Export chat session') }}
 						</NcActionButton>
+						<NcActionButton :disabled="loading.sessionDownload" @click="onDownloadSession">
+							<template #icon>
+								<DownloadOutlineIcon v-if="!loading.sessionDownload" :size="20" />
+								<NcLoadingIcon v-else :size="20" />
+							</template>
+							{{ t('assistant', 'Download as Markdown') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -326,6 +333,7 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
 import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
+import DownloadOutlineIcon from 'vue-material-design-icons/DownloadOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -400,6 +408,7 @@ export default {
 		TrashCanOutlineIcon,
 		DeleteSweepOutlineIcon,
 		FileExportOutlineIcon,
+		DownloadOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -504,6 +513,7 @@ export default {
 				sessionsDelete: false,
 				assignmentNotify: false,
 				sessionExport: false,
+				sessionDownload: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
@@ -1093,6 +1103,25 @@ export default {
 				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
 			} finally {
 				this.loading.sessionExport = false
+			}
+		},
+
+		async onDownloadSession() {
+			this.loading.sessionDownload = true
+			try {
+				const response = await axios.get(getChatURL(`/sessions/${this.active.id}/export`))
+				const { fileName, content } = response.data
+				const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
+				const link = document.createElement('a')
+				link.href = url
+				link.download = fileName
+				link.click()
+				URL.revokeObjectURL(url)
+			} catch (error) {
+				console.error('onDownloadSession error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
+			} finally {
+				this.loading.sessionDownload = false
 			}
 		},
 
