@@ -28,6 +28,7 @@ OC.L10N.register(
     "Nextcloud Mail" : "Nextcloud Mail",
     "Other" : "Altro",
     "Translate" : "Traduci",
+    "Generate text" : "Genera testo",
     "User" : "Utente",
     "Assistant" : "Assistente",
     "Memories" : "Ricordi",
