@@ -849,6 +849,60 @@ class TeamAgentTalkServiceTest extends TestCase {
 	}
 
 	/**
+	 * A multimodal answer can generate several files: each of them is shared
+	 * to Talk, not only the first one, and the first posted share is the
+	 * reply pointer of the turn when there is no text answer.
+	 */
+	public function testEveryGeneratedFileIsSharedToTalk(): void {
+		[$userManager, $setupManager] = $this->createFilePostingMocks();
+		$service = $this->createFilePostingService($userManager, $setupManager);
+
+		$firstComment = $this->createMock(IComment::class);
+		$postedFileIds = [];
+		$service->expects($this->exactly(3))
+			->method('doPostTeamAgentTalkFileMessage')
+			->willReturnCallback(function ($room, $session, $threaded, $fileId) use (&$postedFileIds, $firstComment) {
+				$postedFileIds[] = $fileId;
+				return $fileId === 11 ? $firstComment : $this->createMock(IComment::class);
+			});
+
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'postGeneratedFileMessages');
+		$result = $method->invoke($service, $this->getRoom(), $this->session, true, [11, 22, 33]);
+
+		$this->assertSame([11, 22, 33], $postedFileIds);
+		$this->assertSame($firstComment, $result);
+	}
+
+	/**
+	 * When a file share fails, the remaining files are still posted, and the
+	 * first successful share is the reply pointer.
+	 */
+	public function testFailedGeneratedFileShareDoesNotSkipTheRest(): void {
+		[$userManager, $setupManager] = $this->createFilePostingMocks();
+		$service = $this->createFilePostingService($userManager, $setupManager);
+
+		$secondComment = $this->createMock(IComment::class);
+		$postedFileIds = [];
+		$service->expects($this->exactly(4))
+			->method('doPostTeamAgentTalkFileMessage')
+			->willReturnCallback(function ($room, $session, $threaded, $fileId) use (&$postedFileIds, $secondComment) {
+				$postedFileIds[] = $fileId;
+				if ($fileId === 11) {
+					throw new NotFoundException('Node does not exist');
+				}
+				return $fileId === 22 ? $secondComment : $this->createMock(IComment::class);
+			});
+		// the failed share retries once after a filesystem re-setup
+		$setupManager->expects($this->once())->method('tearDown');
+
+		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'postGeneratedFileMessages');
+		$result = $method->invoke($service, $this->getRoom(), $this->session, true, [11, 22, 33]);
+
+		$this->assertSame([11, 11, 22, 33], $postedFileIds);
+		$this->assertSame($secondComment, $result);
+	}
+
+	/**
 	 * Like in a background job, there is no request route beforehand: while
 	 * the team agent conversation folder is resolved, the request route is Talk's
 	 * attachment endpoint, for which Talk posts no generic file_shared message
@@ -956,9 +1010,66 @@ class TeamAgentTalkServiceTest extends TestCase {
 		);
 	}
 
-	private function invokeRoomPointerContent(IComment $answerComment): string {
+	/**
+	 * A file share answer carries no thread metadata: when it was posted in
+	 * the session thread, the pointer link selects the thread through the
+	 * comment's parent anchor.
+	 */
+	public function testRoomPointerContentWithShareInThread(): void {
+		$link = 'https://nextcloud.local/call/room-token?threadId=99';
+		$this->urlGenerator->expects($this->once())
+			->method('linkToRouteAbsolute')
+			->with('spreed.Page.showCall', [
+				'token' => self::ROOM_TOKEN,
+				'_fragment' => 'message_' . self::COMMENT_ID,
+				'threadId' => 99,
+			])
+			->willReturn($link);
+
+		$answerComment = $this->getComment();
+		$answerComment->method('getMetaData')->willReturn([]);
+		$answerComment->method('getTopmostParentId')->willReturn('99');
+
+		$content = $this->invokeRoomPointerContent($answerComment);
+
+		$this->assertSame(
+			'@"' . self::HUMAN_USER_ID . '" I answered to you in [our private conversation](' . $link . ')',
+			$content
+		);
+	}
+
+	/**
+	 * A file share answer that is the root of the session thread carries no
+	 * thread metadata either: the pointer link selects the thread the
+	 * session remembers, so the files that joined it are not hidden.
+	 */
+	public function testRoomPointerContentWithShareThreadRoot(): void {
+		$link = 'https://nextcloud.local/call/room-token?threadId=' . self::COMMENT_ID;
+		$this->urlGenerator->expects($this->once())
+			->method('linkToRouteAbsolute')
+			->with('spreed.Page.showCall', [
+				'token' => self::ROOM_TOKEN,
+				'_fragment' => 'message_' . self::COMMENT_ID,
+				'threadId' => self::COMMENT_ID,
+			])
+			->willReturn($link);
+
+		$answerComment = $this->getComment();
+		$answerComment->method('getMetaData')->willReturn([]);
+		$answerComment->method('getTopmostParentId')->willReturn('0');
+		$this->session->setThreadId(self::COMMENT_ID);
+
+		$content = $this->invokeRoomPointerContent($answerComment, $this->session);
+
+		$this->assertSame(
+			'@"' . self::HUMAN_USER_ID . '" I answered to you in [our private conversation](' . $link . ')',
+			$content
+		);
+	}
+
+	private function invokeRoomPointerContent(IComment $answerComment, ?Session $session = null): string {
 		$method = new \ReflectionMethod(TeamAgentTalkService::class, 'getRoomPointerContent');
-		return $method->invoke($this->service, $this->getRoom(), $answerComment, self::HUMAN_USER_ID);
+		return $method->invoke($this->service, $this->getRoom(), $answerComment, self::HUMAN_USER_ID, $session);
 	}
 
 	private function runWithAttachmentFolderRoute(callable $callback) {
