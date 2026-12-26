@@ -13,6 +13,8 @@ use OC\TaskProcessing\Db\Task as TaskEntity;
 use OC\TaskProcessing\Db\TaskMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\BadRequestException;
@@ -20,6 +22,7 @@ use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\RegenerationRefusedException;
 use OCA\Assistant\Service\UnauthorizedException;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -306,6 +309,34 @@ class ChatServiceTest extends TestCase {
 		}
 		$messages = $this->getAllMessages($session->getId());
 		$this->assertSame($answer->getId(), end($messages)->getId());
+		$this->assertNull(end($messages)->getReplacementTaskId());
+	}
+
+	/**
+	 * A pending record older than its bound is a dead worker's leftover, not
+	 * a live persistence: the session schedules generations again
+	 */
+	public function testStalePersistenceRecordDoesNotBlockRegeneration(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$this->createMessage($session->getId());
+		$answer = $this->createAssistantMessage($session->getId(), null);
+
+		$record = new MessagePersistence();
+		$record->setSessionId($session->getId());
+		$record->setTaskId(999999);
+		$record->setStatus(MessagePersistence::STATUS_PENDING);
+		$record->setCreatedAt(time() - MessagePersistence::PENDING_MAX_AGE_SECONDS - 60);
+		Server::get(MessagePersistenceMapper::class)->insert($record);
+
+		// no session_already_thinking: the stale record does not even start
+		// the drain wait. Scheduling goes on and may fail on the test setup's
+		// missing provider — never on the stale record
+		try {
+			$this->service->regenerateMessage(self::TEST_USER, $session->getId(), $answer->getId());
+		} catch (BadRequestException $e) {
+			$this->assertNotSame('session_already_thinking', $e->getMessage());
+		} catch (\Exception) {
+		}
 	}
 
 	public function testRegenerateMessageRefusesScheduledTaskRuns(): void {
@@ -347,6 +378,41 @@ class ChatServiceTest extends TestCase {
 
 		$stored = $this->sessionMapper->getUserSession(self::TEST_USER, $session->getId());
 		$this->assertNull($stored->getRoomToken());
+	}
+
+	public function testGetMessagesExcludesAMessageBeforeApplyingTheLimit(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$first = $this->createMessage($session->getId(), 'first');
+		$second = $this->createMessage($session->getId(), 'second');
+		$third = $this->createMessage($session->getId(), 'third');
+		$excluded = $this->createAssistantMessage($session->getId(), null, 'excluded');
+
+		$messages = $this->messageMapper->getMessages($session->getId(), 0, 2, '', $excluded->getId());
+
+		$this->assertSame([$second->getId(), $third->getId()], array_map(static function (Message $message): int {
+			return $message->getId();
+		}, $messages));
+	}
+
+	public function testReplacementTaskIdMarkerCanBeWrittenClearedAndDeleted(): void {
+		$session = $this->createSession(self::TEST_USER);
+		$answer = $this->createAssistantMessage($session->getId(), null);
+		$replacementTaskId = 123456;
+
+		$answer->setReplacementTaskId($replacementTaskId);
+		$this->messageMapper->update($answer);
+		$this->assertSame($replacementTaskId, $this->messageMapper->getMessageById($session->getId(), $answer->getId())->getReplacementTaskId());
+
+		$this->messageMapper->clearReplacementTaskId($session->getId(), $replacementTaskId);
+		$this->assertNull($this->messageMapper->getMessageById($session->getId(), $answer->getId())->getReplacementTaskId());
+
+		$answer = $this->messageMapper->getMessageById($session->getId(), $answer->getId());
+		$answer->setReplacementTaskId($replacementTaskId);
+		$this->messageMapper->update($answer);
+		$this->messageMapper->deleteByReplacementTaskId($session->getId(), $replacementTaskId);
+
+		$this->expectException(DoesNotExistException::class);
+		$this->messageMapper->getMessageById($session->getId(), $answer->getId());
 	}
 
 	public function testDeleteSessions(): void {

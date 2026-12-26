@@ -13,6 +13,7 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Db\TeamAgent;
@@ -135,6 +136,7 @@ class ChatServiceAgencyTest extends TestCase {
 			$this->l10n,
 			$this->sessionMapper,
 			$this->messageMapper,
+			$this->createMock(MessagePersistenceMapper::class),
 			$this->createMock(AssignmentMapper::class),
 			$this->db,
 			$this->sessionSummaryService,

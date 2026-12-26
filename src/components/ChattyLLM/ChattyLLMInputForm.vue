@@ -254,6 +254,7 @@
 						:streaming-message="streamingMessage"
 						:loading="loading"
 						:slow-pickup="slowPickup"
+						:generation-task-id="generationTaskId"
 						:can-regenerate="!isAssignment"
 						:show-chat-about="isAssignment"
 						:chat-about-message-id="chatAboutMessageId"
@@ -361,6 +362,7 @@ import ICAL from 'ical.js'
 import formatRecurrenceRule from './recurrenceRule.js'
 import { getLanguage } from '@nextcloud/l10n'
 import {
+	cancelMessagePersistence,
 	cancelTask,
 	cancelTaskPositionPolling,
 	getNotifyReady,
@@ -475,6 +477,10 @@ export default {
 			pendingCancelGeneration: false,
 			pendingCancelSeq: null,
 			generationRequestSeq: 0,
+			sessionActivationSeq: 0,
+			// human messages pushed locally whose PUT is still in flight: a
+			// reconciliation keeps them and the PUT result targets them
+			pendingOptimisticMessages: new Set(),
 			// notify-when-ready toggle state of the tracked generation task
 			isNotifyEnabled: false,
 			// one toggle request at a time: overlapping requests could complete out
@@ -484,6 +490,8 @@ export default {
 			notifyStateSyncId: 0,
 			// [{ id: number, session_id: number, role: string, content: string, timestamp: number, sources:string }]
 			messages: [], // null when failed to fetch
+			// ids of messages deleted locally, so a stale fetched snapshot cannot restore them
+			deletedMessageIds: markRaw(new Set()),
 			streamingMessage: null,
 			// only used while streaming to prevent auto scrolling after some user scrolling happened
 			userScrolled: false,
@@ -634,6 +642,9 @@ export default {
 
 	watch: {
 		async active() {
+			// an in-flight refresh started before this activation must not write
+			// when the same session becomes active again (A -> B -> A)
+			++this.sessionActivationSeq
 			this.pollMessageGenerationCancel?.()
 			cancelTaskPositionPolling()
 			this.pollPositionTaskId = null
@@ -714,6 +725,7 @@ export default {
 		// @nextcloud/notify_push provides no way to unregister a listener: the
 		// push handlers below become no-ops instead of touching a dead component
 		this.isUnmounted = true
+		++this.sessionActivationSeq
 		this.streamingMessage = null
 		this.pollMessageGenerationCancel?.()
 		cancelTaskPositionPolling()
@@ -767,6 +779,12 @@ export default {
 			this.userScrolled = true
 		},
 		async checkSession(sessionId, isAssignment) {
+			// a session activation in between (A -> B -> A) makes this run stale:
+			// it must not touch the state of the newer activation
+			const activationSeq = this.sessionActivationSeq
+			// a generation scheduled while this check is in flight owns the
+			// loading flags: the sequence tells it apart from an idle session
+			const generationSeq = this.generationRequestSeq
 			let checkTaskId = null
 			try {
 				if (this.active?.id === null || this.active?.id !== sessionId) {
@@ -779,6 +797,9 @@ export default {
 				const agencyAnswerSeq = session.agencyAnswerSeq
 				const checkSessionResponse = await axios.get(getChatURL('/check_session'), { params: { sessionId } })
 				const checkSessionResponseData = checkSessionResponse.data
+				if (this.active?.id !== sessionId || this.sessionActivationSeq !== activationSeq) {
+					return
+				}
 				if (checkSessionResponseData?.sessionTitle && checkSessionResponseData?.sessionTitle !== this.active.title) {
 					this.active.title = checkSessionResponseData?.sessionTitle
 					console.debug('update session title with check result')
@@ -817,7 +838,11 @@ export default {
 						this.userScrolled = false
 						const message = await this.pollGenerationTask(checkSessionResponseData.messageTaskId, sessionId)
 						console.debug('checkTaskPolling result:', message)
-						this.messages.push(message)
+						await this.refreshLatestMessages(sessionId, message)
+						// the refresh awaited: the streaming state may now belong to another activation
+						if (this.active?.id !== sessionId || this.sessionActivationSeq !== activationSeq) {
+							return
+						}
 						if (this.streamingMessage === null) {
 							this.scrollToLastMessage()
 						} else {
@@ -827,13 +852,24 @@ export default {
 						// a run that did not answer still waits for its actions to be confirmed
 						this.offerAgencyActionsAgain(sessionId)
 						if (error instanceof TaskPollCancelledError) {
+							// the task may have succeeded just before the stop: reconcile the list
+							await this.refreshLatestMessages(sessionId)
 							return
 						}
 						console.error('checkGenerationTask error:', error)
 						showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error generating a response'))
 					}
-					this.streamingMessage = null
-					this.userScrolled = false
+					if (this.sessionActivationSeq === activationSeq) {
+						this.streamingMessage = null
+						this.userScrolled = false
+					}
+				}
+				if (checkSessionResponseData.messageTaskId === null
+					&& this.messages?.some((message) => !!message.replacement_task_id)) {
+					// the regeneration of a marked message can have finished between
+					// the page load and this check: refresh to merge the stored
+					// reply and drop the stale original
+					await this.refreshLatestMessages(sessionId)
 				}
 				if (checkSessionResponseData.titleTaskId !== null) {
 					// not awaited: the title task must not delay the next session check
@@ -844,27 +880,33 @@ export default {
 				console.error('check session error:', error)
 				showError(t('assistant', 'Error checking if the session is thinking'))
 			} finally {
-				if (this.pollPositionSessionId === sessionId) {
+				// only this run's own position poll is cancelled, not the one a
+				// newer activation may have started for the same session
+				if (this.sessionActivationSeq === activationSeq
+					&& this.pollPositionSessionId === sessionId
+					&& this.pollPositionTaskId === checkTaskId) {
 					cancelTaskPositionPolling()
 					this.pollPositionTaskId = null
 					this.pollPositionSessionId = null
 				}
 				// reset only what this run owns: a generation scheduled while the
 				// check was running keeps its tracking and its loading flags
-				const ownsGeneration = this.generationTaskId === checkTaskId
-				if (ownsGeneration || this.generationTaskId === null) {
-					if (ownsGeneration) {
-						this.generationTaskId = null
+				if (this.sessionActivationSeq === activationSeq) {
+					const ownsGeneration = this.generationTaskId === checkTaskId
+					if (ownsGeneration || (this.generationTaskId === null && this.generationRequestSeq === generationSeq)) {
+						if (ownsGeneration) {
+							this.generationTaskId = null
+						}
+						this.isNotifyEnabled = false
+						this.loading.llmGeneration = false
+						this.loading.llmRunning = false
+						this.loading.taskPosition = null
+						this.streamingMessage = null
+						this.userScrolled = false
 					}
-					this.isNotifyEnabled = false
-					this.loading.llmGeneration = false
-					this.loading.llmRunning = false
-					this.loading.taskPosition = null
-					this.streamingMessage = null
-					this.userScrolled = false
 				}
 				// a stale check must not replace the timer of the active session
-				if (isAssignment && this.active?.id === sessionId) {
+				if (isAssignment && this.active?.id === sessionId && this.sessionActivationSeq === activationSeq) {
 					this.pollCheckSessionTimeout = setTimeout(() => { this.checkSession(sessionId, isAssignment) }, 5000)
 				}
 			}
@@ -1028,10 +1070,12 @@ export default {
 				this.markAgencyAnswered()
 			}
 
-			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
+			const optimisticMessage = { role, content, timestamp, session_id: this.active.id, attachments }
+			this.messages.push(optimisticMessage)
+			this.pendingOptimisticMessages.add(optimisticMessage)
 			this.chatContent = ''
 			this.scrollToLastMessage()
-			await this.newMessage(role, content, timestamp, this.active.id, attachments)
+			await this.newMessage(role, content, timestamp, this.active.id, attachments, true, null, optimisticMessage)
 		},
 
 		async handleSubmitAudio(fileId) {
@@ -1051,10 +1095,12 @@ export default {
 				this.markAgencyAnswered()
 			}
 
-			this.messages.push({ role, content, timestamp, session_id: this.active.id, attachments })
+			const optimisticMessage = { role, content, timestamp, session_id: this.active.id, attachments }
+			this.messages.push(optimisticMessage)
+			this.pendingOptimisticMessages.add(optimisticMessage)
 			this.chatContent = ''
 			this.scrollToLastMessage()
-			await this.newMessage(role, content, timestamp, this.active.id, attachments)
+			await this.newMessage(role, content, timestamp, this.active.id, attachments, true, null, optimisticMessage)
 		},
 
 		async onExportSession() {
@@ -1270,11 +1316,20 @@ export default {
 				this.pendingCancelSeq = this.generationRequestSeq
 				return
 			}
-			// capture the handle now: a session switch during the cancel request
-			// replaces it with the next generation's poll
+			// capture the handle and the session now: a session switch during
+			// the cancel request must not pair the task with another chat
 			const pollCancel = this.pollMessageGenerationCancel
+			const sessionId = this.active?.id
 			try {
 				await cancelTask(taskId)
+				// core cancellation ignores a task that already succeeded:
+				// flag its message persistence so the storing transaction
+				// aborts and a regeneration keeps the original answer
+				try {
+					await cancelMessagePersistence(taskId, sessionId)
+				} catch (error) {
+					console.debug('cancelMessagePersistence skipped:', error)
+				}
 				// the task is cancelled server side: finalize now instead of
 				// waiting for the next check_generation poll tick, but only
 				// this task's own poll: a session switch during the request
@@ -1537,12 +1592,120 @@ export default {
 				await axios.delete(getChatURL('/delete_message'), {
 					params: { messageId, sessionId: this.active.id },
 				})
+				// remembered so a stale messages response cannot bring it back
+				this.deletedMessageIds.add(messageId)
 				this.messages = this.messages.filter((message) => message.id !== messageId)
 			} catch (error) {
 				console.error('deleteMessage error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error deleting message'))
 			} finally {
 				this.loading.messageDelete = false
+			}
+		},
+
+		/**
+		 * Refresh the newest page of messages from the server and merge it with older loaded pages.
+		 * Used after resuming a generation task because the frontend cannot know which
+		 * message a regeneration replaced before the page was reloaded.
+		 *
+		 * @param {number} sessionId The session ID
+		 * @param {object|null} completedMessage The message returned by the completed task, if any
+		 */
+		async refreshLatestMessages(sessionId, completedMessage = null) {
+			// a session activation in between (A -> B -> A) invalidates this refresh:
+			// the reactivated session gets its own state, this result is stale
+			const activationSeq = this.sessionActivationSeq
+			for (let attempt = 0; attempt < 2; attempt++) {
+				try {
+					const messagesResponse = await axios.get(getChatURL('/messages'), {
+						params: {
+							sessionId,
+							cursor: 0,
+							limit: this.msgLimit,
+							filterByRole: this.isAssignment ? 'assistant' : undefined,
+						},
+					})
+					if (this.active?.id !== sessionId || this.sessionActivationSeq !== activationSeq) {
+						return
+					}
+
+					// a snapshot taken before a local deletion must not restore the message
+					const latestMessages = messagesResponse.data
+						.filter((message) => !this.deletedMessageIds.has(message.id))
+					if (completedMessage !== null) {
+						const completedMessageIndex = latestMessages.findIndex((message) => message.id === completedMessage.id)
+						if (completedMessageIndex !== -1) {
+							latestMessages[completedMessageIndex] = completedMessage
+						}
+					}
+					// an optimistic prompt whose PUT is still in flight is not in
+					// the page and has no id: it survives the merge as itself,
+					// unless the page already carries its stored copy
+					const pendingOptimistic = (this.messages ?? [])
+						.filter((message) => this.pendingOptimisticMessages.has(message))
+						.filter((pending) => !latestMessages.some((message) => message.role === pending.role
+							&& message.content === pending.content && message.timestamp === pending.timestamp))
+
+					if (latestMessages.length === 0) {
+						this.messages = pendingOptimistic
+						return
+					}
+
+					const oldestLatestMessageId = latestMessages[0].id
+					// an older loaded page can still show a message a task replaced
+					// server side: drop the ones marked for a task whose reply is
+					// in the refreshed page (or is the completed message itself),
+					// and never resurrect messages deleted locally
+					const replacedTaskIds = new Set(latestMessages.map((message) => message.ocp_task_id))
+					if (completedMessage?.ocp_task_id) {
+						replacedTaskIds.add(completedMessage.ocp_task_id)
+					}
+					const olderMessages = (this.messages ?? []).filter((message) => message.id < oldestLatestMessageId
+						&& (message.replacement_task_id === null || !replacedTaskIds.has(message.replacement_task_id))
+						&& !this.deletedMessageIds.has(message.id))
+					// the merged-out messages were fetched rows the server deleted,
+					// and rows the page brings that the list did not have shift the
+					// window too: the older-page offset moves with both
+					const mergedIds = new Set([...olderMessages, ...latestMessages].map((message) => message.id))
+					const fetchedIds = new Set((this.messages ?? [])
+						.filter((message) => !this.pendingOptimisticMessages.has(message))
+						.map((message) => message.id))
+					const droppedFetchedCount = (this.messages ?? [])
+						.filter((message) => !this.pendingOptimisticMessages.has(message) && !mergedIds.has(message.id))
+						.length
+					const addedFetchedCount = latestMessages.filter((message) => !fetchedIds.has(message.id)).length
+					this.msgCursor = Math.max(0, this.msgCursor + addedFetchedCount - droppedFetchedCount)
+					this.messages = [...olderMessages, ...latestMessages, ...pendingOptimistic]
+					return
+				} catch (error) {
+					// retry once: a single failed request must not discard the
+					// message that completed while we were polling
+					if (attempt === 0 && this.active?.id === sessionId && this.sessionActivationSeq === activationSeq) {
+						await new Promise((resolve) => setTimeout(resolve, 1000))
+						continue
+					}
+					if (this.active?.id !== sessionId || this.sessionActivationSeq !== activationSeq) {
+						return
+					}
+					console.error('refreshLatestMessages error:', error)
+					// keep the completed result visible until the next successful refresh,
+					// unless it was deleted locally while the refresh retried
+					if (completedMessage !== null && !this.deletedMessageIds.has(completedMessage.id)) {
+						// the message the completed task replaced is dropped like in the success path
+						const replacedTaskId = completedMessage.ocp_task_id ?? null
+						const messages = (this.messages ?? []).filter((message) => replacedTaskId === null
+							|| message.replacement_task_id !== replacedTaskId)
+						const completedMessageIndex = messages.findIndex((message) => message.id === completedMessage.id)
+						if (completedMessageIndex === -1) {
+							messages.push(completedMessage)
+						} else {
+							messages[completedMessageIndex] = completedMessage
+						}
+						this.messages = messages
+					}
+					showError(error?.response?.data?.error ?? t('assistant', 'Error fetching messages'))
+					return
+				}
 			}
 		},
 
@@ -1612,7 +1775,7 @@ export default {
 			}
 		},
 
-		async newMessage(role, content, timestamp, sessionId, attachments = null, replaceLastMessage = true, agencyConfirm = null) {
+		async newMessage(role, content, timestamp, sessionId, attachments = null, replaceLastMessage = true, agencyConfirm = null, optimisticMessage = null) {
 			try {
 				this.loading.newHumanMessage = true
 				const firstHumanMessage = this.messages.length === 1 && this.messages[0].role === Roles.HUMAN
@@ -1629,12 +1792,29 @@ export default {
 				console.debug('newMessage response:', newMessageResponseData)
 				this.loading.newHumanMessage = false
 
-				// we need the ID of the messages, even right after they have been added
-				this.messages[this.messages.length - 1].id = newMessageResponseData.id
-
-				if (replaceLastMessage) {
-					// replace the last message with the response that contains the id
-					this.messages[this.messages.length - 1] = newMessageResponseData
+				// we need the ID of the messages, even right after they have been added.
+				// The result applies to the optimistic message itself: a reconciliation
+				// that ran while the PUT was pending may have moved it off the last row.
+				if (optimisticMessage !== null) {
+					this.pendingOptimisticMessages.delete(optimisticMessage)
+					const optimisticIndex = this.messages.indexOf(optimisticMessage)
+					if (optimisticIndex === -1) {
+						// a reconciliation dropped the optimistic copy: the stored
+						// message is pushed back where the refresh left the list
+						if (!this.messages.some((message) => message.id === newMessageResponseData.id)) {
+							this.messages.push(newMessageResponseData)
+						}
+					} else if (replaceLastMessage) {
+						this.messages[optimisticIndex] = newMessageResponseData
+					} else {
+						this.messages[optimisticIndex].id = newMessageResponseData.id
+					}
+				} else {
+					this.messages[this.messages.length - 1].id = newMessageResponseData.id
+					if (replaceLastMessage) {
+						// replace the last message with the response that contains the id
+						this.messages[this.messages.length - 1] = newMessageResponseData
+					}
 				}
 
 				if (firstHumanMessage) {
@@ -1740,6 +1920,8 @@ export default {
 				// a run that did not answer still waits for its actions to be confirmed
 				this.offerAgencyActionsAgain(sessionId)
 				if (error instanceof TaskPollCancelledError) {
+					// the task may have succeeded just before the stop: reconcile the list
+					await this.refreshLatestMessages(sessionId)
 					return
 				}
 				console.error('scheduleGenerationTask error:', error)
@@ -1754,7 +1936,7 @@ export default {
 				// this one (or started after its scheduling failed) keeps its
 				// tracking and its loading flags
 				const ownsGeneration = (taskId !== null && this.generationTaskId === taskId)
-					|| (taskId === null && this.generationTaskId === null)
+					|| (taskId === null && this.generationTaskId === null && this.generationRequestSeq === requestSeq)
 				if (ownsGeneration) {
 					if (taskId !== null) {
 						this.generationTaskId = null
@@ -1775,6 +1957,11 @@ export default {
 
 		async runRegenerationTask(messageId) {
 			const sessionId = this.active.id
+			if (this.loading.llmGeneration) {
+				// a generation is already running: another one would overwrite
+				// the replacement marker of the message it is regenerating
+				return
+			}
 			const requestSeq = ++this.generationRequestSeq
 			let taskId = null
 			try {
@@ -1794,7 +1981,12 @@ export default {
 				this.startTaskPositionPolling(taskId, sessionId)
 				const message = await this.pollGenerationTask(taskId, sessionId)
 				console.debug('checkTaskPolling result:', message)
-				this.messages[this.messages.length - 1] = message
+				const regeneratedMessageIndex = this.messages.findIndex((chatMessage) => chatMessage.id === messageId)
+				if (regeneratedMessageIndex === -1) {
+					this.messages.push(message)
+				} else {
+					this.messages[regeneratedMessageIndex] = message
+				}
 				if (this.streamingMessage === null) {
 					this.scrollToLastMessage()
 				} else {
@@ -1802,18 +1994,13 @@ export default {
 				}
 			} catch (error) {
 				if (error instanceof TaskPollCancelledError) {
-					// cancelled: the scheduling already deleted the old message,
-					// drop it instead of showing a ghost
-					this.messages = this.messages.filter((message) => message.id !== messageId)
+					// a stop that lands after the task succeeded leaves a stale
+					// original: reconcile the list
+					await this.refreshLatestMessages(sessionId)
 					return
 				}
 				console.error('scheduleRegenerationTask error:', error)
 				showError(error?.response?.data?.userFacingErrorMessage ?? t('assistant', 'Error regenerating a response'))
-				// a failed regenerate request deletes nothing, once the task is
-				// scheduled the message is gone: drop it instead of showing a ghost
-				if (taskId !== null) {
-					this.messages = this.messages.filter((message) => message.id !== messageId)
-				}
 			} finally {
 				if (this.pollPositionSessionId === sessionId && this.pollPositionTaskId === taskId) {
 					cancelTaskPositionPolling()
@@ -1824,7 +2011,7 @@ export default {
 				// this one (or started after its scheduling failed) keeps its
 				// tracking and its loading flags
 				const ownsGeneration = (taskId !== null && this.generationTaskId === taskId)
-					|| (taskId === null && this.generationTaskId === null)
+					|| (taskId === null && this.generationTaskId === null && this.generationRequestSeq === requestSeq)
 				if (ownsGeneration) {
 					if (taskId !== null) {
 						this.generationTaskId = null

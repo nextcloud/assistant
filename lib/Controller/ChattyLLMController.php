@@ -10,6 +10,8 @@ namespace OCA\Assistant\Controller;
 use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\Message;
 use OCA\Assistant\Db\ChattyLLM\MessageMapper;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistence;
+use OCA\Assistant\Db\ChattyLLM\MessagePersistenceMapper;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\ResponseDefinitions;
 use OCA\Assistant\Service\AgencyActionService;
@@ -46,12 +48,20 @@ use Psr\Log\LoggerInterface;
  * @psalm-import-type AssistantChatSearchMatch from ResponseDefinitions
  */
 class ChattyLLMController extends OCSController {
+	/**
+	 * Grace period after a task ended during which check_generation keeps
+	 * reporting 417 while the message is not stored yet: covers a listener
+	 * that never ran or died before writing its persistence record. While the
+	 * record exists its own bound applies.
+	 */
+	private const int MESSAGE_PERSISTENCE_GRACE_SECONDS = 300;
 
 	public function __construct(
 		string $appName,
 		IRequest $request,
 		private SessionMapper $sessionMapper,
 		private MessageMapper $messageMapper,
+		private MessagePersistenceMapper $messagePersistenceMapper,
 		private IL10N $l10n,
 		private LoggerInterface $logger,
 		private ITaskProcessingManager $taskProcessingManager,
@@ -80,6 +90,17 @@ class ChattyLLMController extends OCSController {
 			}
 			return $action;
 		}, $actions);
+	}
+
+	private function messageToJson(Message $message, int $sessionId): array {
+		$jsonMessage = $message->jsonSerialize();
+		$session = $this->sessionMapper->getUserSession($this->userId, $sessionId);
+		$jsonMessage['sessionAgencyPendingActions'] = $session->getAgencyPendingActions();
+		if ($jsonMessage['sessionAgencyPendingActions'] !== null) {
+			$jsonMessage['sessionAgencyPendingActions'] = json_decode($jsonMessage['sessionAgencyPendingActions']);
+			$jsonMessage['sessionAgencyPendingActions'] = $this->improveAgencyActionNames($jsonMessage['sessionAgencyPendingActions']);
+		}
+		return $jsonMessage;
 	}
 
 	/**
@@ -559,9 +580,8 @@ class ChattyLLMController extends OCSController {
 	/**
 	 * Regenerate response for a message
 	 *
-	 * Delete the message with the given message ID and all following ones,
-	 * then schedule a task to generate a new message for the session.
-	 * The runs of a scheduled task cannot be regenerated.
+	 * Schedule a task to generate a replacement for the message with the given message ID.
+	 * The original message is kept until the replacement has been generated successfully.
 	 *
 	 * @param int $sessionId The chat session ID
 	 * @param int $messageId The chat message ID
@@ -583,8 +603,8 @@ class ChattyLLMController extends OCSController {
 			$taskId = $this->chatService->regenerateMessage($this->userId, $sessionId, $messageId);
 			return new JSONResponse(['taskId' => $taskId]);
 		} catch (InternalException $e) {
-			$this->logger->warning('Failed to delete the last message', ['exception' => $e]);
-			return new JSONResponse(['error' => $this->l10n->t('Failed to delete the last message')], Http::STATUS_INTERNAL_SERVER_ERROR);
+			$this->logger->warning('Failed to regenerate the message', ['exception' => $e]);
+			return new JSONResponse(['error' => $this->l10n->t('Failed to regenerate the message')], Http::STATUS_INTERNAL_SERVER_ERROR);
 		} catch (\OCA\Assistant\Service\NotFoundException $e) {
 			return new JSONResponse(['error' => $e->getMessage()], Http::STATUS_NOT_FOUND);
 		} catch (\OCA\Assistant\Service\UnauthorizedException $e) {
@@ -634,19 +654,96 @@ class ChattyLLMController extends OCSController {
 		if ($task->getStatus() === Task::STATUS_SUCCESSFUL) {
 			try {
 				$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
-				$jsonMessage = $message->jsonSerialize();
-				$session = $this->sessionMapper->getUserSession($this->userId, $sessionId);
-				$jsonMessage['sessionAgencyPendingActions'] = $session->getAgencyPendingActions();
-				if ($jsonMessage['sessionAgencyPendingActions'] !== null) {
-					$jsonMessage['sessionAgencyPendingActions'] = json_decode($jsonMessage['sessionAgencyPendingActions']);
-					$jsonMessage['sessionAgencyPendingActions'] = $this->improveAgencyActionNames($jsonMessage['sessionAgencyPendingActions']);
-				}
 				// do not insert here, it is done by the listener
-				return new JSONResponse($jsonMessage);
+				return new JSONResponse($this->messageToJson($message, $sessionId));
 			} catch (\OCP\DB\Exception $e) {
 				$this->logger->warning('Failed to add a chat message into the DB', ['exception' => $e]);
 				return new JSONResponse(['error' => $this->l10n->t('Failed to add a chat message into DB')], Http::STATUS_INTERNAL_SERVER_ERROR);
 			} catch (DoesNotExistException $e) {
+				// the listener tracks the persistence of the message in the
+				// app's own table: a fresh pending record means its synchronous
+				// post-processing is still running, its recorded outcome is
+				// reported once its retries are exhausted
+				try {
+					$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+				} catch (DoesNotExistException) {
+					$persistence = null;
+				}
+				if ($persistence !== null && $persistence->getSessionId() === $sessionId) {
+					// a persistence the user stopped reads like a cancelled task:
+					// the poller treats it as a clean stop, not a storage failure
+					if ($persistence->getStatus() === MessagePersistence::STATUS_CANCELLED) {
+						// a tombstone can outlive a store that committed around
+						// it: the stored reply wins over the cancellation flag
+						try {
+							$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+							return new JSONResponse($this->messageToJson($message, $sessionId));
+						} catch (DoesNotExistException) {
+						}
+						return new JSONResponse([
+							'error' => 'task_failed_or_canceled',
+							'task_status' => Task::STATUS_CANCELLED,
+						], Http::STATUS_BAD_REQUEST);
+					}
+					$inProgress = $persistence->getStatus() === MessagePersistence::STATUS_PENDING
+						&& time() - $persistence->getCreatedAt() <= MessagePersistence::PENDING_MAX_AGE_SECONDS;
+					if ($inProgress) {
+						return new JSONResponse(['task_status' => $task->getstatus()], Http::STATUS_EXPECTATION_FAILED);
+					}
+					$this->logger->warning('No chat message was stored for a successful task', [
+						'taskId' => $taskId,
+						'sessionId' => $sessionId,
+						'persistenceStatus' => $persistence->getStatus(),
+					]);
+					return new JSONResponse([
+						'error' => 'task_persistence_failed',
+						'task_status' => $task->getstatus(),
+						'userFacingErrorMessage' => $this->l10n->t('The generated response could not be stored'),
+					], Http::STATUS_BAD_REQUEST);
+				}
+				// no record: the listener never ran or died before writing it,
+				// so the bound stays on the task end
+				$endedAt = $task->getEndedAt() ?? time();
+				if (time() - $endedAt > self::MESSAGE_PERSISTENCE_GRACE_SECONDS) {
+					// the record is removed by the transaction that stores the
+					// message: a commit landing between the two lookups makes
+					// both miss, so check the message once more
+					try {
+						$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+						return new JSONResponse($this->messageToJson($message, $sessionId));
+					} catch (DoesNotExistException) {
+					}
+					// a worker may also have claimed the record between our two
+					// reads: reporting a failure while it is still building the
+					// reply would be wrong, so its outcome applies instead
+					try {
+						$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+						if ($persistence->getStatus() === MessagePersistence::STATUS_PENDING) {
+							return new JSONResponse(['task_status' => $task->getstatus()], Http::STATUS_EXPECTATION_FAILED);
+						}
+						if ($persistence->getStatus() === MessagePersistence::STATUS_CANCELLED) {
+							try {
+								$message = $this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+								return new JSONResponse($this->messageToJson($message, $sessionId));
+							} catch (DoesNotExistException) {
+							}
+							return new JSONResponse([
+								'error' => 'task_failed_or_canceled',
+								'task_status' => Task::STATUS_CANCELLED,
+							], Http::STATUS_BAD_REQUEST);
+						}
+					} catch (DoesNotExistException) {
+					}
+					$this->logger->warning('No chat message was stored for a successful task', [
+						'taskId' => $taskId,
+						'sessionId' => $sessionId,
+					]);
+					return new JSONResponse([
+						'error' => 'task_persistence_failed',
+						'task_status' => $task->getstatus(),
+						'userFacingErrorMessage' => $this->l10n->t('The generated response could not be stored'),
+					], Http::STATUS_BAD_REQUEST);
+				}
 				$this->logger->debug('Task finished successfully but failed to find the chat message in the DB. It should be created soon.', ['exception' => $e]);
 				return new JSONResponse(['task_status' => $task->getstatus()], Http::STATUS_EXPECTATION_FAILED);
 			}
@@ -669,6 +766,99 @@ class ChattyLLMController extends OCSController {
 			], Http::STATUS_BAD_REQUEST);
 		}
 		return new JSONResponse(['error' => 'unknown_error', 'task_status' => $task->getstatus()], Http::STATUS_BAD_REQUEST);
+	}
+
+	/**
+	 * Stop the message persistence of a finished task
+	 *
+	 * Core task cancellation ignores a task that already succeeded, so a Stop
+	 * pressed during the synchronous post-processing would still commit the
+	 * generated message (and drop the original a regeneration was replacing).
+	 * This flags the persistence record instead: the storing transaction
+	 * re-reads it and aborts.
+	 *
+	 * @param int $taskId The id of the task whose message persistence to stop
+	 * @param int $sessionId The chat session ID
+	 * @return JSONResponse<Http::STATUS_OK, array{cancelled: bool}, array{}>|JSONResponse<Http::STATUS_UNAUTHORIZED|Http::STATUS_NOT_FOUND|Http::STATUS_BAD_REQUEST, array{error: string}, array{}>
+	 * @throws \OCP\DB\Exception
+	 *
+	 * 200: The request was handled; `cancelled` tells whether a pending persistence was flagged
+	 * 401: Not logged in
+	 * 404: Session or task was not found
+	 * 400: Task processing failed
+	 */
+	#[NoAdminRequired]
+	#[OpenAPI(scope: OpenAPI::SCOPE_DEFAULT, tags: ['chat_api'])]
+	public function cancelMessagePersistence(int $taskId, int $sessionId): JSONResponse {
+		if ($this->userId === null) {
+			return new JSONResponse(['error' => $this->l10n->t('User not logged in')], Http::STATUS_UNAUTHORIZED);
+		}
+
+		$sessionExists = $this->sessionMapper->exists($this->userId, $sessionId);
+		if (!$sessionExists) {
+			return new JSONResponse(['error' => $this->l10n->t('Session not found')], Http::STATUS_NOT_FOUND);
+		}
+
+		try {
+			$task = $this->taskProcessingManager->getUserTask($taskId, $this->userId);
+		} catch (NotFoundException $e) {
+			return new JSONResponse(['error' => 'task_not_found'], Http::STATUS_NOT_FOUND);
+		} catch (\OCP\TaskProcessing\Exception\Exception $e) {
+			return new JSONResponse(['error' => 'task_query_failed'], Http::STATUS_BAD_REQUEST);
+		}
+
+		$cancelled = false;
+		// only a successful task can be in the persistence window; anything
+		// else is covered by the regular task cancellation
+		if ($task->getStatus() === Task::STATUS_SUCCESSFUL) {
+			try {
+				$this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+				// the message is already stored: nothing left to stop
+				return new JSONResponse(['cancelled' => false]);
+			} catch (DoesNotExistException) {
+				// not stored yet
+			}
+			try {
+				$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+				if ($persistence->getSessionId() === $sessionId) {
+					// the listener's storing transaction re-reads the record
+					// and releases the regeneration marker when it aborts
+					$cancelled = $this->messagePersistenceMapper->markCancelled($taskId);
+				}
+			} catch (DoesNotExistException) {
+				// no record yet: the listener may not have claimed the task.
+				// A cancelled tombstone makes the Stop durable — its unique
+				// task id loses the race against the listener's own claim —
+				// and since the store can no longer start, the regeneration
+				// marker is released here
+				if (preg_match('/^chatty-llm:(\d+)/', (string)$task->getCustomId(), $matches)
+					&& (int)$matches[1] === $sessionId) {
+					try {
+						$this->messagePersistenceMapper->insertCancelledRecord($sessionId, $taskId);
+						// a commit between the earlier message lookup and this
+						// insert means the reply is stored after all: the
+						// tombstone is stale and must not outlive it
+						try {
+							$this->messageMapper->getMessageByTaskId($sessionId, $taskId);
+							$this->messagePersistenceMapper->deleteByTaskIdIfStatus($taskId, MessagePersistence::STATUS_CANCELLED);
+						} catch (DoesNotExistException) {
+							$this->messageMapper->clearReplacementTaskId($sessionId, $taskId);
+							$cancelled = true;
+						}
+					} catch (\Throwable) {
+						// raced with the listener's claim: flag its pending record
+						try {
+							$persistence = $this->messagePersistenceMapper->getByTaskId($taskId);
+							if ($persistence->getSessionId() === $sessionId) {
+								$cancelled = $this->messagePersistenceMapper->markCancelled($taskId);
+							}
+						} catch (\Throwable) {
+						}
+					}
+				}
+			}
+		}
+		return new JSONResponse(['cancelled' => $cancelled]);
 	}
 
 	/**
@@ -730,6 +920,21 @@ class ChattyLLMController extends OCSController {
 		if (!empty($messageTasks)) {
 			$task = array_pop($messageTasks);
 			$responseData['messageTaskId'] = $task->getId();
+		} else {
+			// a successful task keeps its status while the listener stores its
+			// message: a fresh pending record means that persistence is still
+			// running and the client should keep polling it
+			try {
+				$persistence = $this->messagePersistenceMapper->getActiveBySessionId($sessionId);
+				if ($persistence !== null) {
+					$responseData['messageTaskId'] = $persistence->getTaskId();
+				}
+			} catch (\OCP\DB\Exception $e) {
+				$this->logger->warning('Failed to look up a pending message persistence', [
+					'exception' => $e,
+					'sessionId' => $sessionId,
+				]);
+			}
 		}
 		if (!empty($titleTasks)) {
 			$task = array_pop($titleTasks);

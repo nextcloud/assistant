@@ -22,13 +22,13 @@
 			<ChatMessage v-for="(message, idx) in messages"
 				:id="'message' + idx"
 				:key="'message' + idx"
-				:class="{ 'convo-box__message--dim': regenerateFromId && regenerateFromId <= message.id }"
+				:class="{ 'convo-box__message--dim': message.id === regeneratingMessageId }"
 				:message="message"
 				:show-chat-about="showChatAbout && canChatAbout(message)"
 				:show-regenerate="canRegenerate && message.role === 'assistant' && idx === (messages.length - 1) && hasHumanMessage"
 				:chat-about-loading="message.id === chatAboutMessageId"
 				:delete-loading="loading.messageDelete && message.id === deleteMessageId"
-				:regenerate-loading="loading.llmGeneration && message.id === regenerateFromId"
+				:regenerate-loading="loading.llmGeneration && message.id === regeneratingMessageId"
 				:new-message-loading="loading.newHumanMessage && idx === (messages.length - 1)"
 				:information-source-names="informationSourceNames"
 				:reasoning-expanded="!!expandedReasoning[message.id]"
@@ -117,6 +117,10 @@ export default {
 			type: Boolean,
 			default: true,
 		},
+		generationTaskId: {
+			type: Number,
+			default: null,
+		},
 	},
 
 	emits: ['chat-about', 'delete', 'regenerate'],
@@ -137,6 +141,17 @@ export default {
 	computed: {
 		hasHumanMessage() {
 			return this.messages?.some(message => message.role === 'human') ?? false
+		},
+		// the message whose regeneration is in flight, locally on click and via
+		// the replacement marker after a reload
+		regeneratingMessageId() {
+			if (this.regenerateFromId !== null) {
+				return this.regenerateFromId
+			}
+			if (this.generationTaskId === null) {
+				return null
+			}
+			return this.messages?.find(message => message.replacement_task_id === this.generationTaskId)?.id ?? null
 		},
 	},
 
@@ -195,6 +210,11 @@ export default {
 			this.$emit('delete', messageId)
 		},
 		regenerate(messageId) {
+			// a click on another reply while a generation is running is rejected
+			// by the parent: keep the local marker on the running task's reply
+			if (this.loading.llmGeneration) {
+				return
+			}
 			this.regenerateFromId = messageId
 			this.$emit('regenerate', messageId)
 		},
