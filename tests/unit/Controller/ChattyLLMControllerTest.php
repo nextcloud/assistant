@@ -35,30 +35,36 @@ use Test\TestCase;
 
 class ChattyLLMControllerTest extends TestCase {
 	private ChatService&MockObject $chatService;
+	private SessionMapper&MockObject $sessionMapper;
+	private ITaskProcessingManager&MockObject $taskProcessingManager;
+	private AgencyActionService&MockObject $agencyActionService;
 	private ChattyLLMController $controller;
 
 	protected function setUp(): void {
 		parent::setUp();
 
 		$this->chatService = $this->createMock(ChatService::class);
+		$this->sessionMapper = $this->createMock(SessionMapper::class);
+		$this->taskProcessingManager = $this->createMock(ITaskProcessingManager::class);
+		$this->agencyActionService = $this->createMock(AgencyActionService::class);
 		$l10n = $this->createMock(IL10N::class);
 		$l10n->method('t')->willReturnArgument(0);
 
 		$this->controller = new ChattyLLMController(
 			'assistant',
 			$this->createMock(IRequest::class),
-			$this->createMock(SessionMapper::class),
+			$this->sessionMapper,
 			$this->createMock(MessageMapper::class),
 			$l10n,
 			$this->createMock(LoggerInterface::class),
-			$this->createMock(ITaskProcessingManager::class),
+			$this->taskProcessingManager,
 			$this->createMock(IAppConfig::class),
 			$this->createMock(IUserManager::class),
 			'alice',
 			$this->chatService,
 			$this->createMock(AgentSkillsService::class),
 			$this->createMock(AgentMemoriesService::class),
-			$this->createMock(AgencyActionService::class),
+			$this->agencyActionService,
 		);
 	}
 
@@ -122,5 +128,34 @@ class ChattyLLMControllerTest extends TestCase {
 
 		$this->assertSame(Http::STATUS_BAD_REQUEST, $response->getStatus());
 		$this->assertSame(['error' => 'session_already_thinking'], $response->getData());
+	}
+
+	public function testCheckSessionKeepsTheToolNameNextToTheTitle(): void {
+		$pendingActions = [
+			['name' => 'upload_file', 'args' => ['path' => '/notes.md', 'content' => 'new']],
+			['name' => 'update_page_content', 'args' => ['collective_id' => 3, 'page_id' => 8, 'content' => 'new']],
+		];
+		$session = Session::fromRow([
+			'id' => 7,
+			'user_id' => 'alice',
+			'title' => 's',
+			'timestamp' => 1,
+			'agency_pending_actions' => json_encode($pendingActions),
+		]);
+		$this->sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
+		$this->sessionMapper->method('getUserSession')->with('alice', 7)->willReturn($session);
+		$this->taskProcessingManager->method('getUserTasksByApp')->willReturn([]);
+		$this->agencyActionService->method('getActionTitle')
+			->willReturnCallback(static fn (string $toolName) => $toolName === 'upload_file' ? 'Upload file' : null);
+		$this->agencyActionService->method('getActionIcon')->willReturn(null);
+
+		$response = $this->controller->checkSession(7);
+
+		$this->assertSame(Http::STATUS_OK, $response->getStatus());
+		$actions = $response->getData()['sessionAgencyPendingActions'];
+		// the localized title replaces the name while the tool name identifies it
+		$this->assertSame('Upload file', $actions[0]->name);
+		$this->assertSame('upload_file', $actions[0]->tool_name);
+		$this->assertSame('update_page_content', $actions[1]->tool_name);
 	}
 }
