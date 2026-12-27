@@ -60,6 +60,7 @@ OC.L10N.register(
     "Tasks" : "Tareas",
     "Discover" : "Descubrí",
     "Weather" : "Clima",
+    "Travel" : "Viajes",
     "Audio" : "Audio",
     "Images" : "Imágenes",
     "Write" : "Escribir",

@@ -36,6 +36,7 @@ OC.L10N.register(
     "Choose" : "Odaberi",
     "No file selected" : "Nije izabran nijedan fajl",
     "Files" : "Fajlovi",
+    "Travel" : "Putovanja",
     "Remove {name}" : "Ukloni {name}",
     "URL" : "URL",
     "Value" : "Vrednost",

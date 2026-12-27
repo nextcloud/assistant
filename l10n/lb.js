@@ -44,6 +44,7 @@ OC.L10N.register(
     "Files" : "Fichieren",
     "Tasks" : "Aufgaben",
     "Weather" : "Wieder",
+    "Travel" : "Reesen",
     "Audio" : "Toun",
     "Presentations" : "Präsentatiounen",
     "Images" : "Biller",

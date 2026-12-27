@@ -37,6 +37,7 @@ OC.L10N.register(
     "Choose" : "Izaberite",
     "Calendar" : "Kalendar",
     "Tasks" : "Zadaci",
+    "Travel" : "Putovanja",
     "Remove {name}" : "Ukloni {name}",
     "URL" : "URL",
     "Value" : "Vrijednost",
