@@ -46,6 +46,7 @@ OC.L10N.register(
     "Calendar" : "Kalendar",
     "Tasks" : "Oppgåver",
     "Weather" : "Vær",
+    "Travel" : "Reise",
     "Audio" : "Lyd",
     "Images" : "Bilete",
     "Remove {name}" : "Fjern {name}",

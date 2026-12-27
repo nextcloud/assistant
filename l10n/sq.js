@@ -53,6 +53,7 @@ OC.L10N.register(
     "Files" : "Skedarë",
     "Tasks" : "Detyra",
     "Weather" : "Moti",
+    "Travel" : "Udhëtime",
     "Audio" : "Audio",
     "Images" : "Imazhe ",
     "Write" : "Shkruaj",

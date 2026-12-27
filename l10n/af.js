@@ -37,6 +37,7 @@ OC.L10N.register(
     "Files" : "Lêer ",
     "Tasks" : "Take",
     "Weather" : "Weer",
+    "Travel" : "Reis",
     "Audio" : "Oudio",
     "Images" : "Beelde",
     "URL" : "URL",

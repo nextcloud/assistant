@@ -41,6 +41,7 @@ OC.L10N.register(
     "Calendar" : "कैलेंडर",
     "Files" : "फ़ाइलें",
     "Discover" : "खोजें और जानें",
+    "Travel" : "यात्रा",
     "Audio" : "ऑडियो",
     "Presentations" : "प्रस्तुतियाँ",
     "Images" : "छवियाँ",

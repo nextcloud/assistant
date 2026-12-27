@@ -102,6 +102,7 @@ OC.L10N.register(
     "Files" : "Файлы",
     "Tasks" : "Заданні",
     "Weather" : "Надвор'е",
+    "Travel" : "Падарожжы",
     "Audio" : "Аўдыя",
     "Presentations" : "Прэзентацыі",
     "Images" : "Відарысы",

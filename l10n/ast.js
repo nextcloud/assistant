@@ -91,6 +91,7 @@ OC.L10N.register(
     "Tasks" : "Xeres",
     "Discover" : "Descubrir",
     "Weather" : "Clima",
+    "Travel" : "Viaxes",
     "Audio" : "Audiu",
     "Images" : "Imáxenes",
     "Good morning, {name}" : "Bonos díes, {name}",

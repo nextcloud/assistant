@@ -42,6 +42,7 @@ OC.L10N.register(
     "Calendar" : "Kalendar",
     "Files" : "Fail-fail",
     "Discover" : "Teroka",
+    "Travel" : "Pelancongan",
     "Audio" : "Audio",
     "Presentations" : "Persembahan",
     "Images" : "Imej",

@@ -52,6 +52,7 @@ OC.L10N.register(
     "Files" : "Archivo",
     "Tasks" : "Tareas",
     "Weather" : "Clima",
+    "Travel" : "Viajes",
     "Audio" : "Audio",
     "Images" : "Imágenes",
     "Write" : "Escribir",

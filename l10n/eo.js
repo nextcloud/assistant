@@ -50,6 +50,7 @@ OC.L10N.register(
     "Calendar" : "Kalendaro",
     "Tasks" : "Taskoj",
     "Weather" : "Vetero",
+    "Travel" : "Vojaĝoj",
     "Audio" : "Sonaĵo",
     "Images" : "Bildoj",
     "Write" : "Skribi",
