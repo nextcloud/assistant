@@ -57,6 +57,7 @@ OC.L10N.register(
     "URL" : "Retadreso",
     "Save" : "Save",
     "Folder name" : "Dosierujnomo",
+    "Copied" : "Copied",
     "Copy to clipboard" : "Kopii tondejen",
     "Saving…" : "Konservado...",
     "Cancelled" : "Nuligita",

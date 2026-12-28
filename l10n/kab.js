@@ -7,6 +7,7 @@ OC.L10N.register(
     "Send an email" : "Azen imayl",
     "Upload file" : "Ssali-d afaylu",
     "Delete file" : "Kkes afaylu",
+    "Delete share" : "Delete share",
     "Date and time" : "Azemz aked usrag",
     "Nextcloud Mail" : "Imayl n Nextcloud",
     "Other" : "Wayeḍ",

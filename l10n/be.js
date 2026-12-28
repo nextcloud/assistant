@@ -19,6 +19,7 @@ OC.L10N.register(
     "Create form" : "Стварыць форму",
     "Delete form" : "Выдаліць форму",
     "Share with group" : "Абагуліць з групай",
+    "Delete share" : "Delete share",
     "Nextcloud Forms" : "Nextcloud Формы",
     "Nextcloud Talk" : "Nextcloud Talk",
     "Nextcloud Tasks" : "Заданні Nextcloud",

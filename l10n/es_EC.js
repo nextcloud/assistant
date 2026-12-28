@@ -14,6 +14,7 @@ OC.L10N.register(
     "Create bookmark" : "Crear marcador",
     "Create form" : "Crear formulario",
     "Delete form" : "Eliminar formulario",
+    "Delete share" : "Delete share",
     "Nextcloud Forms" : "Formularios de Nextcloud",
     "Nextcloud Tables" : "Nextcloud Tablas",
     "OpenProject" : "OpenProject",
