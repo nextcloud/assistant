@@ -184,6 +184,25 @@
 							</template>
 							{{ t('assistant', 'Export chat session') }}
 						</NcActionButton>
+						<NcActionButton :disabled="loading.sessionDownload" @click="onDownloadSession">
+							<template #icon>
+								<DownloadOutlineIcon v-if="!loading.sessionDownload" :size="20" />
+								<NcLoadingIcon v-else :size="20" />
+							</template>
+							{{ t('assistant', 'Download as Markdown') }}
+						</NcActionButton>
+						<NcActionButton v-if="clipboardAvailable" @click="onCopySessionMarkdown">
+							<template #icon>
+								<ContentCopyIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Copy as Markdown') }}
+						</NcActionButton>
+						<NcActionButton v-if="talkAvailable" @click="sendToTalkSessionId = active.id">
+							<template #icon>
+								<ForumOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Send to Talk…') }}
+						</NcActionButton>
 					</NcActions>
 				</div>
 			</div>
@@ -314,6 +333,9 @@
 				</NcButton>
 			</template>
 		</NcDialog>
+		<SendToTalkDialog v-if="sendToTalkSessionId !== null"
+			:session-id="sendToTalkSessionId"
+			@close="sendToTalkSessionId = null" />
 	</div>
 </template>
 
@@ -326,6 +348,9 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
 import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
+import DownloadOutlineIcon from 'vue-material-design-icons/DownloadOutline.vue'
+import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
+import ForumOutlineIcon from 'vue-material-design-icons/ForumOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -349,6 +374,7 @@ import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
+import SendToTalkDialog from './SendToTalkDialog.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
@@ -370,7 +396,7 @@ import {
 } from '../../assistant.js'
 
 import navAutoCollapse from '../../mixins/navAutoCollapse.js'
-import { isTemporaryRequestError, requestBrowserNotificationPermission } from '../../utils.js'
+import { getTalkAttachmentFolder, isTemporaryRequestError, requestBrowserNotificationPermission } from '../../utils.js'
 
 // future: type (text, image, file, etc), attachments, etc support
 
@@ -400,6 +426,9 @@ export default {
 		TrashCanOutlineIcon,
 		DeleteSweepOutlineIcon,
 		FileExportOutlineIcon,
+		DownloadOutlineIcon,
+		ContentCopyIcon,
+		ForumOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -423,6 +452,7 @@ export default {
 		EditableTextField,
 		InputArea,
 		NoSession,
+		SendToTalkDialog,
 		WelcomeScreen,
 	},
 
@@ -504,12 +534,17 @@ export default {
 				sessionsDelete: false,
 				assignmentNotify: false,
 				sessionExport: false,
+				sessionDownload: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
 			msgLimit: 20,
 			titleActionsOpen: false,
 			editingTitle: false,
+			talkAvailable: getTalkAttachmentFolder() !== null,
+			// The clipboard API is only available in a secure context
+			clipboardAvailable: !!navigator.clipboard,
+			sendToTalkSessionId: null,
 			pollMessageGenerationTimerId: null,
 			pollMessageGenerationCancel: null,
 			// title generation polls by task ID, shared between their trackers
@@ -1093,6 +1128,54 @@ export default {
 				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
 			} finally {
 				this.loading.sessionExport = false
+			}
+		},
+
+		/**
+		 * @param {number} sessionId The session ID
+		 * @return {Promise<{fileName: string, content: string}>} The Markdown document of the session and a file name for it
+		 */
+		async fetchSessionExport(sessionId) {
+			const response = await axios.get(getChatURL(`/sessions/${sessionId}/export`))
+			return response.data
+		},
+
+		async onDownloadSession() {
+			this.loading.sessionDownload = true
+			try {
+				const { fileName, content } = await this.fetchSessionExport(this.active.id)
+				const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
+				const link = document.createElement('a')
+				link.href = url
+				link.download = fileName
+				// Some browsers only download from a link in the document, and read the blob after the click handler
+				document.body.appendChild(link)
+				link.click()
+				link.remove()
+				setTimeout(() => URL.revokeObjectURL(url), 1000)
+			} catch (error) {
+				console.error('onDownloadSession error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
+			} finally {
+				this.loading.sessionDownload = false
+			}
+		},
+
+		async onCopySessionMarkdown() {
+			const content = this.fetchSessionExport(this.active.id).then(data => data.content)
+			try {
+				if (typeof ClipboardItem === 'undefined') {
+					await navigator.clipboard.writeText(await content)
+				} else {
+					// The clipboard write has to start in the click handler, so the content is passed as a promise
+					await navigator.clipboard.write([new ClipboardItem({
+						'text/plain': content.then(text => new Blob([text], { type: 'text/plain' })),
+					})])
+				}
+				showSuccess(t('assistant', 'Chat session copied to clipboard'))
+			} catch (error) {
+				console.error('onCopySessionMarkdown error:', error)
+				showError(t('assistant', 'Could not copy to clipboard'))
 			}
 		},
 

@@ -434,6 +434,28 @@ class ChatServiceTest extends TestCase {
 		$this->assertCount(1, $this->messageMapper->getMessages($otherSession->getId(), 0, 100));
 	}
 
+	public function testGetSessionExportReturnsFileNameAndMarkdown(): void {
+		$session = $this->createSession(self::TEST_USER, title: 'Title/ test');
+		$this->createMessage($session->getId(), 'system prompt', Message::ROLE_SYSTEM);
+		$this->createMessage($session->getId(), 'a question', Message::ROLE_HUMAN);
+		$this->createMessage($session->getId(), 'an answer', Message::ROLE_ASSISTANT);
+
+		$export = $this->service->getSessionExport(self::TEST_USER, $session->getId());
+
+		$this->assertSame('Title_ test.md', $export['fileName']);
+		$this->assertStringStartsWith("# Title/ test\n\n## User (", $export['content']);
+		$this->assertStringContainsString('an answer', $export['content']);
+		$this->assertStringNotContainsString('system prompt', $export['content']);
+	}
+
+	public function testGetSessionExportOfOtherUsersSessionIsNotFound(): void {
+		$otherSession = $this->createSession(self::OTHER_USER, title: 'Private');
+		$this->createMessage($otherSession->getId(), 'secret', Message::ROLE_HUMAN);
+
+		$this->expectException(NotFoundException::class);
+		$this->service->getSessionExport(self::TEST_USER, $otherSession->getId());
+	}
+
 	public function testExportSessionWritesMarkdownWithoutOverwriting(): void {
 		$session = $this->createSession(self::TEST_USER, title: 'Title/ test');
 		$this->createMessage($session->getId(), 'system prompt', Message::ROLE_SYSTEM);
@@ -583,6 +605,7 @@ class ChatServiceTest extends TestCase {
 			'deleteSession' => fn () => $this->service->deleteSession(self::TEST_USER, $sessionId),
 			'deleteSessionMessage' => fn () => $this->service->deleteSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'exportSession' => fn () => $this->service->exportSession(self::TEST_USER, $sessionId, 0),
+			'getSessionExport' => fn () => $this->service->getSessionExport(self::TEST_USER, $sessionId),
 			'getSessionMessage' => fn () => $this->service->getSessionMessage(self::TEST_USER, $sessionId, $messageId),
 			'getSessionMessages' => fn () => $this->service->getSessionMessages(self::TEST_USER, $sessionId),
 			'regenerateMessage' => fn () => $this->service->regenerateMessage(self::TEST_USER, $sessionId, $messageId),
