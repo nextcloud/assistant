@@ -6,6 +6,7 @@
 	<NcDialog :name="t('assistant', 'Send to Talk')"
 		:open="true"
 		:container="null"
+		:no-close="sending"
 		size="small"
 		@update:open="onUpdateOpen">
 		<div class="send-to-talk">
@@ -127,7 +128,7 @@ export default {
 
 	methods: {
 		onUpdateOpen(open) {
-			if (!open && !this.sending) {
+			if (!open) {
 				this.$emit('close')
 			}
 		},
