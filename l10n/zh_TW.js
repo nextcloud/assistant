@@ -246,7 +246,7 @@ OC.L10N.register(
     "MCP server not found" : "找不到 MCP 伺服器",
     "You do not have access to the team agent \"%s\". Please contact your administrator if you need access." : "您無權存取團隊代理程式「%s」。若您需要存取權，請聯絡您的管理員。",
     "This thread only carries the results of the scheduled task \"%s\" — the team agent does not converse here. To talk to me, send a message in this conversation, outside of this thread." : "此討論串僅顯示排程任務「%s」的結果 — 團隊代理程式不會在此進行對話。若要與我對話，請在此對話中、此討論串之外傳送訊息。",
-    "I am generating an answer, you can interrupt me by clicking the ⏹️ reaction or by sending another message." : "我正在產生答案，您可以點擊 ⏹️ 反應按鈕或發送另一則訊息來打斷我。",
+    "I am generating an answer, you can interrupt me by clicking the ⏹️ reaction or by sending another message." : "我正在產生答案，您可以點擊 ⏹️ 反應按鈕或傳送另一則訊息來打斷我。",
     "You interrupted me." : "您打斷我了。",
     "[A file was shared, but it is no longer available]" : "[已分享一個檔案，但該檔案目前已無法取得]",
     "(the voice version of this answer could not be posted)" : "（此答案的語音版本無法張貼）",

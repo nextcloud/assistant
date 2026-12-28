@@ -9,6 +9,7 @@ OC.L10N.register(
     "Copy file" : "Copiar archivo",
     "Create form" : "Crear formulario",
     "Delete form" : "Eliminar formulario",
+    "Delete share" : "Delete share",
     "Nextcloud Forms" : "Formularios de Nextcloud",
     "Nextcloud Mail" : "Correo Nextcloud",
     "Other" : "Otro",

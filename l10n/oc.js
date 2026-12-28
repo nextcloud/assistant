@@ -5,6 +5,7 @@ OC.L10N.register(
     "View chat" : "Veire lo chat",
     "Delete file" : "Suprimir fichièr",
     "Create bookmark" : "Crear marcapagina",
+    "Delete share" : "Delete share",
     "Translate" : "Tradurre",
     "User" : "Utilizator",
     "Data folder" : "Dossièr de donadas",
