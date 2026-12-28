@@ -51,7 +51,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 
 import axios from '@nextcloud/axios'
 import { showError, showSuccess } from '@nextcloud/dialogs'
-import { getClient, getDefaultPropfind, getRootPath, resultToNode } from '@nextcloud/files/dav'
+import { getClient, getDefaultPropfind, getRemoteURL, getRootPath, resultToNode } from '@nextcloud/files/dav'
 import { generateOcsUrl } from '@nextcloud/router'
 
 import { getTalkAttachmentFolder } from '../../utils.js'
@@ -165,7 +165,9 @@ export default {
 					// The file is only useful in the conversation. Without a client error response the share might exist anyway.
 					const status = error?.response?.status
 					if (status >= 400 && status < 500) {
-						await getClient().deleteFile(getRootPath() + path)
+						// Not with the WebDAV client: it would turn a "__PATH_SEPARATOR_POSIX__" in the file name into a "/"
+						const encodedPath = (getRootPath() + path).split('/').map(encodeURIComponent).join('/')
+						await axios.delete(getRemoteURL() + encodedPath)
 							.catch(deleteError => console.error('Could not delete the unshared file:', deleteError))
 					}
 					throw error
