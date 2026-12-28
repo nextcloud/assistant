@@ -29,6 +29,8 @@ use OCP\DB\Types;
  * @method \void setAttachments(?string $reasoning)
  * @method \string|null getReasoning()
  * @method \void setReasoning(?string $reasoning)
+ * @method \string|null getProviderName()
+ * @method \void setProviderName(?string $providerName)
  */
 class Message extends Entity implements \JsonSerializable {
 	public const ROLE_HUMAN = 'human';
@@ -52,6 +54,8 @@ class Message extends Entity implements \JsonSerializable {
 	protected $attachments;
 	/** @var string */
 	protected $reasoning;
+	/** @var ?string name of the provider that generated an answer, null if unknown */
+	protected $providerName;
 
 	public static $columns = [
 		'id',
@@ -63,6 +67,7 @@ class Message extends Entity implements \JsonSerializable {
 		'sources',
 		'attachments',
 		'reasoning',
+		'provider_name',
 	];
 	public static $fields = [
 		'id',
@@ -74,6 +79,7 @@ class Message extends Entity implements \JsonSerializable {
 		'sources',
 		'attachments',
 		'reasoning',
+		'providerName',
 	];
 
 	public function __construct() {
@@ -85,6 +91,7 @@ class Message extends Entity implements \JsonSerializable {
 		$this->addType('sources', Types::STRING);
 		$this->addType('attachments', Types::STRING);
 		$this->addType('reasoning', Types::STRING);
+		$this->addType('providerName', Types::STRING);
 	}
 
 	#[\ReturnTypeWillChange]
@@ -98,6 +105,7 @@ class Message extends Entity implements \JsonSerializable {
 			'ocp_task_id' => $this->ocpTaskId,
 			'sources' => $this->sources,
 			'reasoning' => $this->reasoning,
+			'provider_name' => $this->providerName,
 			'attachments' => $this->attachments === null
 				? []
 				: (json_decode($this->attachments, true) ?: []),

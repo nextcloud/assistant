@@ -19,6 +19,7 @@ use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
 use OCA\Assistant\Service\TaskProcessingService;
 use OCA\Assistant\Service\TeamAgentTalkService;
+use OCA\Assistant\TaskProcessing\AudioToAudioChatProvider;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\MultipleObjectsReturnedException;
 use OCP\EventDispatcher\Event;
@@ -26,6 +27,8 @@ use OCP\EventDispatcher\IEventListener;
 use OCP\TaskProcessing\Events\TaskFailedEvent;
 use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\TaskProcessing\Task;
+use OCP\TaskProcessing\TaskTypes\TextToTextChat;
+use OCP\TaskProcessing\TaskTypes\TextToTextChatWithTools;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -51,6 +54,30 @@ class ChattyLLMTaskListener implements IEventListener {
 			$this->handleTaskEvent($event);
 		} catch (\Exception $e) {
 			$this->logger->error('Failed to handle the result of a chat task', ['exception' => $e]);
+		}
+	}
+
+	/**
+	 * Get the name of the provider that generated the answer of a chat task, so that users
+	 * can see which model processed their conversation, null if it cannot be found.
+	 *
+	 * Core does not record which provider ran a task, so this is the provider that is set
+	 * for the task type when the answer arrives.
+	 *
+	 * @param string $inferenceTaskTypeId the task type that generated the answer, for the agent
+	 *                                    that is the chat with tools it runs, not the agent task
+	 */
+	private function getInferenceProviderName(string $inferenceTaskTypeId): ?string {
+		try {
+			$provider = $this->taskProcessingService->getPreferredProvider($inferenceTaskTypeId);
+			// the audio chat of this app answers with a text chat task in between
+			if ($provider instanceof AudioToAudioChatProvider) {
+				$provider = $this->taskProcessingService->getPreferredProvider(TextToTextChat::ID);
+			}
+			return $provider->getName();
+		} catch (\Throwable $e) {
+			$this->logger->debug('Could not get the provider of the task type ' . $inferenceTaskTypeId, ['exception' => $e]);
+			return null;
 		}
 	}
 
@@ -190,6 +217,13 @@ class ChattyLLMTaskListener implements IEventListener {
 			$message->setTimestamp(time());
 			$sources = json_encode($taskOutput['sources'] ?? []);
 			$message->setSources($sources ?: '[]');
+			// the agent generates its answer with chat with tools tasks
+			$inferenceTaskTypeId = match (true) {
+				$isMultimodalAgencyChat => \OCP\TaskProcessing\TaskTypes\MultimodalChatWithTools::ID,
+				$isAgency || $isAgencyAudioChat => TextToTextChatWithTools::ID,
+				default => $taskTypeId,
+			};
+			$message->setProviderName($this->getInferenceProviderName($inferenceTaskTypeId));
 			$message->setAttachments('[]');
 			if ($isAudioChat || $isAgencyAudioChat) {
 				$outputTranscript = trim($taskOutput['output_transcript'] ?? '');

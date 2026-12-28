@@ -73,6 +73,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     ocp_task_id: int,
  *     sources: string,
  *     reasoning: ?string,
+ *     provider_name: ?string,
  * }
  *
  * @psalm-type AssistantChatAgencyMessage = AssistantChatMessage&array{
