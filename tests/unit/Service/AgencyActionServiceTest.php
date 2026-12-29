@@ -123,6 +123,25 @@ class AgencyActionServiceTest extends TestCase {
 		$this->assertNull($this->service->getActionIcon('unknown_tool'));
 	}
 
+	public function testDisplayNameOfKnownTool(): void {
+		$this->assertSame('Move a Deck card', $this->service->getActionDisplayName('move_card'));
+	}
+
+	public function testDisplayNameOfUnknownToolIsReadable(): void {
+		$this->assertSame('Feed the cat', $this->service->getActionDisplayName('feed_the_cat'));
+		$this->assertSame('Feed', $this->service->getActionDisplayName('feed'));
+		$this->assertSame('_', $this->service->getActionDisplayName('_'));
+	}
+
+	/**
+	 * An MCP server chooses the names of its tools: they must not pass for an action of Nextcloud
+	 */
+	public function testDisplayNameOfMcpToolNamesItsOrigin(): void {
+		$this->assertSame('MCP server: Send email', $this->service->getActionDisplayName('mcp_send_email'));
+		$this->assertSame('MCP server: Github delete repo', $this->service->getActionDisplayName('mcp_user_github__delete_repo'));
+		$this->assertSame('MCP server: User list', $this->service->getActionDisplayName('mcp_user_list'));
+	}
+
 	/**
 	 * In a background worker the Talk confirmations must be formatted with
 	 * the language of the human requester, not with the worker's language.

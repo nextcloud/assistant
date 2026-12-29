@@ -341,7 +341,12 @@ export default {
 			if (source.startsWith('mcp_')) {
 				return t('assistant', 'MCP server: {tool_id}', { tool_id: source.substring('mcp_'.length) })
 			}
-			return this.informationSourceNames[source] ? this.informationSourceNames[source] : source
+			// a tool this version does not know yet: show its technical name in a readable way
+			return this.informationSourceNames[source] || this.toWords(source)
+		},
+		toWords(toolName) {
+			const words = toolName.replace(/[_\s]+/g, ' ').trim()
+			return words.charAt(0).toUpperCase() + words.slice(1)
 		},
 		toViewerPath(path) {
 			// `/userId/files/foo` -> `/foo` (Viewer expects a user-files-relative path)
