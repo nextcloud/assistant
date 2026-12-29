@@ -5,10 +5,25 @@
 
 import { generateOcsUrl } from '@nextcloud/router'
 import axios from '@nextcloud/axios'
+import { loadState } from '@nextcloud/initial-state'
 
 import { PLAYLIST_MIME_TYPES } from './constants.js'
 
 const uploadEndpointUrl = generateOcsUrl('/apps/assistant/api/v1/input-file')
+
+/**
+ * Whether a failed request may succeed when it is sent again:
+ * a request that got no response (network error) or a server error
+ *
+ * @param {object} error The error of an axios request, anything else is not temporary
+ * @return {boolean}
+ */
+export function isTemporaryRequestError(error) {
+	if (error?.response) {
+		return error.response.status >= 500
+	}
+	return error?.request !== undefined
+}
 
 let mytimer = 0
 export function delay(callback, ms = 0) {
@@ -38,7 +53,7 @@ export function parseSpecialSymbols(text) {
  * would reach the task as &lt; or &gt;. Here the tags are removed first and every entity is
  * decoded once afterwards, so a typed "<" and a typed "&lt;" stay distinct.
  * FIXME upstream: https://github.com/nextcloud-libraries/nextcloud-vue/issues/4492
- * Remove together with the "&" escape in TextInput's editorValue once fixed.
+ * Remove together with PlainTextEditor once fixed.
  *
  * @param {string} html The innerHTML of the contenteditable element
  * @return {string}
@@ -109,4 +124,15 @@ export async function requestBrowserNotificationPermission() {
 		return false
 	}
 	return permission === 'granted'
+}
+
+/**
+ * @return {string|null} The current user's Talk attachments folder, null when Talk is not available or does not allow attachments
+ */
+export function getTalkAttachmentFolder() {
+	const attachments = loadState('core', 'capabilities', {})?.spreed?.config?.attachments
+	if (!attachments?.allowed) {
+		return null
+	}
+	return attachments.folder || '/Talk'
 }

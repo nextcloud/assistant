@@ -152,7 +152,7 @@
 							<template #icon>
 								<MemoryIcon :size="20" />
 							</template>
-							{{ t('assistant', 'Remember this') }}
+							{{ t('assistant', 'Remember in other conversations') }}
 						</NcActionButton>
 						<NcActionButton v-if="isAssignmentDetailsLoaded"
 							:model-value="assignmentDetails.notify"
@@ -183,6 +183,25 @@
 								<NcLoadingIcon v-else :size="20" />
 							</template>
 							{{ t('assistant', 'Export chat session') }}
+						</NcActionButton>
+						<NcActionButton :disabled="loading.sessionDownload" @click="onDownloadSession">
+							<template #icon>
+								<DownloadOutlineIcon v-if="!loading.sessionDownload" :size="20" />
+								<NcLoadingIcon v-else :size="20" />
+							</template>
+							{{ t('assistant', 'Download as Markdown') }}
+						</NcActionButton>
+						<NcActionButton v-if="clipboardAvailable" @click="onCopySessionMarkdown">
+							<template #icon>
+								<ContentCopyIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Copy as Markdown') }}
+						</NcActionButton>
+						<NcActionButton v-if="talkAvailable" @click="sendToTalkSessionId = active.id">
+							<template #icon>
+								<ForumOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Send to Talk…') }}
 						</NcActionButton>
 					</NcActions>
 				</div>
@@ -314,6 +333,9 @@
 				</NcButton>
 			</template>
 		</NcDialog>
+		<SendToTalkDialog v-if="sendToTalkSessionId !== null"
+			:session-id="sendToTalkSessionId"
+			@close="sendToTalkSessionId = null" />
 	</div>
 </template>
 
@@ -326,6 +348,9 @@ import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
 import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
+import DownloadOutlineIcon from 'vue-material-design-icons/DownloadOutline.vue'
+import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
+import ForumOutlineIcon from 'vue-material-design-icons/ForumOutline.vue'
 import MemoryIcon from 'vue-material-design-icons/Memory.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
 import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
@@ -349,6 +374,7 @@ import InputArea from './InputArea.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
+import SendToTalkDialog from './SendToTalkDialog.vue'
 
 import axios, { isCancel } from '@nextcloud/axios'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
@@ -370,11 +396,14 @@ import {
 } from '../../assistant.js'
 
 import navAutoCollapse from '../../mixins/navAutoCollapse.js'
-import { requestBrowserNotificationPermission } from '../../utils.js'
+import { getTalkAttachmentFolder, isTemporaryRequestError, requestBrowserNotificationPermission } from '../../utils.js'
 
 // future: type (text, image, file, etc), attachments, etc support
 
 const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoint)
+// how long the generation poll goes on while its requests keep failing temporarily
+const GENERATION_POLL_FAILURE_LIMIT = 5 * 60 * 1000
+const GENERATION_POLL_REQUEST_TIMEOUT = 30 * 1000
 // user config keys storing the last opened session, per mode
 const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
@@ -397,6 +426,9 @@ export default {
 		TrashCanOutlineIcon,
 		DeleteSweepOutlineIcon,
 		FileExportOutlineIcon,
+		DownloadOutlineIcon,
+		ContentCopyIcon,
+		ForumOutlineIcon,
 		PencilOutlineIcon,
 		PlusIcon,
 		MemoryIcon,
@@ -420,6 +452,7 @@ export default {
 		EditableTextField,
 		InputArea,
 		NoSession,
+		SendToTalkDialog,
 		WelcomeScreen,
 	},
 
@@ -501,12 +534,17 @@ export default {
 				sessionsDelete: false,
 				assignmentNotify: false,
 				sessionExport: false,
+				sessionDownload: false,
 				taskPosition: null,
 			},
 			msgCursor: 0,
 			msgLimit: 20,
 			titleActionsOpen: false,
 			editingTitle: false,
+			talkAvailable: getTalkAttachmentFolder() !== null,
+			// The clipboard API is only available in a secure context
+			clipboardAvailable: !!navigator.clipboard,
+			sendToTalkSessionId: null,
 			pollMessageGenerationTimerId: null,
 			pollMessageGenerationCancel: null,
 			// title generation polls by task ID, shared between their trackers
@@ -1090,6 +1128,54 @@ export default {
 				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
 			} finally {
 				this.loading.sessionExport = false
+			}
+		},
+
+		/**
+		 * @param {number} sessionId The session ID
+		 * @return {Promise<{fileName: string, content: string}>} The Markdown document of the session and a file name for it
+		 */
+		async fetchSessionExport(sessionId) {
+			const response = await axios.get(getChatURL(`/sessions/${sessionId}/export`))
+			return response.data
+		},
+
+		async onDownloadSession() {
+			this.loading.sessionDownload = true
+			try {
+				const { fileName, content } = await this.fetchSessionExport(this.active.id)
+				const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown;charset=utf-8' }))
+				const link = document.createElement('a')
+				link.href = url
+				link.download = fileName
+				// Some browsers only download from a link in the document, and read the blob after the click handler
+				document.body.appendChild(link)
+				link.click()
+				link.remove()
+				setTimeout(() => URL.revokeObjectURL(url), 1000)
+			} catch (error) {
+				console.error('onDownloadSession error:', error)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error exporting chat session'))
+			} finally {
+				this.loading.sessionDownload = false
+			}
+		},
+
+		async onCopySessionMarkdown() {
+			const content = this.fetchSessionExport(this.active.id).then(data => data.content)
+			try {
+				if (typeof ClipboardItem === 'undefined') {
+					await navigator.clipboard.writeText(await content)
+				} else {
+					// The clipboard write has to start in the click handler, so the content is passed as a promise
+					await navigator.clipboard.write([new ClipboardItem({
+						'text/plain': content.then(text => new Blob([text], { type: 'text/plain' })),
+					})])
+				}
+				showSuccess(t('assistant', 'Chat session copied to clipboard'))
+			} catch (error) {
+				console.error('onCopySessionMarkdown error:', error)
+				showError(t('assistant', 'Could not copy to clipboard'))
 			}
 		},
 
@@ -1958,6 +2044,10 @@ export default {
 			console.debug('[assistant] HAS PUSH', hasPush)
 
 			return new Promise((resolve, reject) => {
+				// when the requests started to fail temporarily, they are retried up to a limit
+				let failingSince = null
+				// a slow server must not get a new request every interval while the last one is still open
+				let requestPending = false
 				const timerId = setInterval(() => {
 					if (this.active === null || sessionId !== this.active.id) {
 						console.debug('Stop polling messages for session ' + sessionId + ' because it is not selected anymore')
@@ -1969,9 +2059,14 @@ export default {
 						reject(new TaskPollCancelledError('generation polling cancelled'))
 						return
 					}
+					if (requestPending) {
+						return
+					}
+					requestPending = true
 					axios.get(
 						getChatURL('/check_generation'),
-						{ params: { taskId, sessionId } },
+						// a request that never settles would keep requestPending set and stop the polling
+						{ params: { taskId, sessionId }, timeout: GENERATION_POLL_REQUEST_TIMEOUT },
 					).then(response => {
 						if (this.pollMessageGenerationTimerId !== timerId) {
 							return
@@ -2010,6 +2105,16 @@ export default {
 							reject(new TaskPollCancelledError('generation task was cancelled'))
 							return
 						}
+						// the task goes on while Nextcloud or the network fails for a moment, so keep polling
+						if (isTemporaryRequestError(error)) {
+							failingSince ??= Date.now()
+							if (Date.now() - failingSince < GENERATION_POLL_FAILURE_LIMIT) {
+								console.warn('[assistant] generation poll temporary failure, will retry', error)
+								return
+							}
+						} else {
+							failingSince = null
+						}
 						// do not reject if response code is Http::STATUS_EXPECTATION_FAILED (417)
 						if (error.response?.status !== 417) {
 							console.error('checkTaskPolling error', error)
@@ -2029,6 +2134,8 @@ export default {
 								this.updateStreamingMessage(error.response.data.task_output || {}, sessionId)
 							}
 						}
+					}).finally(() => {
+						requestPending = false
 					})
 				}, 2000)
 				this.pollMessageGenerationTimerId = timerId
@@ -2202,16 +2309,15 @@ export default {
 							settle(reject, new TaskPollCancelledError('Title generation poll cancelled'))
 							return
 						}
-						const status = error.response?.status
 						// Http::STATUS_EXPECTATION_FAILED (417): the task is still scheduled or running
-						if (status === 417) {
+						if (error.response?.status === 417) {
 							console.debug('checkTitleGeneration, task is still scheduled or running')
 							retryDelay = 5000
 							scheduleNext(pollInterval)
 							return
 						}
 						// network errors and server errors are retried with a backoff
-						if (status === undefined || status >= 500) {
+						if (isTemporaryRequestError(error)) {
 							console.warn('[assistant] title generation poll temporary failure, will retry in ' + retryDelay + 'ms', error)
 							scheduleNext(retryDelay)
 							retryDelay = Math.min(retryDelay * 2, maxRetryDelay)
