@@ -144,9 +144,11 @@ export default {
 		NcButton,
 	},
 
-	inject: [
-		'providedCurrentTaskId',
-	],
+	inject: {
+		providedCurrentTaskId: 'providedCurrentTaskId',
+		// the task can not be launched while recording
+		setRecording: { default: () => () => {} },
+	},
 
 	props: {
 		fieldKey: {
@@ -213,9 +215,16 @@ export default {
 	},
 
 	watch: {
+		isRecording(newValue) {
+			this.setRecording(newValue)
+		},
 	},
 
 	mounted() {
+	},
+
+	beforeUnmount() {
+		this.setRecording(false)
 	},
 
 	methods: {

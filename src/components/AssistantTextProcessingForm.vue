@@ -85,7 +85,7 @@
 						:inert="showSyncTaskRunning"
 						:inputs="myInputs"
 						:show-advanced="showAdvanced"
-						@update:inputs="myInputs = $event"
+						@update:inputs="onUpdateInputs"
 						@submit="onSyncSubmit">
 						<template #actions>
 							<template v-for="action in formActions" :key="action">
@@ -246,6 +246,7 @@ export default {
 		return {
 			providedCurrentTaskId: () => this.selectedTaskId,
 			streaming: () => this.streaming,
+			setRecording: (isRecording) => { this.isRecording = isRecording },
 		}
 	},
 	props: {
@@ -337,6 +338,7 @@ export default {
 			? 'assignments'
 			: (urlSessionId !== null ? CHAT_TASK_TYPE_ID : null)
 		return {
+			isRecording: false,
 			myInputs: this.inputs,
 			myOutputs: this.outputs,
 			taskTypes: [],
@@ -401,7 +403,8 @@ export default {
 		},
 		canSubmit() {
 			const inputs = this.myInputs
-			if (this.taskStatus === TASK_STATUS_STRING.running) {
+			// the recorder can not be stopped anymore once the form is locked
+			if (this.taskStatus === TASK_STATUS_STRING.running || this.isRecording) {
 				return false
 			}
 			// otherwise, check that none of the properties of myInputs are empty
@@ -411,7 +414,11 @@ export default {
 			}
 			const taskType = this.selectedTaskType
 			// check that all fields required by the task type are defined
-			return Object.keys(taskType.inputShape).every(k => {
+			const optionalShape = taskType.optionalInputShape ?? {}
+			const hasInvalidOptionalNumber = Object.keys(optionalShape).some(k => optionalShape[k].type === SHAPE_TYPE_NAMES.Number
+				&& typeof inputs[k] === 'string'
+				&& inputs[k].trim() !== '')
+			return !hasInvalidOptionalNumber && Object.keys(taskType.inputShape).every(k => {
 				if (inputs[k] === null || inputs[k] === undefined) {
 					return false
 				}
@@ -718,6 +725,12 @@ export default {
 				}
 			}
 			saveLastSelectedTaskType(this.mySelectedTaskTypeId)
+		},
+		onUpdateInputs(inputs) {
+			// a file that was still being read must not change the inputs of the running task
+			if (!this.showSyncTaskRunning) {
+				this.myInputs = inputs
+			}
 		},
 		onSyncSubmit() {
 			// Enter in a text field also gets here

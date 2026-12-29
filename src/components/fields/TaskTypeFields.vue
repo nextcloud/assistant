@@ -107,6 +107,8 @@ export default {
 
 	data() {
 		return {
+			// the optional results the user changed: they stay, also when they are emptied to write something else
+			editedKeys: [],
 		}
 	},
 
@@ -122,7 +124,7 @@ export default {
 		describedOptionalShape() {
 			return Object.fromEntries(Object.entries(this.optionalShape)
 				// a result that the provider did not send has nothing to show or to edit
-				.filter(([key]) => !this.isOutput || this.values?.[key])
+				.filter(([key]) => !this.isOutput || this.editedKeys.includes(key) || ![undefined, null, ''].includes(this.values?.[key]))
 				.map(([key, field]) => [key, { ...field, placeholder: field.placeholder ?? '' }]))
 		},
 		/**
@@ -167,6 +169,9 @@ export default {
 			this.$emit('submit', event)
 		},
 		onValueChange(key, value) {
+			if (this.isOutput && !this.editedKeys.includes(key)) {
+				this.editedKeys.push(key)
+			}
 			const newValues = {
 				...this.values,
 				[key]: value,

@@ -28,10 +28,10 @@
 				@submit="$emit('submit', $event)"
 				@update:value="onValueChange('input', $event)" />
 			<div class="translate-form__result"
-				:class="{ 'translate-form__result--empty': !hasInitialOutput }"
+				:class="{ 'translate-form__result--empty': !showOutput }"
 				role="region"
 				:aria-label="translateTaskType.outputShape.output.name">
-				<TaskTypeField v-if="hasInitialOutput"
+				<TaskTypeField v-if="showOutput"
 					field-key="output"
 					:field="translateTaskType.outputShape.output"
 					:value="outputs?.output ?? null"
@@ -109,6 +109,8 @@ export default {
 
 	data() {
 		return {
+			// the editor stays when the user empties it to write something else
+			outputEdited: false,
 		}
 	},
 
@@ -122,9 +124,17 @@ export default {
 		hasInitialOutput() {
 			return !!this.outputs?.output?.trim()
 		},
+		showOutput() {
+			return this.hasInitialOutput || (this.outputEdited && typeof this.outputs?.output === 'string')
+		},
 	},
 
 	watch: {
+		outputs(newValue) {
+			if (typeof newValue?.output !== 'string') {
+				this.outputEdited = false
+			}
+		},
 		translateTaskType() {
 			console.debug('[assistant] watch translateTaskType', this.translateTaskType, this.translateTaskTypeId)
 			this.setDefaultValues(true)
@@ -149,6 +159,7 @@ export default {
 			this.$emit('update:inputs', newValues)
 		},
 		onOutputValueChange(key, value) {
+			this.outputEdited = true
 			const newValues = {
 				...this.outputs,
 				[key]: value,

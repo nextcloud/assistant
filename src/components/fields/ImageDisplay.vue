@@ -6,7 +6,7 @@
 	<div class="image-display"
 		:class="{ 'with-name': showName && fileName, 'image-display--large': isOutput }">
 		<img :src="imageUrl"
-			:alt="fileName ?? ''"
+			:alt="fileName ?? (clickable && isOutput ? t('assistant', 'Generated image') : '')"
 			:style="style"
 			:class="{ clickable }">
 		<span v-if="showName && fileName"

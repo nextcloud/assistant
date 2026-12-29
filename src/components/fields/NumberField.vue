@@ -67,12 +67,10 @@ export default {
 
 	methods: {
 		onUpdateValue(value) {
-			const numberValue = parseFloat(value)
-			if (isNaN(numberValue)) {
-				this.$emit('update:value', value)
-			} else {
-				this.$emit('update:value', numberValue)
-			}
+			// the whole text has to be a number: "2abc" is an error, not 2
+			const numberValue = Number(value)
+			const isNumber = String(value).trim() !== '' && Number.isFinite(numberValue)
+			this.$emit('update:value', isNumber ? numberValue : value)
 		},
 	},
 }

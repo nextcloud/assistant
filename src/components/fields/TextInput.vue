@@ -42,9 +42,9 @@
 		<p v-if="limitLabel" class="text-input__limit" role="alert">
 			{{ limitLabel }}
 		</p>
-		<div v-if="isOutput && hasValue && !streaming()"
+		<div v-if="isOutput && !streaming() && (hasValue || $slots.actions)"
 			class="output-buttons">
-			<NcButton
+			<NcButton v-if="hasValue"
 				class="copy-button"
 				variant="secondary"
 				:title="t('assistant', 'Copy output')"
@@ -55,7 +55,7 @@
 				</template>
 				{{ t('assistant', 'Copy') }}
 			</NcButton>
-			<NcButton v-if="canImproveOutput"
+			<NcButton v-if="hasValue && canImproveOutput"
 				class="improve-button"
 				variant="tertiary"
 				:title="t('assistant', 'Improve with new instructions')"
@@ -276,8 +276,20 @@ export default {
 			})
 		},
 		onEditableBlur() {
-			if (this.isOutput && this.isEditing) {
+			if (!this.isOutput || !this.isEditing) {
+				return
+			}
+			const leaveEditMode = () => {
 				this.isEditing = false
+			}
+			// The rendered text can have another height than the editor. While the mouse button is down, wait
+			// until the click is over: what is being clicked would move away and miss the click.
+			if (document.querySelector(':active') !== null) {
+				const afterClick = () => setTimeout(leaveEditMode)
+				window.addEventListener('pointerup', afterClick, { once: true })
+				window.addEventListener('pointercancel', afterClick, { once: true })
+			} else {
+				leaveEditMode()
 			}
 		},
 	},
