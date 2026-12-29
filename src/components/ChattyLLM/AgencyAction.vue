@@ -447,6 +447,8 @@ export default {
 
 	&__toggle {
 		align-self: flex-start;
+		// not covered by the sticky footer of the card when it gets the focus
+		scroll-margin-block-end: 120px;
 		// line the text up with the values above
 		margin-inline-start: calc(var(--default-grid-baseline) * -4);
 	}
