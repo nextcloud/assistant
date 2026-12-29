@@ -119,6 +119,8 @@ class AgencyActionServiceTest extends TestCase {
 	public function testActionDataProvidesTitlesAndIcons(): void {
 		$this->assertSame('Send an email', $this->service->getActionTitle('send_email'));
 		$this->assertSame('EmailPlus', $this->service->getActionIcon('send_email'));
+		$this->assertSame('Create a public link', $this->service->getActionTitle('create_public_sharing_link'));
+		$this->assertSame('ShareVariant', $this->service->getActionIcon('create_public_sharing_link'));
 		$this->assertNull($this->service->getActionTitle('unknown_tool'));
 		$this->assertNull($this->service->getActionIcon('unknown_tool'));
 	}
