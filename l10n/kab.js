@@ -61,6 +61,7 @@ OC.L10N.register(
     "Choose" : "Fren",
     "No file selected" : "Ulac afaylu yettwafernen",
     "Delete message" : "Kkes izen",
+    "Send" : "Tuzna",
     "Calendar" : "Awitay",
     "Files" : "Ifuyla",
     "Tasks" : "Tiwura",

@@ -50,6 +50,7 @@ OC.L10N.register(
     "Choose a file" : "Zgjidh një Skedar",
     "Choose" : "Zgjidhni",
     "No file selected" : "S’u përzgjodh skedar",
+    "Send" : "Dërgo",
     "Calendar" : "Kalendar",
     "Files" : "Skedarë",
     "Tasks" : "Detyra",

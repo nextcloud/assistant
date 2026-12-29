@@ -39,6 +39,7 @@ OC.L10N.register(
     "Dismiss" : "Dismiss",
     "Upload from device" : "डिवाइस से अपलोड करें",
     "Choose" : "चुनें",
+    "Send" : "Send",
     "Calendar" : "कैलेंडर",
     "Files" : "फ़ाइलें",
     "Discover" : "खोजें और जानें",

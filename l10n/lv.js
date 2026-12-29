@@ -65,6 +65,7 @@ OC.L10N.register(
     "Choose a file" : "Izvēlēties datni",
     "Choose" : "Izvēlēties",
     "No file selected" : "Nav atlasīta neviena datne",
+    "Send" : "Sūtīt",
     "Calendar" : "Kalendārs",
     "Files" : "Datnes",
     "Tasks" : "Uzdevumi",

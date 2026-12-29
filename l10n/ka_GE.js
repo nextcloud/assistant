@@ -36,6 +36,7 @@ OC.L10N.register(
     "Choose a file" : "აირჩიეთ ფაილი",
     "Choose" : "აირჩიეთ",
     "No file selected" : "ფაილი არაა არჩეული",
+    "Send" : "გაგზავნა",
     "Calendar" : "კალენდარი",
     "Tasks" : "დავალებები",
     "Weather" : "ამინდი",

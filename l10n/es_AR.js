@@ -56,6 +56,7 @@ OC.L10N.register(
     "Choose a file" : "Seleccione un archivo",
     "Choose" : "Elige",
     "No file selected" : "No se ha seleccionado algún archivo",
+    "Send" : "Enviar",
     "Calendar" : "Calendario",
     "Files" : "Archivo",
     "Tasks" : "Tareas",

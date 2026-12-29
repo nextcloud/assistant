@@ -36,6 +36,8 @@ OC.L10N.register(
     "Dismiss" : "Regetar",
     "Choose" : "Causir",
     "Copy message" : "Copiar lo messatge",
+    "Talk conversation" : "Conversacion Talk",
+    "Send" : "Enviar",
     "Calendar" : "Calendièr",
     "Tasks" : "Prètzfaches",
     "Weather" : "Metèo",

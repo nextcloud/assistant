@@ -35,6 +35,7 @@ OC.L10N.register(
     "Dismiss" : "Odbaci",
     "Choose" : "Odaberi",
     "No file selected" : "Nije izabran nijedan fajl",
+    "Send" : "Pošalji",
     "Files" : "Fajlovi",
     "Travel" : "Putovanja",
     "Remove {name}" : "Ukloni {name}",

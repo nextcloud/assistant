@@ -47,6 +47,7 @@ OC.L10N.register(
     "Dismiss" : "Preterpasi",
     "Choose" : "Elekti",
     "No file selected" : "Neniu dosiero elektita",
+    "Send" : "Sendi",
     "Calendar" : "Kalendaro",
     "Tasks" : "Taskoj",
     "Weather" : "Vetero",

@@ -47,6 +47,7 @@ OC.L10N.register(
     "Dismiss" : "Rad etish",
     "Upload from device" : "Qurilmadan yuklash",
     "Choose" : "Choose",
+    "Send" : "Yuborish",
     "Calendar" : "Taqvim",
     "Files" : "Fayllar",
     "Tasks" : "Tasks",

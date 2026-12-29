@@ -55,6 +55,8 @@ OC.L10N.register(
     "Dismiss" : "Bỏ qua",
     "Choose" : "Chọn",
     "No file selected" : "Không có tập tin nào được chọn",
+    "Talk conversation" : "Nói chuyện",
+    "Send" : "Gửi",
     "Calendar" : "Lịch",
     "Files" : "Tệp Tin",
     "Tasks" : "Nhiệm vụ",

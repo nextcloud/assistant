@@ -58,6 +58,8 @@ OC.L10N.register(
     "Choose" : "Sèbera",
     "No file selected" : "Perunu documentu seletzionadu",
     "Delete message" : "Cantzella messàgiu",
+    "Talk conversation" : "Resonada de Talk",
+    "Send" : "Send",
     "Calendar" : "Calendàriu",
     "Files" : "Archìvios",
     "Tasks" : "Fainas",
