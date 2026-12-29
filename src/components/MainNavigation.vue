@@ -19,6 +19,15 @@
 			<template #icon>
 				<LightningBoltOutlineIcon :size="20" />
 			</template>
+			<!-- always there: NcAppNavigationItem does not notice when the slot is added later -->
+			<template #counter>
+				<template v-if="approvalCount > 0">
+					<NcCounterBubble :count="approvalCount" type="highlighted" aria-hidden="true" />
+					<span class="hidden-visually">
+						{{ n('assistant', '%n automation needs your approval', '%n automations need your approval', approvalCount) }}
+					</span>
+				</template>
+			</template>
 		</NcAppNavigationItem>
 		<NcAppNavigationItem v-if="workshopAvailable"
 			:name="workshopLabel"
@@ -38,6 +47,7 @@ import MessagePlusOutlineIcon from 'vue-material-design-icons/MessagePlusOutline
 
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcAppNavigationList from '@nextcloud/vue/components/NcAppNavigationList'
+import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
 
 export default {
 	name: 'MainNavigation',
@@ -48,6 +58,7 @@ export default {
 		MessagePlusOutlineIcon,
 		NcAppNavigationItem,
 		NcAppNavigationList,
+		NcCounterBubble,
 	},
 
 	props: {
@@ -66,6 +77,11 @@ export default {
 		automationsAvailable: {
 			type: Boolean,
 			default: false,
+		},
+		/** Number of automations that wait for the user */
+		approvalCount: {
+			type: Number,
+			default: 0,
 		},
 		workshopAvailable: {
 			type: Boolean,

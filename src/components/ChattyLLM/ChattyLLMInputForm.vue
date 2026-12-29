@@ -12,11 +12,12 @@
 		<NcAppNavigation ref="appNav" :aria-label="t('assistant', 'Assistant')">
 			<template v-if="showSessionList" #search>
 				<NcAppNavigationSearch v-model="searchQuery"
-					:label="isAssignment ? t('assistant', 'Search in scheduled tasks') : t('assistant', 'Search in conversations')" />
+					:label="t('assistant', 'Search in conversations')" />
 			</template>
 			<MainNavigation :current="currentNavigationEntry"
 				:chat-available="chatAvailable"
 				:automations-available="automationsAvailable"
+				:approval-count="approvalCount"
 				:workshop-available="workshopAvailable"
 				@new-conversation="onNewConversation"
 				@open-automations="onOpenPage('open-automations')"
@@ -25,8 +26,8 @@
 			<template v-else>
 				<NcAppNavigationCaption is-heading
 					force-menu
-					:name="isAssignment ? t('assistant', 'Scheduled tasks') : t('assistant', 'Conversations')">
-					<template v-if="!isAssignment && !deletionMode && (displayedSessions?.length ?? 0) > 0" #actions>
+					:name="t('assistant', 'Conversations')">
+					<template v-if="!deletionMode && (displayedSessions?.length ?? 0) > 0" #actions>
 						<NcActionButton close-after-click @click="enterDeletionMode()">
 							<template #icon>
 								<CheckboxMultipleMarkedOutlineIcon :size="20" />
@@ -71,19 +72,19 @@
 				</p>
 				<div v-if="sessions == null" class="unloaded-sessions">
 					<NcLoadingIcon :size="30" />
-					{{ isAssignment ? t('assistant', 'Loading scheduled tasks…') : t('assistant', 'Loading conversations…') }}
+					{{ t('assistant', 'Loading conversations…') }}
 				</div>
 				<div v-else-if="isSearching && searchResults === null" class="unloaded-sessions">
 					<NcLoadingIcon :size="30" />
 					{{ t('assistant', 'Searching messages…') }}
 				</div>
 				<div v-else-if="isSearching && displayedSessions.length === 0" class="unloaded-sessions">
-					{{ isAssignment ? t('assistant', 'No scheduled tasks with matching messages') : t('assistant', 'No conversations with matching messages') }}
+					{{ t('assistant', 'No conversations with matching messages') }}
 				</div>
 				<div v-else-if="sessions.length === 0" class="unloaded-sessions">
-					{{ isAssignment ? t('assistant', 'No scheduled tasks yet') : t('assistant', 'No conversations yet') }}
+					{{ t('assistant', 'No conversations yet') }}
 				</div>
-				<NcAppNavigationList v-else :aria-label="isAssignment ? t('assistant', 'Scheduled tasks') : t('assistant', 'Conversations')">
+				<NcAppNavigationList v-else :aria-label="t('assistant', 'Conversations')">
 					<NcAppNavigationItem
 						v-for="session in displayedSessions"
 						:key="'conversation' + session.id"
@@ -156,6 +157,15 @@
 			:class="{ 'session-area--start': isStartScreen }">
 			<div class="session-area__top-bar">
 				<div class="session-area__top-bar__main">
+					<NcButton v-if="isAssignment"
+						class="session-area__top-bar__back"
+						variant="tertiary"
+						@click="onOpenPage('open-automations')">
+						<template #icon>
+							<ArrowLeftIcon :size="20" />
+						</template>
+						{{ t('assistant', 'Automations') }}
+					</NcButton>
 					<div class="session-area__top-bar__title">
 						<EditableTextField v-if="active != null"
 							v-model:editing="editingTitle"
@@ -254,30 +264,6 @@
 					:description="t('assistant', 'This task has not run yet. Results will appear here after the next scheduled run.')">
 					<template #icon>
 						<TimerOutlineIcon />
-					</template>
-				</NoSession>
-				<NoSession v-else-if="isAssignment && active === null && (sessions?.length ?? 0) > 0"
-					:name="t('assistant', 'Select a scheduled task')"
-					:description="t('assistant', 'Pick a scheduled task from the list to see its results, or ask chat to create a new one for you.')">
-					<template #icon>
-						<TimerOutlineIcon />
-					</template>
-					<template #action>
-						<NcButton @click="openChatToCreateAssignment">
-							{{ t('assistant', 'Create in chat') }}
-						</NcButton>
-					</template>
-				</NoSession>
-				<NoSession v-else-if="isAssignment && active == null"
-					:name="t('assistant', 'No scheduled tasks yet')"
-					:description="t('assistant', 'Scheduled tasks run automatically on a recurring schedule. Ask chat to create one for you.')">
-					<template #icon>
-						<TimerOutlineIcon />
-					</template>
-					<template #action>
-						<NcButton variant="primary" @click="openChatToCreateAssignment">
-							{{ t('assistant', 'Create in chat') }}
-						</NcButton>
 					</template>
 				</NoSession>
 				<WelcomeScreen v-else-if="isStartScreen"
@@ -379,6 +365,7 @@
 
 <script>
 import { markRaw } from 'vue'
+import ArrowLeftIcon from 'vue-material-design-icons/ArrowLeft.vue'
 import ArrowTopRightIcon from 'vue-material-design-icons/ArrowTopRight.vue'
 import AutoFixIcon from 'vue-material-design-icons/AutoFix.vue'
 import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
@@ -424,9 +411,7 @@ import { loadState } from '@nextcloud/initial-state'
 import { listen } from '@nextcloud/notify_push'
 import moment from 'moment'
 import { SHAPE_TYPE_NAMES, TASK_STATUS_INT } from '../../constants.js'
-import ICAL from 'ical.js'
-import formatRecurrenceRule from './recurrenceRule.js'
-import { getLanguage } from '@nextcloud/l10n'
+import { automationsState, describeRecurrence, fetchAutomationSessions, needsApproval } from '../../automations.js'
 import {
 	cancelTask,
 	cancelTaskPositionPolling,
@@ -445,8 +430,6 @@ const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoin
 // how long the generation poll goes on while its requests keep failing temporarily
 const GENERATION_POLL_FAILURE_LIMIT = 5 * 60 * 1000
 const GENERATION_POLL_REQUEST_TIMEOUT = 30 * 1000
-// user config key storing the last opened scheduled task, the chat always opens with the start screen
-const LAST_SESSION_CONFIG_KEY = 'last_assignment_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
 // same as ChatService::MIN_SEARCH_QUERY_LENGTH
 const SEARCH_MIN_QUERY_LENGTH = 3
@@ -457,10 +440,13 @@ const Roles = {
 	ASSISTANT: 'assistant',
 }
 
+const APPROVAL_COUNT_INTERVAL = 60 * 1000
+
 export default {
 	name: 'ChattyLLMInputForm',
 
 	components: {
+		ArrowLeftIcon,
 		BellOutlineIcon,
 		AgencyConfirmation,
 		ArrowTopRightIcon,
@@ -503,13 +489,14 @@ export default {
 	mixins: [navAutoCollapse],
 
 	props: {
-		isAssignment: {
-			type: Boolean,
-			required: true,
+		/** Chat session of a scheduled task, to show its results instead of a conversation */
+		assignmentSession: {
+			type: [Object, null],
+			default: null,
 		},
 		/**
 		 * What is shown next to the navigation: 'conversation' (chat or scheduled task),
-		 * 'workshop' (the default slot, next to the conversations)
+		 * 'automations' or 'workshop' (the default slot, next to the conversations)
 		 * or 'tool' (the default slot, next to the "navigation" slot)
 		 */
 		page: {
@@ -538,12 +525,9 @@ export default {
 
 	data: () => {
 		return {
+			automationsState,
 			// { id: number, title: string, user_id: string, timestamp: number }
 			active: null,
-			// ID of the last opened scheduled task session as stored in the user config
-			lastSessionId: null,
-			// config key -> latest session ID to store, while a write for that key is running
-			lastSessionIdWrites: new Map(),
 			// bumped on each sessions fetch, to discard responses of superseded fetches
 			fetchSessionsRequestId: 0,
 			sessionIdsToDelete: null,
@@ -553,8 +537,6 @@ export default {
 			chatContent: '',
 			// the user asked for the start screen, do not open the last session instead
 			newConversationRequested: false,
-			// session to open once the chat replaces the scheduled tasks view
-			pendingChatSessionId: null,
 			chatAboutMessageId: null,
 			sessions: null,
 			searchQuery: '',
@@ -631,9 +613,14 @@ export default {
 	},
 
 	computed: {
-		// identifies the open page, see the watcher
-		pageKey() {
-			return this.isAssignment + '|' + this.page
+		isAssignment() {
+			return this.assignmentSession !== null
+		},
+		approvalCount() {
+			return (this.automationsState.sessions ?? [])
+				// the server keeps the actions until the answer to them is handled
+				.filter(session => needsApproval(session) && !(session.id === this.active?.id && this.active.agencyAnswered))
+				.length
 		},
 		showSessionList() {
 			return this.chatAvailable && this.page !== 'tool'
@@ -644,11 +631,11 @@ export default {
 				&& (this.active === null || (!this.loading.initialMessages && (this.messages?.length ?? 0) === 0))
 		},
 		currentNavigationEntry() {
+			if (this.page === 'automations' || this.isAssignment) {
+				return 'automations'
+			}
 			if (this.page !== 'conversation') {
 				return 'workshop'
-			}
-			if (this.isAssignment) {
-				return 'automations'
 			}
 			return this.active === null ? 'new' : null
 		},
@@ -670,9 +657,6 @@ export default {
 				const session = this.sessions.find(s => s.id === this.sessionIdsToDelete[0])
 				if (session) {
 					const sessionTitle = this.getSessionTitle(session)?.trim()
-					if (this.isAssignment) {
-						return t('assistant', 'Are you sure you want to delete the scheduled task "{sessionTitle}"? It will stop running and the results of its runs will be deleted.', { sessionTitle })
-					}
 					return t('assistant', 'Are you sure you want to delete "{sessionTitle}"?', { sessionTitle })
 				}
 			}
@@ -736,28 +720,7 @@ export default {
 		},
 
 		rrule() {
-			const raw = this.assignmentDetails?.recurrence ?? ''
-			if (raw === '') {
-				return ''
-			}
-			try {
-				const iCalRecur = ICAL.Recur.fromString(raw)
-				const obj = {
-					frequency: iCalRecur.freq,
-					interval: iCalRecur.interval || 1,
-					count: iCalRecur.count ?? null,
-					until: iCalRecur.until ? new Date(iCalRecur.until) : null,
-					byDay: iCalRecur.parts.BYDAY ?? [],
-					byMonth: iCalRecur.parts.BYMONTH ?? [],
-					byMonthDay: iCalRecur.parts.BYMONTHDAY ?? [],
-					bySetPosition: iCalRecur.parts.BYSETPOS?.[0] ?? null,
-				}
-				console.debug('rrule:', obj)
-				const locale = getLanguage()
-				return formatRecurrenceRule(obj, locale)
-			} catch (error) {
-				return raw
-			}
+			return describeRecurrence(this.assignmentDetails?.recurrence)
 		},
 	},
 
@@ -787,7 +750,6 @@ export default {
 
 			if (this.active !== null) {
 				this.newConversationRequested = false
-				this.saveLastSessionId(this.active.id)
 			}
 
 			if (this.active === null || this.loading.newSession) {
@@ -810,9 +772,30 @@ export default {
 			}
 
 			// start polling in case a message is currently being generated
-			this.checkSession(this.active.id, this.isAssignment)
+			this.checkSession(this.active.id, !!this.active.assignment_id)
+		},
+		automationsAvailable: {
+			// only known once the task types are loaded
+			handler(available) {
+				if (available) {
+					this.updateApprovalCount()
+				}
+			},
+			immediate: true,
+		},
+		assignmentSession(session) {
+			if (session !== null) {
+				this.exitDeletionMode()
+				this.onSessionSelect(session)
+			} else if (this.active?.assignment_id) {
+				this.active = null
+				this.updateApprovalCount()
+			}
 		},
 		hasActionsToConfirm(hasActions) {
+			if (this.isAssignment) {
+				this.updateApprovalCount()
+			}
 			// a conversation opened from the search stays at the match
 			const showsSearchMatch = this.isSearching && this.searchLastMatchIds[this.active?.id] !== undefined
 			if (hasActions && !showsSearchMatch) {
@@ -831,16 +814,8 @@ export default {
 		highlightText() {
 			this.updateSearchHighlight()
 		},
-		async pageKey(newKey, oldKey) {
-			const isOtherList = newKey.split('|')[0] !== oldKey.split('|')[0]
-			if (isOtherList) {
-				this.searchQuery = ''
-				this.exitDeletionMode()
-				this.active = null
-				this.sessions = null
-				clearTimeout(this.pollCheckSessionTimeout)
-			}
-			await this.loadSessions()
+		page() {
+			this.loadSessions()
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -860,6 +835,7 @@ export default {
 		// @nextcloud/notify_push provides no way to unregister a listener: the
 		// push handlers below become no-ops instead of touching a dead component
 		this.isUnmounted = true
+		clearInterval(this.approvalCountInterval)
 		this.streamingMessage = null
 		this.pollMessageGenerationCancel?.()
 		cancelTaskPositionPolling()
@@ -880,6 +856,12 @@ export default {
 	},
 
 	async mounted() {
+		// scheduled tasks run on the server at any time
+		this.approvalCountInterval = setInterval(() => {
+			if (this.automationsAvailable && !document.hidden) {
+				this.updateApprovalCount()
+			}
+		}, APPROVAL_COUNT_INTERVAL)
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.loadSessions(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
@@ -888,19 +870,13 @@ export default {
 		/**
 		 * Load the list of sessions if the open page needs it and does not have it yet
 		 *
-		 * @param {number|null} preferredSessionId session to open instead of the last one
+		 * @param {number|null} sessionId session to open
 		 */
-		async loadSessions(preferredSessionId = null) {
+		async loadSessions(sessionId = null) {
 			if (!this.showSessionList || this.sessions !== null) {
 				return
 			}
-			if (this.page !== 'conversation' || this.newConversationRequested) {
-				await this.fetchSessions()
-				return
-			}
-			const sessionId = this.isAssignment ? preferredSessionId : (preferredSessionId ?? this.pendingChatSessionId)
-			this.pendingChatSessionId = null
-			await this.fetchSessionsAndRestoreLast(sessionId)
+			await this.fetchSessionsAndOpen(sessionId)
 		},
 		onOpenPage(event) {
 			this.newConversationRequested = false
@@ -915,18 +891,32 @@ export default {
 			if (this.page !== 'conversation' || this.isAssignment) {
 				this.$emit('open-chat')
 			}
-			if (!this.isAssignment) {
-				this.active = null
-			}
+			this.active = null
 			this.closeNavIfNarrow()
 			this.$nextTick(() => this.$refs.inputComponent?.focus())
 		},
 		onSessionClick(session) {
-			if (this.page !== 'conversation') {
+			if (this.page !== 'conversation' || this.isAssignment) {
 				this.$emit('open-chat')
 			}
 			this.onSessionSelect(session)
 			this.closeNavIfNarrow()
+		},
+		/**
+		 * Open the start screen with a text in the input field
+		 *
+		 * @param {string} message the text, the user can still change it
+		 */
+		startConversation(message) {
+			this.onNewConversation()
+			this.$nextTick(() => this.onSuggestionSelect(message))
+		},
+		async updateApprovalCount() {
+			try {
+				await fetchAutomationSessions()
+			} catch (error) {
+				console.error('[assistant] could not load the scheduled tasks', error)
+			}
 		},
 		openSettings() {
 			window.open(generateUrl('/settings/user/ai'), '_blank', 'noopener')
@@ -1142,7 +1132,7 @@ export default {
 		onSessionSelect(session) {
 			this.assignmentDetails = null
 			this.active = session
-			if (this.isAssignment) {
+			if (session.assignment_id) {
 				this.fetchAssignmentDetails(session.assignment_id)
 			}
 		},
@@ -1580,9 +1570,6 @@ export default {
 				if (this.active !== null && sessionIds.includes(this.active.id)) {
 					this.active = null
 				}
-				if (sessionIds.includes(this.lastSessionId)) {
-					this.saveLastSessionId(null)
-				}
 				if (this.deletionMode) {
 					this.exitDeletionMode()
 				}
@@ -1661,7 +1648,7 @@ export default {
 			this.searchAxiosController = controller
 			try {
 				const response = await axios.get(getChatURL('/search'), {
-					params: { query, isAssignment: this.isAssignment },
+					params: { query, isAssignment: false },
 					signal: controller.signal,
 				})
 				this.searchedQuery = query
@@ -1683,81 +1670,29 @@ export default {
 		},
 
 		/**
-		 * Fetch the sessions and open the given one, or the last opened one of the current mode
+		 * Fetch the sessions and open the given one
 		 *
-		 * @param {number|null} preferredSessionId Session to open instead of the last opened one
+		 * @param {number|null} sessionId Session to open, null to stay on the start screen
 		 */
-		async fetchSessionsAndRestoreLast(preferredSessionId = null) {
-			const isAssignment = this.isAssignment
+		async fetchSessionsAndOpen(sessionId) {
 			const chatContent = this.chatContent
-			const [lastSessionId, sessions] = await Promise.all([
-				isAssignment ? this.fetchLastSessionId() : null,
-				this.fetchSessions(),
-			])
+			const sessions = await this.fetchSessions()
 			// the fetch failed or got superseded
-			if (sessions === null) {
+			if (sessions === null || sessionId === null) {
 				return
 			}
-			// a session got opened or created in the meantime, it is the last session now
+			// a session got opened or created in the meantime
 			if (this.active !== null || this.loading.newSession || this.newConversationRequested || this.page !== 'conversation') {
 				return
-			}
-			this.lastSessionId = lastSessionId
-			// forget the last session if it does not exist anymore
-			if (lastSessionId !== null && !sessions.some(s => s.id === lastSessionId)) {
-				this.saveLastSessionId(null)
 			}
 			// the user started typing in the meantime, opening a session would clear the draft
 			if (this.chatContent !== chatContent) {
 				return
 			}
-			// only fall back to the last session if no specific session was requested
-			const session = preferredSessionId !== null
-				? sessions.find(s => s.id === preferredSessionId)
-				: sessions.find(s => s.id === lastSessionId)
+			const session = sessions.find(s => s.id === sessionId)
 			if (session) {
 				this.onSessionSelect(session)
 			}
-		},
-
-		async fetchLastSessionId() {
-			try {
-				const response = await axios.get(generateUrl('/apps/assistant/config'), {
-					params: { key: LAST_SESSION_CONFIG_KEY },
-				})
-				const sessionId = parseInt(response.data, 10)
-				return Number.isFinite(sessionId) ? sessionId : null
-			} catch (error) {
-				console.error('fetchLastSessionId error:', error)
-				return null
-			}
-		},
-
-		async saveLastSessionId(sessionId) {
-			if (!this.isAssignment || this.lastSessionId === sessionId) {
-				return
-			}
-			this.lastSessionId = sessionId
-			const key = LAST_SESSION_CONFIG_KEY
-			const writeRunning = this.lastSessionIdWrites.has(key)
-			this.lastSessionIdWrites.set(key, sessionId)
-			// one write per key at a time so they cannot be applied out of order,
-			// the running one writes the latest value once its request is done
-			if (writeRunning) {
-				return
-			}
-			let writtenSessionId
-			do {
-				writtenSessionId = this.lastSessionIdWrites.get(key)
-				try {
-					await axios.put(generateUrl('/apps/assistant/config'), {
-						values: { [key]: writtenSessionId === null ? '' : String(writtenSessionId) },
-					})
-				} catch (error) {
-					console.error('saveLastSessionId error:', error)
-				}
-			} while (this.lastSessionIdWrites.get(key) !== writtenSessionId)
-			this.lastSessionIdWrites.delete(key)
 		},
 
 		/**
@@ -1767,7 +1702,7 @@ export default {
 			const requestId = ++this.fetchSessionsRequestId
 			try {
 				this.sessions = null
-				const response = await axios.get(getChatURL('/sessions'), { params: { isAssignment: this.isAssignment } })
+				const response = await axios.get(getChatURL('/sessions'), { params: { isAssignment: false } })
 				console.debug('fetchSessions response:', response)
 				if (requestId !== this.fetchSessionsRequestId) {
 					return null
@@ -1780,8 +1715,7 @@ export default {
 				}
 				this.sessions = []
 				console.error('fetchSessions error:', error)
-				const fallbackError = this.isAssignment ? t('assistant', 'Error fetching assignments') : t('assistant', 'Error fetching conversations')
-				showError(error?.response?.data?.error ?? fallbackError)
+				showError(error?.response?.data?.error ?? t('assistant', 'Error fetching conversations'))
 				return null
 			}
 		},
@@ -1829,7 +1763,7 @@ export default {
 						sessionId: this.active.id,
 						cursor: this.msgCursor,
 						limit: this.msgLimit,
-						filterByRole: this.isAssignment ? 'assistant' : undefined,
+						filterByRole: this.active.assignment_id ? 'assistant' : undefined,
 					},
 					signal: this.messagesAxiosController.signal,
 				})
@@ -2623,10 +2557,6 @@ export default {
 			return axios.put(url, req)
 		},
 
-		openChatToCreateAssignment() {
-			this.$emit('open-chat')
-		},
-
 		/**
 		 * Open a new chat that starts with the output of a scheduled task run
 		 *
@@ -2641,12 +2571,10 @@ export default {
 				const response = await axios.post(getChatURL(`/sessions/${message.session_id}/messages/${message.id}/new_session`))
 				const sessionId = response.data.session.id
 				if (this.isAssignment) {
-					this.pendingChatSessionId = sessionId
 					this.$emit('open-chat')
-				} else {
-					this.active = null
-					await this.fetchSessionsAndRestoreLast(sessionId)
 				}
+				this.active = null
+				await this.fetchSessionsAndOpen(sessionId)
 			} catch (error) {
 				console.error('onChatAboutRun error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new conversation'))
