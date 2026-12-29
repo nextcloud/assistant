@@ -1036,23 +1036,30 @@ class TeamAgentTalkService {
 		/** @var \OCA\Talk\Manager $talkManager */
 		$talkManager = Server::get(\OCA\Talk\Manager::class);
 		try {
-			return $talkManager->getOne2OneRoom($humanUser->getUID(), $teamAgentUserId);
+			$room = $talkManager->getOne2OneRoom($humanUser->getUID(), $teamAgentUserId);
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
-			// fall through to the creation below
+			$teamAgentUser = $this->userManager->get($teamAgentUserId);
+			if ($teamAgentUser === null) {
+				throw new TeamAgentUserException('The team agent user ' . $teamAgentUserId . ' does not exist');
+			}
+
+			/** @var \OCA\Talk\Service\RoomService $talkRoomService */
+			$talkRoomService = Server::get(\OCA\Talk\Service\RoomService::class);
+			try {
+				$room = $talkRoomService->createOneToOneConversation($humanUser, $teamAgentUser);
+			} catch (\OCA\Talk\Exceptions\RoomNotFoundException|\InvalidArgumentException $e) {
+				throw new TeamAgentUserException('Failed to create the 1-1 conversation with the team agent user ' . $teamAgentUserId, previous: $e);
+			}
 		}
 
-		$teamAgentUser = $this->userManager->get($teamAgentUserId);
-		if ($teamAgentUser === null) {
-			throw new TeamAgentUserException('The team agent user ' . $teamAgentUserId . ' does not exist');
-		}
+		// A freshly created one-to-one conversation only has the human as a
+		// participant: Talk refuses shares into the conversation folder until
+		// the team agent is in the room too.
+		/** @var \OCA\Talk\Service\ParticipantService $talkParticipantService */
+		$talkParticipantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
+		$talkParticipantService->ensureOneToOneRoomIsFilled($room, $teamAgentUserId);
 
-		/** @var \OCA\Talk\Service\RoomService $talkRoomService */
-		$talkRoomService = Server::get(\OCA\Talk\Service\RoomService::class);
-		try {
-			return $talkRoomService->createOneToOneConversation($humanUser, $teamAgentUser);
-		} catch (\OCA\Talk\Exceptions\RoomNotFoundException|\InvalidArgumentException $e) {
-			throw new TeamAgentUserException('Failed to create the 1-1 conversation with the team agent user ' . $teamAgentUserId, previous: $e);
-		}
+		return $room;
 	}
 
 	/**
@@ -1468,6 +1475,21 @@ class TeamAgentTalkService {
 	}
 
 	/**
+	 * Shares every generated file of an answer as a Talk file message.
+	 *
+	 * @return IComment|null The first posted file share message, to be used as
+	 *                       the reply pointer of the turn when it delivered no text answer
+	 */
+	private function postGeneratedFileMessages(\OCA\Talk\Room $room, Session $session, bool $threaded, array $outputFileIds): ?IComment {
+		$fileComment = null;
+		foreach ($outputFileIds as $outputFileId) {
+			$postedFileComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
+			$fileComment ??= $postedFileComment;
+		}
+		return $fileComment;
+	}
+
+	/**
 	 * Post a generated file of a team agent answer (task output) in Talk:
 	 * the file is copied from the task output storage into the team agent's
 	 * conversation folder for the room, like Talk's own attachment flow,
@@ -1484,21 +1506,6 @@ class TeamAgentTalkService {
 	 *
 	 * @return IComment|null The posted file share message, null when it could not be posted
 	 */
-	/**
-	 * Shares every generated file of an answer as a Talk file message.
-	 *
-	 * @return IComment|null The first posted file share message, to be used as
-	 *                       the reply pointer of the turn when it delivered no text answer
-	 */
-	private function postGeneratedFileMessages(\OCA\Talk\Room $room, Session $session, bool $threaded, array $outputFileIds): ?IComment {
-		$fileComment = null;
-		foreach ($outputFileIds as $outputFileId) {
-			$postedFileComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
-			$fileComment ??= $postedFileComment;
-		}
-		return $fileComment;
-	}
-
 	private function postTeamAgentTalkFileMessage(\OCA\Talk\Room $room, Session $session, bool $threaded, int $fileId, bool $asVoiceMessage): ?IComment {
 		if (!class_exists('OCA\Talk\Service\ConversationFolderService')) {
 			return null;
