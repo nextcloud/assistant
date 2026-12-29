@@ -160,6 +160,12 @@ export default {
 		strong {
 			display: block;
 		}
+
+		// in line with the label, not with the middle of label and description
+		> .material-design-icon {
+			align-self: flex-start;
+			margin-block-start: 1px;
+		}
 	}
 
 	&__fact-description {

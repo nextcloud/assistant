@@ -109,10 +109,10 @@ function getItems(actions) {
 const TECHNICAL_ARGUMENT = /(^|_)(ids?|uuid|token|uri|etag)$/i
 
 /**
- * Split the arguments that are not highlighted into the ones to show right away and the
- * ones to show on request. Only what cannot change the user's decision may be left for later: technical
- * identifiers of items that are named by a label, values that a label already shows, and values that are
- * not set. An empty text stays visible, as it may clear something.
+ * Split the arguments that are not shown yet, as a highlight or as the value of a label, into the ones to
+ * show right away and the ones to show on request. Only what cannot change the user's decision may be left
+ * for later: technical identifiers of items that are named by a label, and values that are not set.
+ * An empty text stays visible, as it may clear something.
  *
  * @param {object} args the arguments of the action
  * @param {Array<string>} highlighted the names of the arguments that are shown separately
@@ -124,11 +124,10 @@ export function splitArguments(args, highlighted, labels) {
 	const visible = {}
 	const more = {}
 	for (const [name, value] of Object.entries(args ?? {})) {
-		if (highlighted.includes(name)) {
+		if (highlighted.includes(name) || shown.has(JSON.stringify([value].flat()))) {
 			continue
 		}
-		const canWait = value === null
-			|| (labels !== null && (TECHNICAL_ARGUMENT.test(name) || shown.has(JSON.stringify([value].flat()))))
+		const canWait = value === null || (labels !== null && TECHNICAL_ARGUMENT.test(name))
 		;(canWait ? more : visible)[name] = value
 	}
 	return { visible, more }

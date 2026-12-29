@@ -2764,6 +2764,8 @@ export default {
 		&__agency-confirmation {
 			flex-shrink: 0;
 			margin-top: 1em;
+			// keeps the border visible when the card is scrolled into view
+			scroll-margin: 1em;
 		}
 
 		&__input-area {
