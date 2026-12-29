@@ -4,39 +4,36 @@
 -->
 <template>
 	<NcContent app-name="assistant">
-		<NcAppContent>
-			<div class="assistant-wrapper">
-				<AssistantTextProcessingForm
-					class="form"
-					:selected-task-id="task.id"
-					:inputs="task.input"
-					:outputs="task.output"
-					:selected-task-type-id="task.type"
-					:loading="loading"
-					:show-sync-task-running="showSyncTaskRunning"
-					:task-position="taskPosition"
-					:short-input="shortInput"
-					:task-status="task.status"
-					:scheduled-at="task.scheduledAt"
-					:progress="progress"
-					:expected-runtime="expectedRuntime"
-					:started-at="startedAt"
-					:completion-expected-at="completionExpectedAt"
-					:is-notify-enabled="isNotifyEnabled"
-					@sync-submit="onSyncSubmit"
-					@try-again="onTryAgain"
-					@load-task="onLoadTask"
-					@new-task="onNewTask"
-					@background-notify="onBackgroundNotify"
-					@cancel-task="onCancel" />
-			</div>
-		</NcAppContent>
+		<div class="assistant-wrapper">
+			<AssistantTextProcessingForm
+				class="form"
+				:selected-task-id="task.id"
+				:inputs="task.input"
+				:outputs="task.output"
+				:selected-task-type-id="task.type"
+				:loading="loading"
+				:show-sync-task-running="showSyncTaskRunning"
+				:task-position="taskPosition"
+				:short-input="shortInput"
+				:task-status="task.status"
+				:scheduled-at="task.scheduledAt"
+				:progress="progress"
+				:expected-runtime="expectedRuntime"
+				:started-at="startedAt"
+				:completion-expected-at="completionExpectedAt"
+				:is-notify-enabled="isNotifyEnabled"
+				@sync-submit="onSyncSubmit"
+				@try-again="onTryAgain"
+				@load-task="onLoadTask"
+				@new-task="onNewTask"
+				@background-notify="onBackgroundNotify"
+				@cancel-task="onCancel" />
+		</div>
 	</NcContent>
 </template>
 
 <script>
 import NcContent from '@nextcloud/vue/components/NcContent'
-import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 
 import AssistantTextProcessingForm from '../components/AssistantTextProcessingForm.vue'
 
@@ -64,7 +61,6 @@ export default {
 	components: {
 		AssistantTextProcessingForm,
 		NcContent,
-		NcAppContent,
 	},
 
 	props: {
@@ -380,13 +376,12 @@ export default {
 
 <style scoped lang="scss">
 .assistant-wrapper {
-	height: 90%;
 	display: flex;
-	justify-content: center;
-	margin: 24px 16px 16px 16px;
+	width: 100%;
+	height: 100%;
+	min-width: 0;
 	.form {
 		width: 100%;
-		max-width: 1220px;
 	}
 }
 </style>

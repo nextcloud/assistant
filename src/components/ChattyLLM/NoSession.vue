@@ -42,6 +42,6 @@ export default {
 }
 
 .empty-content {
-	margin: 0 !important;
+	margin-block: 0 !important;
 }
 </style>
