@@ -11,21 +11,11 @@
 		@dragenter="onDragEnter"
 		@dragleave="onDragLeave"
 		@drop="onDrop">
-		<div class="label-row">
+		<div v-if="!isOutput" class="label-row">
 			<label class="field-label"
 				:title="field.description">
 				{{ field.name }}
 			</label>
-			<NcButton
-				variant="tertiary"
-				:title="t('assistant', 'Drop files here to upload them')">
-				<template #icon>
-					<InformationOutlineIcon />
-				</template>
-			</NcButton>
-			<strong v-show="isDraggedOver">
-				{{ t('assistant', 'Drop files here to upload them') }}
-			</strong>
 		</div>
 		<div v-if="!isOutput"
 			class="select-media">
@@ -47,6 +37,9 @@
 				v-model:is-recording="isRecording"
 				:disabled="isUploading"
 				@new-recording="onNewRecording" />
+			<span class="drop-hint">
+				{{ t('assistant', 'or drop files here') }}
+			</span>
 		</div>
 		<div v-if="value !== null"
 			class="media-list">
@@ -57,11 +50,11 @@
 			<div v-for="fileId in value"
 				:key="fileId"
 				class="media-list--item"
-				:class="{ row: isAudioList }">
+				:class="{ row: isAudioList, picture: isOutput && isImageList }">
 				<component :is="displayComponent"
 					:file-id="fileId"
 					:task-id="providedCurrentTaskId()"
-					:show-name="true"
+					:show-name="!(isOutput && isImageList)"
 					:is-output="isOutput"
 					:clickable="isOutput"
 					@delete="onDelete(fileId)"
@@ -75,29 +68,33 @@
 							<TrashCanOutlineIcon />
 						</template>
 					</NcButton>
-					<a v-if="isOutput"
-						:href="getDownloadUrl(fileId)"
-						target="_blank">
-						<NcButton :title="t('assistant', 'Download this media')">
+					<template v-else>
+						<NcButton
+							:href="getDownloadUrl(fileId)"
+							target="_blank"
+							:aria-label="t('assistant', 'Download this media')"
+							:title="t('assistant', 'Download this media')">
 							<template #icon>
-								<TrayArrowDownIcon />
+								<TrayArrowDownIcon :size="20" />
 							</template>
 						</NcButton>
-					</a>
-					<NcButton v-if="isOutput"
-						:title="t('assistant', 'Save this media')"
-						@click="onSave(fileId)">
-						<template #icon>
-							<ContentSaveOutlineIcon />
-						</template>
-					</NcButton>
-					<NcButton v-if="isOutput"
-						:title="t('assistant', 'Share this media')"
-						@click="onShare(fileId)">
-						<template #icon>
-							<ShareVariantIcon />
-						</template>
-					</NcButton>
+						<NcButton
+							:aria-label="t('assistant', 'Save this media')"
+							:title="t('assistant', 'Save this media')"
+							@click="onSave(fileId)">
+							<template #icon>
+								<ContentSaveOutlineIcon :size="20" />
+							</template>
+						</NcButton>
+						<NcButton
+							:aria-label="t('assistant', 'Share this media')"
+							:title="t('assistant', 'Share this media')"
+							@click="onShare(fileId)">
+							<template #icon>
+								<ShareVariantIcon :size="20" />
+							</template>
+						</NcButton>
+					</template>
 				</div>
 			</div>
 		</div>
@@ -109,7 +106,6 @@ import TrayArrowDownIcon from 'vue-material-design-icons/TrayArrowDown.vue'
 import ShareVariantIcon from 'vue-material-design-icons/ShareVariant.vue'
 import ContentSaveOutlineIcon from 'vue-material-design-icons/ContentSaveOutline.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
-import InformationOutlineIcon from 'vue-material-design-icons/InformationOutline.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 
@@ -145,7 +141,6 @@ export default {
 		TrayArrowDownIcon,
 		ShareVariantIcon,
 		ContentSaveOutlineIcon,
-		InformationOutlineIcon,
 		NcButton,
 	},
 
@@ -185,6 +180,9 @@ export default {
 	},
 
 	computed: {
+		isImageList() {
+			return this.field.type === SHAPE_TYPE_NAMES.ListOfImages
+		},
 		isAudioList() {
 			return this.field.type === SHAPE_TYPE_NAMES.ListOfAudios
 		},
@@ -422,7 +420,7 @@ export default {
 .media-list-field {
 	display: flex;
 	flex-direction: column;
-	align-items: center;
+	align-items: flex-start;
 	gap: 8px;
 
 	&.draggedOver {
@@ -432,7 +430,6 @@ export default {
 
 	.label-row {
 		width: 100%;
-		height: var(--default-clickable-area);
 		display: flex;
 		flex-direction: row;
 		justify-content: start;
@@ -447,8 +444,13 @@ export default {
 	.select-media {
 		width: 100%;
 		display: flex;
-		align-items: start;
+		flex-wrap: wrap;
+		align-items: center;
 		gap: 8px;
+	}
+
+	.drop-hint {
+		color: var(--color-text-maxcontrast);
 	}
 
 	.media-list {
@@ -467,6 +469,20 @@ export default {
 
 			&.row {
 				flex-direction: row;
+			}
+
+			// generated pictures use the whole width, with their buttons on the picture
+			&.picture {
+				position: relative;
+				flex: 1 1 240px;
+				padding: 0;
+
+				.buttons {
+					position: absolute;
+					inset-block-end: 8px;
+					inset-inline-end: 8px;
+					width: auto;
+				}
 			}
 
 			&:hover {

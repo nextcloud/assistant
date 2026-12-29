@@ -3,65 +3,54 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<NcEmptyContent
-		:name="progressMessage"
-		:description="description">
-		<template #action>
-			<div class="running-actions">
-				<div v-if="speculativeProgress !== null"
-					class="progress">
-					<span>{{ formattedProgress }} %</span>
-					<NcProgressBar
-						:value="speculativeProgress" />
-				</div>
-				<div class="inline">
-					<span v-if="formattedRuntime">
-						{{ formattedRuntime }}
-					</span>
-					<span v-if="formattedPosition">
-						{{ formattedPosition }}
-					</span>
-				</div>
-				<div class="info-text-block">
-					{{ t('assistant', 'This task is running in the background.') }}
-					<br>
-					{{ t('assistant', 'You can safely close the assistant or browse other tasks.') }}
-				</div>
+	<div class="running-task">
+		<div class="running-task__row">
+			<span class="running-task__status" role="status">
+				<NcLoadingIcon :size="20" />
+				{{ progressMessage }}
+			</span>
+			<div class="running-task__buttons">
 				<NcButton
-					@click="$emit('background-notify', !isNotifyEnabled)">
+					variant="secondary"
+					:pressed="isNotifyEnabled"
+					:title="t('assistant', 'Get notified when the task finishes')"
+					@update:pressed="$emit('background-notify', $event)">
 					<template #icon>
-						<BellRingOutlineIcon v-if="isNotifyEnabled" />
-						<BellOutlineIcon v-else />
+						<BellRingOutlineIcon v-if="isNotifyEnabled" :size="20" />
+						<BellOutlineIcon v-else :size="20" />
 					</template>
-					{{ t('assistant', 'Get notified when the task finishes') }}
+					{{ t('assistant', 'Notify me') }}
 				</NcButton>
 				<NcButton
+					variant="tertiary"
+					:title="t('assistant', 'Cancel task')"
 					@click="$emit('cancel')">
-					<template #icon>
-						<CloseIcon />
-					</template>
-					{{ t('assistant', 'Cancel task') }}
+					{{ t('assistant', 'Cancel') }}
 				</NcButton>
-				<NcNoteCard v-if="taskStatus === TASK_STATUS_STRING.scheduled && tooLongForScheduling" show-alert type="warning">
-					{{ t('assistant', 'This task is taking longer to start running than expected. Please contact your administrator to ensure that Assistant is correctly configured.') }}
-				</NcNoteCard>
 			</div>
-		</template>
-		<template #icon>
-			<NcLoadingIcon />
-		</template>
-	</NcEmptyContent>
+		</div>
+		<NcProgressBar v-if="speculativeProgress !== null"
+			:value="speculativeProgress"
+			:aria-label="t('assistant', 'Task progress')" />
+		<p class="running-task__details">
+			{{ details }}
+		</p>
+		<NcNoteCard v-if="taskStatus === TASK_STATUS_STRING.scheduled && tooLongForScheduling" show-alert type="warning">
+			{{ t('assistant', 'This task is taking longer to start running than expected. Please contact your administrator to ensure that Assistant is correctly configured.') }}
+		</NcNoteCard>
+		<div v-if="pictureCount > 0" class="running-task__pictures" aria-hidden="true">
+			<div v-for="n in pictureCount" :key="n" class="running-task__picture" />
+		</div>
+	</div>
 </template>
 
 <script>
 import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
 import BellRingOutlineIcon from 'vue-material-design-icons/BellRingOutline.vue'
-import CloseIcon from 'vue-material-design-icons/Close.vue'
 
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcProgressBar from '@nextcloud/vue/components/NcProgressBar'
-import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { TASK_STATUS_STRING } from '../constants.js'
 
@@ -81,23 +70,22 @@ function toProgressPercent(fraction) {
 }
 
 export default {
-	name: 'RunningEmptyContent',
+	name: 'RunningTask',
 
 	components: {
 		NcButton,
-		NcEmptyContent,
 		NcLoadingIcon,
 		NcProgressBar,
 		BellOutlineIcon,
 		BellRingOutlineIcon,
-		CloseIcon,
 		NcNoteCard,
 	},
 
 	props: {
-		description: {
-			type: String,
-			required: true,
+		/** Number of pictures the task will create, shown as placeholders */
+		pictureCount: {
+			type: Number,
+			default: 0,
 		},
 		/** Progress reported by the backend, a fraction between 0 and 1 */
 		progress: {
@@ -157,12 +145,6 @@ export default {
 		progressPercent() {
 			return toProgressPercent(this.progress)
 		},
-		formattedProgress() {
-			if (this.speculativeProgress !== null) {
-				return this.speculativeProgress.toFixed(2)
-			}
-			return null
-		},
 		formattedRuntime() {
 			if (this.expectedRuntime === null) {
 				return ''
@@ -176,13 +158,20 @@ export default {
 			if (this.taskPosition === null || this.taskStatus !== TASK_STATUS_STRING.scheduled) {
 				return ''
 			}
-			return t('assistant', 'Task position: {position}', { position: this.taskPosition })
+			return t('assistant', 'Task position: {position}', { position: this.taskPosition }) + '.'
+		},
+		details() {
+			return [
+				this.formattedRuntime,
+				this.formattedPosition,
+				t('assistant', 'You can leave this page, the task keeps running.'),
+			].filter(Boolean).join(' ')
 		},
 		progressMessage() {
 			if (this.taskStatus === TASK_STATUS_STRING.scheduled || this.taskStatus === null) {
-				return t('assistant', 'Waiting…')
+				return t('assistant', 'Waiting to start…')
 			}
-			return t('assistant', 'Processing…')
+			return t('assistant', 'Working on it…')
 		},
 	},
 
@@ -196,8 +185,6 @@ export default {
 	mounted() {
 		// Need to use a timer to update the state for now otherwise the component won't re-render when the time changes
 		this.timer = setInterval(() => {
-			console.debug('scheduledAt', this.scheduledAt)
-			console.debug('status', this.taskStatus)
 			this.now = Date.now() / 1000
 			this.updateProgressSpeculatively()
 		}, 2000)
@@ -230,27 +217,41 @@ export default {
 }
 </script>
 
-<style lang="scss">
-.running-actions {
+<style lang="scss" scoped>
+.running-task {
 	display: flex;
 	flex-direction: column;
-	align-items: center;
-	gap: 12px;
+	gap: calc(var(--default-grid-baseline) * 2);
 
-	.progress {
+	&__row,
+	&__status,
+	&__buttons {
 		display: flex;
-		flex-direction: column;
 		align-items: center;
-		gap: 2px;
+		gap: calc(var(--default-grid-baseline) * 2);
 	}
 
-	.info-text-block {
-		text-align: center;
+	&__row {
+		flex-wrap: wrap;
+		justify-content: space-between;
 	}
 
-	.inline {
+	&__details {
+		color: var(--color-text-maxcontrast);
+		font-size: var(--font-size-small, 13px);
+	}
+
+	&__pictures {
 		display: flex;
-		gap: 4px;
+		flex-wrap: wrap;
+		gap: calc(var(--default-grid-baseline) * 2);
+	}
+
+	&__picture {
+		flex: 1 1 240px;
+		aspect-ratio: 4 / 3;
+		border-radius: var(--border-radius-large);
+		background-color: var(--color-background-dark);
 	}
 }
 </style>

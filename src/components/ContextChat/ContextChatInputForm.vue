@@ -10,9 +10,9 @@
 		<TextInput
 			id="context_chat_input"
 			:value="inputs.prompt"
-			:label="taskType.inputShape?.prompt?.description"
+			:label="taskType.inputShape?.prompt?.name"
 			:placeholder="taskType.inputShape?.prompt?.description"
-			:title="taskType.inputShape?.prompt?.name"
+			:title="taskType.inputShape?.prompt?.description"
 			:is-output="false"
 			:show-choose-button="false"
 			@update:value="onInputsChanged({ prompt: $event })" />
@@ -425,7 +425,7 @@ export default {
 
 		.providers-form {
 			.v-select {
-				min-width: 400px;
+				min-width: min(400px, 100%);
 			}
 
 			:deep(.avatardiv > img) {
@@ -434,7 +434,7 @@ export default {
 		}
 
 		.sources-form {
-			min-width: 400px;
+			min-width: min(400px, 100%);
 
 			:deep(.vs__actions) {
 				display: none !important;

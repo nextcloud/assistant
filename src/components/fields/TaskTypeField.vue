@@ -14,13 +14,16 @@
 		:can-improve-output="isTextField ? canImproveOutput : false"
 		@submit="$emit('submit', $event)"
 		@update:value="$emit('update:value', $event)"
-		@improve="$emit('improve', $event)" />
+		@improve="$emit('improve', $event)">
+		<template v-if="$slots.actions" #actions>
+			<slot name="actions" />
+		</template>
+	</component>
 </template>
 
 <script>
 import TextField from './TextField.vue'
 import NumberField from './NumberField.vue'
-import SmallNumberField from './SmallNumberField.vue'
 import MediaField from './MediaField.vue'
 import EnumField from './EnumField.vue'
 import ListOfMediaField from './ListOfMediaField.vue'
@@ -54,10 +57,6 @@ export default {
 		isOutput: {
 			type: Boolean,
 			required: true,
-		},
-		defaults: {
-			type: [Object, Array, null],
-			default: null,
 		},
 		canImproveOutput: {
 			type: Boolean,
@@ -97,12 +96,6 @@ export default {
 				SHAPE_TYPE_NAMES.File,
 			].includes(this.field.type)
 		},
-		isSmallNumberField() {
-			if (this.field.type !== SHAPE_TYPE_NAMES.Number) {
-				return false
-			}
-			return (this.defaults && this.defaults[this.fieldKey] && parseInt(this.defaults[this.fieldKey]) < 10)
-		},
 		isTextField() {
 			return this.field.type === SHAPE_TYPE_NAMES.Text
 		},
@@ -110,7 +103,7 @@ export default {
 			if (this.field.type === SHAPE_TYPE_NAMES.Text) {
 				return TextField
 			} else if (this.field.type === SHAPE_TYPE_NAMES.Number) {
-				return this.isSmallNumberField ? SmallNumberField : NumberField
+				return NumberField
 			} else if (this.isMedia) {
 				return MediaField
 			} else if (this.isListOfMedia) {

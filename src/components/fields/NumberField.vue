@@ -4,16 +4,14 @@
 -->
 <template>
 	<div class="number-field">
-		<label :for="'input-' + fieldKey">
-			{{ field.description }}
-		</label>
 		<NcInputField
 			:id="'input-' + fieldKey"
 			:model-value="value ?? ''"
 			class="number-input-field"
 			type="text"
-			:label-outside="true"
-			:title="field.name"
+			inputmode="decimal"
+			:label="field.name"
+			:title="field.description"
 			:placeholder="field.placeholder ?? (field.description || t('assistant', 'Type some number'))"
 			:error="!isValid"
 			:helper-text="isValid ? '' : t('assistant', 'The current value is not a number')"
@@ -79,16 +77,3 @@ export default {
 	},
 }
 </script>
-
-<style lang="scss">
-.number-field {
-	display: flex;
-	flex-direction: column;
-	align-items: start;
-
-	.number-input-field {
-		width: 300px !important;
-		margin-top: 0 !important;
-	}
-}
-</style>

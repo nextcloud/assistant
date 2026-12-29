@@ -46,152 +46,139 @@
 			<ToolWorkshop v-else-if="page === 'workshop'"
 				:tools="tools"
 				@select="onOpenTaskType" />
-			<template v-else-if="page === 'tool'">
-				<RunningEmptyContent
-					v-if="showRunningEmptyContent"
-					class="running-area"
-					:description="shortInput"
-					:progress="progress"
-					:task-position="taskPosition"
-					:expected-runtime="expectedRuntime"
-					:started-at="startedAt"
-					:completion-expected-at="completionExpectedAt"
-					:is-notify-enabled="isNotifyEnabled"
-					:task-status="taskStatus"
-					:scheduled-at="scheduledAt"
-					@background-notify="$emit('background-notify', $event)"
-					@cancel="$emit('cancel-task')" />
-				<NcAppContent v-else class="session-area">
-					<div class="session-area__top-bar">
-						<div class="session-area__top-bar__title">
-							<EditableTextField :initial-text="selectedTaskType.name ?? ''" />
-							<NcPopover v-if="selectedTaskType.preferredProviderName">
-								<template #trigger>
-									<NcButton
-										:aria-label="t('assistant', 'Provider name')">
+			<NcAppContent v-else-if="page === 'tool'" class="tool-page">
+				<div class="tool-page__content" :class="{ 'tool-page__content--wide': isTranslate, 'tool-page__content--one-row': !endsWithShortField }">
+					<NcButton class="tool-page__back"
+						variant="tertiary"
+						@click="workshopOpen = true">
+						<template #icon>
+							<ArrowLeftIcon :size="20" />
+						</template>
+						{{ t('assistant', 'Workshop') }}
+					</NcButton>
+					<div class="tool-page__header">
+						<h2 class="tool-page__title">
+							{{ selectedTaskType.name }}
+						</h2>
+						<NcPopover v-if="selectedTaskType.preferredProviderName">
+							<template #trigger>
+								<NcButton variant="tertiary"
+									:aria-label="t('assistant', 'Provider name')">
+									<template #icon>
+										<InformationOutlineIcon :size="20" />
+									</template>
+								</NcButton>
+							</template>
+							<template #default>
+								<div class="toolinfo_popover_inner">
+									<strong>
+										{{ t('assistant', 'Provider: {name}', { name: selectedTaskType.preferredProviderName }) }}
+									</strong>
+								</div>
+							</template>
+						</NcPopover>
+					</div>
+					<!-- the inputs belong to the running task, changes would be lost with its next update -->
+					<component :is="isTranslate ? 'TranslateForm' : 'AssistantFormInputs'"
+						:ref="isTranslate ? 'translateForm' : 'assistantFormInputs'"
+						v-bind="formProps"
+						:inert="showSyncTaskRunning"
+						:inputs="myInputs"
+						:show-advanced="showAdvanced"
+						@update:inputs="myInputs = $event"
+						@submit="onSyncSubmit">
+						<template #actions>
+							<template v-for="action in formActions" :key="action">
+								<NcButton v-if="action === 'submit'"
+									ref="submitButton"
+									variant="primary"
+									class="submit-button"
+									:disabled="!canSubmit || showSyncTaskRunning"
+									:title="t('assistant', 'Launch a task')"
+									@click="onSyncSubmit">
+									{{ submitButtonLabel }}
+								</NcButton>
+								<div v-else-if="hasOptionalInputOutputShape" class="tool-page__more">
+									<NcButton variant="tertiary"
+										:aria-expanded="showAdvanced ? 'true' : 'false'"
+										@click="showAdvanced = !showAdvanced">
 										<template #icon>
-											<InformationBoxIcon :size="20" />
+											<ChevronUpIcon v-if="showAdvanced" :size="20" />
+											<ChevronDownIcon v-else :size="20" />
 										</template>
+										{{ showAdvanced ? t('assistant', 'Fewer options') : t('assistant', 'More options') }}
 									</NcButton>
-								</template>
-								<template #default>
-									<div class="toolinfo_popover_inner">
-										<strong>
-											{{ t('assistant', 'Provider: {name}', { name: selectedTaskType.preferredProviderName }) }}
-										</strong>
-									</div>
-								</template>
-							</NcPopover>
-						</div>
-						<NcNoteCard v-if="streaming"
-							type="info"
-							class="session-area__top-bar__subtitle">
-							<div class="subtitle-content">
-								<label>
-									{{ t('assistant', 'Getting results…') }}
-								</label>
-								<NcButton
-									@click="$emit('background-notify', !isNotifyEnabled)">
-									<template #icon>
-										<BellRingOutlineIcon v-if="isNotifyEnabled" />
-										<BellOutlineIcon v-else />
-									</template>
-									{{ t('assistant', 'Get notified when the task finishes') }}
-								</NcButton>
-								<NcButton
-									@click="$emit('cancel-task')">
-									<template #icon>
-										<CloseIcon />
-									</template>
-									{{ t('assistant', 'Cancel task') }}
-								</NcButton>
-							</div>
-						</NcNoteCard>
-					</div>
-					<div v-if="mySelectedTaskTypeId === 'core:text2text:translate'"
-						class="session-area__chat-area">
-						<TranslateForm v-if="selectedTaskType"
-							ref="translateForm"
-							v-model:inputs="myInputs"
+								</div>
+							</template>
+						</template>
+					</component>
+					<section v-if="showSyncTaskRunning || (hasOutput && !isTranslate)"
+						ref="result"
+						class="tool-page__result"
+						tabindex="-1"
+						:aria-label="t('assistant', 'Result')">
+						<RunningTask v-if="showSyncTaskRunning"
+							:progress="progress"
+							:task-position="taskPosition"
+							:expected-runtime="expectedRuntime"
+							:started-at="startedAt"
+							:completion-expected-at="completionExpectedAt"
+							:is-notify-enabled="isNotifyEnabled"
+							:task-status="taskStatus"
+							:scheduled-at="scheduledAt"
+							:picture-count="hasOutput ? 0 : expectedPictureCount"
+							@background-notify="$emit('background-notify', $event)"
+							@cancel="$emit('cancel-task')" />
+						<h3 v-else class="tool-page__result-title">
+							{{ t('assistant', 'Result') }}
+						</h3>
+						<AssistantFormOutputs v-if="hasOutput && !isTranslate"
 							v-model:outputs="myOutputs"
-							v-model:show-advanced="showAdvanced"
-							:translate-task-id="selectedTaskId"
-							:translate-task-type="selectedTaskType" />
-					</div>
-					<div v-else class="session-area__chat-area">
-						<AssistantFormInputs v-if="selectedTaskType"
-							ref="assistantFormInputs"
-							v-model:inputs="myInputs"
-							v-model:show-advanced="showAdvanced"
-							:selected-task-id="selectedTaskId"
-							:selected-task-type="selectedTaskType"
-							@submit="onSyncSubmit" />
-						<AssistantFormOutputs v-if="hasOutput"
-							v-model:show-advanced="showAdvanced"
-							v-model:outputs="myOutputs"
+							:show-advanced="showAdvanced"
 							:inputs="myInputs"
 							:selected-task-type="selectedTaskType"
 							:can-improve-output="canImproveOutput"
-							@improve="onImprove" />
-					</div>
-					<div class="footer">
-						<div class="footer--action-buttons">
-							<NcActions v-if="hasOptionalInputOutputShape"
-								:force-menu="true">
-								<NcActionButton
-									:close-after-click="true"
-									@click="showAdvanced = !showAdvanced">
+							@improve="onImprove">
+							<template v-if="!showSyncTaskRunning" #actions>
+								<NcButton variant="tertiary"
+									:disabled="!canSubmit"
+									:title="t('assistant', 'Launch this task again')"
+									@click="onSyncSubmit">
 									<template #icon>
-										<UnfoldLessHorizontalIcon v-if="showAdvanced" />
-										<UnfoldMoreHorizontalIcon v-else />
+										<RefreshIcon :size="20" />
 									</template>
-									{{ toggleAdvancedLabel }}
-								</NcActionButton>
-							</NcActions>
-							<NcButton
-								v-if="showSubmit"
-								variant="primary"
-								class="submit-button"
-								:disabled="!canSubmit"
-								:title="syncSubmitButtonTitle"
-								@click="onSyncSubmit">
-								{{ syncSubmitButtonLabel }}
-								<template #icon>
-									<NcLoadingIcon v-if="loading" />
-									<CreationIcon v-else />
-								</template>
-							</NcButton>
-							<NcButton
-								v-for="(b, i) in actionButtonsToShow"
-								:key="i"
-								:variant="b.variant ?? b.type ?? 'secondary'"
-								:title="b.title"
-								@click="onActionButtonClick(b)">
-								{{ b.label }}
-								<template v-if="b.iconSvg" #icon>
-									<NcIconSvgWrapper :svg="b.iconSvg" />
-								</template>
-							</NcButton>
-						</div>
+									{{ t('assistant', 'Try again') }}
+								</NcButton>
+							</template>
+						</AssistantFormOutputs>
+					</section>
+					<div v-if="actionButtonsToShow.length > 0" class="tool-page__host-actions">
+						<NcButton
+							v-for="(b, i) in actionButtonsToShow"
+							:key="i"
+							:variant="b.variant ?? b.type ?? 'secondary'"
+							:title="b.title"
+							@click="onActionButtonClick(b)">
+							{{ b.label }}
+							<template v-if="b.iconSvg" #icon>
+								<NcIconSvgWrapper :svg="b.iconSvg" />
+							</template>
+						</NcButton>
 					</div>
-				</NcAppContent>
-			</template>
+				</div>
+			</NcAppContent>
 		</ChattyLLMInputForm>
 	</div>
 </template>
 
 <script>
-import CreationIcon from 'vue-material-design-icons/Creation.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
-import UnfoldLessHorizontalIcon from 'vue-material-design-icons/UnfoldLessHorizontal.vue'
-import UnfoldMoreHorizontalIcon from 'vue-material-design-icons/UnfoldMoreHorizontal.vue'
-import InformationBoxIcon from 'vue-material-design-icons/InformationBox.vue'
-import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
-import BellRingOutlineIcon from 'vue-material-design-icons/BellRingOutline.vue'
-import CloseIcon from 'vue-material-design-icons/Close.vue'
+import ArrowLeftIcon from 'vue-material-design-icons/ArrowLeft.vue'
+import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
+import ChevronUpIcon from 'vue-material-design-icons/ChevronUp.vue'
+import InformationOutlineIcon from 'vue-material-design-icons/InformationOutline.vue'
+import RefreshIcon from 'vue-material-design-icons/Refresh.vue'
 
-import NcActionButton from '@nextcloud/vue/components/NcActionButton'
-import NcActions from '@nextcloud/vue/components/NcActions'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
@@ -201,15 +188,13 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcAssistantIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcPopover from '@nextcloud/vue/components/NcPopover'
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 
 import AssistantFormInputs from './AssistantFormInputs.vue'
 import AssistantFormOutputs from './AssistantFormOutputs.vue'
 import AutomationsPage from './Automations/AutomationsPage.vue'
 import ChattyLLMInputForm from './ChattyLLM/ChattyLLMInputForm.vue'
-import EditableTextField from './ChattyLLM/EditableTextField.vue'
 import NoProviderEmptyContent from './NoProviderEmptyContent.vue'
-import RunningEmptyContent from './RunningEmptyContent.vue'
+import RunningTask from './RunningTask.vue'
 import TaskList from './TaskList.vue'
 import TranslateForm from './Translate/TranslateForm.vue'
 import ToolWorkshop from './ToolWorkshop.vue'
@@ -225,6 +210,7 @@ import { fetchAutomationSessions } from '../automations.js'
 import { isTool } from '../workshopTools.js'
 
 const TEXT2TEXT_TASK_TYPE_ID = 'core:text2text'
+const TRANSLATE_TASK_TYPE_ID = 'core:text2text:translate'
 const CHAT_TASK_TYPE_ID = 'chatty-llm'
 const TEXT2TEXT_IMPROVE_TASK_TYPE_ID = 'core:text2text:improve'
 
@@ -232,35 +218,29 @@ export default {
 	name: 'AssistantTextProcessingForm',
 	components: {
 		NoProviderEmptyContent,
-		RunningEmptyContent,
+		RunningTask,
 		TaskList,
 		TranslateForm,
 		ToolWorkshop,
 		NcButton,
 		NcLoadingIcon,
 		NcIconSvgWrapper,
-		NcActions,
-		NcActionButton,
 		NcAppContent,
 		NcAppNavigationCaption,
 		NcAppNavigationItem,
 		NcAppNavigationList,
 		NcAssistantIcon,
 		NcPopover,
-		NcNoteCard,
-		CreationIcon,
 		PlusIcon,
-		UnfoldLessHorizontalIcon,
-		UnfoldMoreHorizontalIcon,
-		InformationBoxIcon,
-		BellOutlineIcon,
-		BellRingOutlineIcon,
-		CloseIcon,
+		ArrowLeftIcon,
+		ChevronDownIcon,
+		ChevronUpIcon,
+		InformationOutlineIcon,
+		RefreshIcon,
 		AssistantFormInputs,
 		AssistantFormOutputs,
 		AutomationsPage,
 		ChattyLLMInputForm,
-		EditableTextField,
 	},
 	provide() {
 		return {
@@ -296,10 +276,6 @@ export default {
 		taskPosition: {
 			type: [Number, null],
 			default: null,
-		},
-		shortInput: {
-			type: String,
-			required: true,
 		},
 		progress: {
 			type: [Number, null],
@@ -423,14 +399,6 @@ export default {
 			}
 			return false
 		},
-		toggleAdvancedLabel() {
-			return this.showAdvanced
-				? t('assistant', 'Hide advanced options')
-				: t('assistant', 'Show advanced options')
-		},
-		showSubmit() {
-			return this.selectedTaskType
-		},
 		canSubmit() {
 			const inputs = this.myInputs
 			if (this.taskStatus === TASK_STATUS_STRING.running) {
@@ -475,17 +443,43 @@ export default {
 				].includes(fieldType) && typeof value === 'object' && !!value && value.every(v => typeof v === 'number'))
 			})
 		},
-		syncSubmitButtonLabel() {
-			return this.hasOutput
-				? t('assistant', 'Try again')
-				: this.selectedTaskType.id === TEXT2TEXT_TASK_TYPE_ID
-					? t('assistant', 'Send request')
-					: this.selectedTaskType.name
+		isTranslate() {
+			return this.mySelectedTaskTypeId === TRANSLATE_TASK_TYPE_ID
 		},
-		syncSubmitButtonTitle() {
-			return this.hasOutput
-				? t('assistant', 'Launch this task again')
-				: t('assistant', 'Launch a task')
+		formProps() {
+			return this.isTranslate
+				? {
+						translateTaskId: this.selectedTaskId,
+						translateTaskType: this.selectedTaskType,
+						outputs: this.myOutputs,
+						'onUpdate:outputs': (outputs) => { this.myOutputs = outputs },
+					}
+				: {
+						selectedTaskId: this.selectedTaskId,
+						selectedTaskType: this.selectedTaskType,
+					}
+		},
+		/**
+		 * The submit button shares its row with a short last field, otherwise with the button for more options
+		 */
+		endsWithShortField() {
+			const lastField = Object.values(this.selectedTaskType?.inputShape ?? {}).at(-1)
+			return !this.isTranslate && [SHAPE_TYPE_NAMES.Enum, SHAPE_TYPE_NAMES.Number].includes(lastField?.type)
+		},
+		formActions() {
+			return this.endsWithShortField ? ['submit', 'more'] : ['more', 'submit']
+		},
+		submitButtonLabel() {
+			return this.selectedTaskType.id === TEXT2TEXT_TASK_TYPE_ID
+				? t('assistant', 'Send request')
+				: this.selectedTaskType.name
+		},
+		expectedPictureCount() {
+			const types = Object.values(this.selectedTaskType?.outputShape ?? {}).map(field => field.type)
+			if (types.includes(SHAPE_TYPE_NAMES.ListOfImages)) {
+				return Math.min(Math.max(parseInt(this.myInputs?.numberOfImages) || 1, 1), 4)
+			}
+			return types.includes(SHAPE_TYPE_NAMES.Image) ? 1 : 0
 		},
 		hasOutput() {
 			return this.myOutputs
@@ -515,9 +509,6 @@ export default {
 			return this.hasOutput
 				&& this.improveTaskType !== null
 		},
-		showRunningEmptyContent() {
-			return this.showSyncTaskRunning && this.myOutputs === null
-		},
 		streaming() {
 			return this.showSyncTaskRunning && this.myOutputs !== null
 		},
@@ -529,6 +520,17 @@ export default {
 		},
 		inputs(newVal) {
 			this.myInputs = newVal
+		},
+		showSyncTaskRunning(running) {
+			// the button that started the task is disabled now, so the keyboard focus moves to the result
+			// and back to the button if there is none
+			const hadFocus = document.activeElement?.closest(running ? '.tool-page' : '.tool-page__result')
+			if (hadFocus) {
+				this.$nextTick(() => {
+					const target = this.$refs.result ?? this.$refs.submitButton?.[0]?.$el
+					target?.focus({ preventScroll: true })
+				})
+			}
 		},
 		mySelectedTaskTypeId(newVal) {
 			this.myOutputs = {}
@@ -718,6 +720,10 @@ export default {
 			saveLastSelectedTaskType(this.mySelectedTaskTypeId)
 		},
 		onSyncSubmit() {
+			// Enter in a text field also gets here
+			if (this.showSyncTaskRunning || !this.canSubmit) {
+				return
+			}
 			console.debug('[assistant] in form submit ---------', this.myInputs)
 			this.$emit('sync-submit', { inputs: this.myInputs, selectedTaskTypeId: this.mySelectedTaskTypeId })
 		},
@@ -793,29 +799,6 @@ export default {
 		}
 	}
 
-	.task-name {
-		margin-bottom: 0px;
-	}
-
-	.task-name,
-	.task-description {
-		align-self: start;
-	}
-
-	.footer {
-		box-sizing: border-box;
-		width: 100%;
-		display: flex;
-		padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 4);
-		&--action-buttons {
-			flex-grow: 1;
-			display: flex;
-			flex-wrap: wrap;
-			justify-content: end;
-			gap: 4px;
-		}
-	}
-
 	.history {
 		width: 100%;
 		display: flex;
@@ -841,95 +824,81 @@ export default {
 	}
 }
 
-.assistant-form__page {
-	.session-area {
-		display: flex;
-		flex-direction: column;
-		justify-content: space-between;
-		min-width: 0;
-		min-height: 0;
+.tool-page {
+	&__content {
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 760px;
+		margin: 0 auto;
+		// leaves room for the button that opens the navigation
+		padding: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4) calc(var(--default-grid-baseline) * 6);
+		container-type: inline-size;
 
-		&__top-bar {
-			display: flex;
-			flex-direction: column;
-			justify-content: space-between;
-			align-items: center;
-			position: sticky;
-			top: 0;
-			// height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
-			box-sizing: border-box;
-			padding: calc(var(--default-grid-baseline) * 2);
-			// leaves room for the button that opens the navigation
-			padding-inline-start: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 4);
-			font-weight: bold;
-			background-color: var(--color-main-background);
-
-			&__title {
-				display: flex;
-				align-items: center;
-				gap: 0.5em;
-				width: 100%;
-				min-width: 0;
-				overflow-x: auto;
-				white-space: nowrap;
-			}
-
-			&__subtitle {
-				align-self: start;
-				.subtitle-content {
-					display: flex;
-					gap: 8px;
-					align-items: center;
-					flex-wrap: wrap;
-					width: 100%;
-					padding: 4px 0 4px 0px;
-				}
-			}
-
-			&__provider {
-				font-weight: normal;
-				font-size: 0.9em;
-				color: var(--color-text-maxcontrast);
-				white-space: nowrap;
-				overflow: hidden;
-				text-overflow: ellipsis;
-			}
-		}
-
-		&__chat-area {
-			flex: 1;
-			display: flex;
-			flex-direction: column;
-			min-height: 0;
-			overflow-y: auto;
-			padding: 1em;
-
-			&__active-session__utility-button {
-				display: flex;
-				justify-content: center;
-				padding: 1em;
-			}
-		}
-
-		&__chat-area, &__input-area {
-			padding-left: 1em;
-		}
-
-		&__agency-confirmation {
-			margin-left: 1em;
-		}
-
-		&__input-area {
-			position: sticky;
-			bottom: 0;
-			flex-shrink: 0;
+		&--wide {
+			max-width: 936px;
 		}
 	}
 
-	.running-area {
-		width: 100%;
-		padding: 16px;
-		min-height: 0;
+	&__back {
+		// lines the arrow up with the title below
+		margin-inline-start: calc(var(--default-grid-baseline) * -3);
+	}
+
+	&__header {
+		display: flex;
+		align-items: center;
+		gap: var(--default-grid-baseline);
+		margin-block: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 5);
+	}
+
+	&__title {
+		margin: 0;
+		font-size: 22px;
+		line-height: 34px;
+	}
+
+	&__more {
+		flex: 1 1 100%;
+		margin-block-start: calc(var(--default-grid-baseline) * -2);
+		margin-inline-start: calc(var(--default-grid-baseline) * -3);
+	}
+
+	.submit-button {
+		margin-inline-start: auto;
+	}
+
+	// no short field next to the submit button here, so the options go there
+	&__content--one-row .tool-page__more {
+		flex: 0 0 auto;
+		margin-block-start: 0;
+	}
+
+	&__result {
+		display: flex;
+		flex-direction: column;
+		gap: calc(var(--default-grid-baseline) * 3);
+		margin-top: calc(var(--default-grid-baseline) * 5);
+		padding: calc(var(--default-grid-baseline) * 4);
+		border: 1px solid var(--color-border-dark);
+		border-radius: var(--border-radius-container, var(--border-radius-large));
+
+		&:focus:not(:focus-visible) {
+			outline: none;
+		}
+	}
+
+	&__result-title {
+		margin: 0;
+		font-size: inherit;
+		font-weight: bold;
+	}
+
+	&__host-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: end;
+		gap: calc(var(--default-grid-baseline) * 2);
+		margin-top: calc(var(--default-grid-baseline) * 3);
 	}
 }
 </style>

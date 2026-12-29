@@ -6,45 +6,52 @@
 	<div class="task-type-fields">
 		<TaskTypeField v-for="(field, key) in shape"
 			:key="'shape' + key"
+			:class="{ 'field--short': isShortField(field) }"
 			:field-key="key"
 			:field="field"
-			:value="values[key] ?? null"
+			:value="values?.[key] ?? null"
 			:options="getInputFieldOptions(field, key)"
 			:is-output="isOutput"
 			:task-type-id="taskTypeId"
-			:defaults="defaults"
 			:can-improve-output="canImproveOutput"
 			@submit="onSubmit"
 			@update:value="onValueChange(key, $event)"
-			@improve="$emit('improve', $event)" />
-		<!--NcButton v-if="hasOptionalShape"
-			@click="$emit('update:show-advanced', !showAdvanced)">
-			<template #icon>
-				<ChevronDownIcon v-if="showAdvanced" />
-				<ChevronRightIcon v-else />
+			@improve="$emit('improve', $event)">
+			<template v-if="hasActionsInField" #actions>
+				<slot name="actions" />
 			</template>
-			{{ t('assistant', 'Advanced') }}
-		</NcButton-->
-		<div v-if="showAdvanced"
+		</TaskTypeField>
+		<slot v-if="!hasActionsInField" name="actions" />
+		<div v-if="showAdvanced && hasOptionalShape && Object.keys(describedOptionalShape).length > 0"
 			class="advanced">
-			<TaskTypeField v-for="(field, key) in myOptionalShape"
+			<div v-for="(field, key) in describedOptionalShape"
 				:key="'shape' + key"
-				:field-key="key"
-				:field="field"
-				:value="values[key] ?? null"
-				:options="getOptionalInputFieldOptions(field, key)"
-				:is-output="isOutput"
-				:task-type-id="taskTypeId"
-				:defaults="optionalDefaults"
-				:can-improve-output="canImproveOutput"
-				@update:value="onValueChange(key, $event)"
-				@improve="$emit('improve', $event)" />
+				class="advanced__field">
+				<h4 v-if="isOutput" class="advanced__title">
+					{{ field.name }}
+				</h4>
+				<TaskTypeField
+					:field-key="key"
+					:field="field"
+					:value="values?.[key] ?? null"
+					:options="getOptionalInputFieldOptions(field, key)"
+					:is-output="isOutput"
+					:task-type-id="taskTypeId"
+					:can-improve-output="canImproveOutput"
+					@update:value="onValueChange(key, $event)"
+					@improve="$emit('improve', $event)" />
+				<p v-if="!isOutput && field.description" class="advanced__description">
+					{{ field.description }}
+				</p>
+			</div>
 		</div>
 	</div>
 </template>
 
 <script>
 import TaskTypeField from './TaskTypeField.vue'
+
+import { SHAPE_TYPE_NAMES } from '../../constants.js'
 
 export default {
 	name: 'TaskTypeFields',
@@ -71,14 +78,6 @@ export default {
 			default: null,
 		},
 		optionalShapeOptions: {
-			type: [Object, Array, null],
-			default: null,
-		},
-		defaults: {
-			type: [Object, Array, null],
-			default: null,
-		},
-		optionalDefaults: {
 			type: [Object, Array, null],
 			default: null,
 		},
@@ -117,11 +116,21 @@ export default {
 				&& !Array.isArray(this.optionalShape)
 				&& Object.keys(this.optionalShape).length > 0
 		},
-		myOptionalShape() {
-			if (this.optionalShape === null || Array.isArray(this.optionalShape)) {
-				return {}
-			}
-			return this.optionalShape
+		/**
+		 * Optional fields show their description below the field, so it stays readable once there is a value
+		 */
+		describedOptionalShape() {
+			return Object.fromEntries(Object.entries(this.optionalShape)
+				// a result that the provider did not send has nothing to show or to edit
+				.filter(([key]) => !this.isOutput || this.values?.[key])
+				.map(([key, field]) => [key, { ...field, placeholder: field.placeholder ?? '' }]))
+		},
+		/**
+		 * A single text result has its own row of buttons, the other actions belong there too
+		 */
+		hasActionsInField() {
+			const fields = Object.values(this.shape)
+			return this.isOutput && fields.length === 1 && fields[0].type === SHAPE_TYPE_NAMES.Text
 		},
 	},
 
@@ -132,6 +141,9 @@ export default {
 	},
 
 	methods: {
+		isShortField(field) {
+			return !this.isOutput && [SHAPE_TYPE_NAMES.Enum, SHAPE_TYPE_NAMES.Number].includes(field.type)
+		},
 		getInputFieldOptions(field, key) {
 			if (field.type === 'Enum'
 				&& this.shapeOptions !== null
@@ -169,12 +181,38 @@ export default {
 <style lang="scss">
 .task-type-fields {
 	display: flex;
-	flex-direction: column;
-	align-items: start;
-	gap: 8px;
+	flex-wrap: wrap;
+	// lets a short field and the submit button share a row
+	align-items: flex-end;
+	gap: calc(var(--default-grid-baseline) * 4) calc(var(--default-grid-baseline) * 3);
+
+	> .field {
+		flex: 1 1 100%;
+		min-width: 0;
+
+		&--short {
+			flex-basis: 140px;
+		}
+	}
 
 	.advanced {
-		width: 100%;
+		display: flex;
+		flex: 1 1 100%;
+		flex-direction: column;
+		gap: calc(var(--default-grid-baseline) * 4);
+		min-width: 0;
+
+		&__title {
+			margin: 0 0 var(--default-grid-baseline);
+			font-size: inherit;
+			font-weight: bold;
+		}
+
+		&__description {
+			margin-top: var(--default-grid-baseline);
+			color: var(--color-text-maxcontrast);
+			font-size: var(--font-size-small, 13px);
+		}
 	}
 }
 </style>

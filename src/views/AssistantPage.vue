@@ -14,7 +14,6 @@
 				:loading="loading"
 				:show-sync-task-running="showSyncTaskRunning"
 				:task-position="taskPosition"
-				:short-input="shortInput"
 				:task-status="task.status"
 				:scheduled-at="task.scheduledAt"
 				:progress="progress"
@@ -80,16 +79,6 @@ export default {
 	},
 
 	computed: {
-		shortInput() {
-			const input = this.task.input.input ?? this.task.input.sourceMaterial ?? ''
-			if (typeof input === 'string') {
-				if (input.length <= 200) {
-					return input
-				}
-				return input.slice(0, 200) + '…'
-			}
-			return ''
-		},
 		expectedRuntime() {
 			const expected = this.task.completionExpectedAt
 			const scheduled = this.task.scheduledAt

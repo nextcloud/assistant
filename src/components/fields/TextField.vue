@@ -8,13 +8,17 @@
 		class="text-field"
 		:value="value ?? ''"
 		:is-output="isOutput"
-		:label="field.description"
+		:label="field.name"
 		:placeholder="field.placeholder ?? field.description"
-		:title="field.name"
+		:title="field.description"
 		:can-improve-output="canImproveOutput"
 		@submit="onSubmit"
 		@update:value="onUpdateValue"
-		@improve="$emit('improve', $event)" />
+		@improve="$emit('improve', $event)">
+		<template #actions>
+			<slot name="actions" />
+		</template>
+	</TextInput>
 </template>
 
 <script>
