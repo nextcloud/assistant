@@ -125,7 +125,9 @@ export default {
 	border: 1px solid var(--color-border-maxcontrast);
 	border-radius: var(--border-radius-container, var(--border-radius-large));
 	background-color: var(--color-main-background);
-	overflow: hidden;
+	// not hidden: that would keep the footer from sticking to the visible area
+	overflow: clip;
+	container-type: inline-size;
 	animation: agency-confirmation-rise var(--animation-slow, 200ms) ease-out;
 
 	&__title {
@@ -173,7 +175,12 @@ export default {
 		font-size: var(--font-size-small, 13px);
 	}
 
+	// always in reach, also when the actions are longer than the visible area
 	&__footer {
+		position: sticky;
+		// the padding of the chat area, below which the actions would show
+		inset-block-end: -1em;
+		background-color: var(--color-main-background);
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -200,6 +207,29 @@ export default {
 		flex-wrap: wrap;
 		gap: calc(var(--default-grid-baseline) * 2);
 		margin-inline-start: auto;
+	}
+}
+
+// on a small screen the whole footer would cover the actions: only the answer stays in reach
+@container (max-width: 450px) {
+	.agency-confirmation {
+		&__footer {
+			display: contents;
+		}
+
+		&__hint,
+		&__change {
+			margin: calc(var(--default-grid-baseline) * 2);
+		}
+
+		&__buttons {
+			position: sticky;
+			inset-block-end: -1em;
+			justify-content: flex-end;
+			padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 4);
+			border-top: 1px solid var(--color-border);
+			background-color: var(--color-main-background);
+		}
 	}
 }
 
