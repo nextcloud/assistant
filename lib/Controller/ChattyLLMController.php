@@ -70,13 +70,10 @@ class ChattyLLMController extends OCSController {
 		return array_map(function ($action) {
 			if (isset($action->name)) {
 				$icon = $this->agencyActionService->getActionIcon($action->name);
-				$title = $this->agencyActionService->getActionTitle($action->name);
 				if ($icon !== null) {
 					$action->icon = $icon;
 				}
-				if ($title !== null) {
-					$action->name = $title;
-				}
+				$action->name = $this->agencyActionService->getActionDisplayName($action->name);
 			}
 			return $action;
 		}, $actions);
