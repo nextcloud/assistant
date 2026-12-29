@@ -29,6 +29,7 @@ OC.L10N.register(
     "Delete" : "Deler",
     "Submit" : "Submitte",
     "Dismiss" : "Dimitter",
+    "Send" : "Inviar",
     "Calendar" : "Calendario",
     "Travel" : "Viage",
     "Audio" : "Audio",

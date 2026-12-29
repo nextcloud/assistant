@@ -41,6 +41,7 @@ OC.L10N.register(
     "Submit" : "Iwwermëttelen",
     "Dismiss" : "Ofbriechen",
     "Choose" : "Auswielen",
+    "Send" : "Schécken",
     "Calendar" : "Kalenner",
     "Files" : "Fichieren",
     "Tasks" : "Aufgaben",

@@ -34,6 +34,7 @@ OC.L10N.register(
     "Submit" : "Cyflwyno",
     "Dismiss" : "Dismiss",
     "Choose" : "Dewisa",
+    "Send" : "Anfon",
     "Calendar" : "Calendr",
     "Travel" : "Teithio",
     "Audio" : "Sain",

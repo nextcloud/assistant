@@ -40,6 +40,7 @@ OC.L10N.register(
     "Dismiss" : "Dismiss",
     "Upload from device" : "Muat naik daripada peranti",
     "Choose" : "Pilih",
+    "Send" : "Hantar",
     "Calendar" : "Kalendar",
     "Files" : "Fail-fail",
     "Discover" : "Teroka",

@@ -56,6 +56,8 @@ OC.L10N.register(
     "Choose" : "Choose",
     "No file selected" : "No file selected",
     "Delete message" : "Delete message",
+    "Talk conversation" : "Talk conversation",
+    "Send" : "Send",
     "Calendar" : "Calendar",
     "Files" : "ფაილები",
     "Tasks" : "Tasks",

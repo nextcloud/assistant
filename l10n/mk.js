@@ -76,6 +76,8 @@ OC.L10N.register(
     "No file selected" : "Нема избрано датотека",
     "Copy message" : "Копирај порака",
     "Delete message" : "Избриши порака",
+    "Talk conversation" : "Talk раговор",
+    "Send" : "Прати",
     "Calendar" : "Календар",
     "Files" : "Датотеки",
     "Tasks" : "Задачи",

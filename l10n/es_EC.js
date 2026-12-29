@@ -79,6 +79,8 @@ OC.L10N.register(
     "Choose" : "Seleccionar",
     "No file selected" : "No se ha seleccionado algún archivo",
     "Delete message" : "Eliminar mensaje",
+    "Talk conversation" : "Conversación de Talk",
+    "Send" : "Enviar",
     "Calendar" : "Calendario",
     "Files" : "Archivo",
     "Tasks" : "Tareas",
