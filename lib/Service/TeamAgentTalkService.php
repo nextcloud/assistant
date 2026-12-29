@@ -1052,12 +1052,14 @@ class TeamAgentTalkService {
 			}
 		}
 
-		// A freshly created one-to-one conversation only has the human as a
-		// participant: Talk refuses shares into the conversation folder until
-		// the team agent is in the room too.
+		// Either side of the pair can be missing: a freshly created one-to-one
+		// conversation only has the human in it, and Talk retains the
+		// conversation when one participant of a filled pair leaves — a
+		// requester who left must be back in before the reply, or they cannot
+		// open it. Filling without an enforced user restores the whole pair.
 		/** @var \OCA\Talk\Service\ParticipantService $talkParticipantService */
 		$talkParticipantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
-		$talkParticipantService->ensureOneToOneRoomIsFilled($room, $teamAgentUserId);
+		$talkParticipantService->ensureOneToOneRoomIsFilled($room);
 
 		return $room;
 	}
