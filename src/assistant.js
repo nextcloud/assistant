@@ -755,6 +755,22 @@ export async function cancelTask(taskId) {
 }
 
 /**
+ * Stop the message persistence of a task that already finished
+ *
+ * Core task cancellation ignores completed tasks, so this flags the
+ * persistence record: the storing transaction then aborts and a
+ * regeneration keeps the original message.
+ *
+ * @param {number} taskId the id of the task whose persistence to stop
+ * @param {number} sessionId the chat session id
+ * @return {Promise<object>}
+ */
+export async function cancelMessagePersistence(taskId, sessionId) {
+	const url = generateOcsUrl('/apps/assistant/chat/cancel_persistence')
+	return axios.post(url, { taskId, sessionId })
+}
+
+/**
  * Send a request to schedule a task
  *
  * @param {string} appId the scheduling app id
