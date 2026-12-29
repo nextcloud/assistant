@@ -9,7 +9,10 @@
 		</h3>
 		<ul v-if="facts.length > 0"
 			class="agency-confirmation__facts"
-			:class="{ 'agency-confirmation__facts--warning': isWarning }"
+			:class="{
+				'agency-confirmation__facts--warning': isWarning,
+				'agency-confirmation__facts--pairs': facts.length === 4,
+			}"
 			:aria-label="t('assistant', 'What to know before you confirm')">
 			<li v-for="fact in facts"
 				:key="fact.id"
@@ -147,6 +150,11 @@ export default {
 		background-color: var(--color-primary-element-light);
 		color: var(--color-primary-element-light-text);
 
+		// two rows of two rather than three and one that is left over
+		&--pairs {
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, max(170px, 34%)), 1fr));
+		}
+
 		&--warning {
 			background-color: var(--color-warning);
 			color: var(--color-warning-text);
@@ -210,9 +218,24 @@ export default {
 	}
 }
 
-// on a small screen the whole footer would cover the actions: only the answer stays in reach
+// on a small screen the facts and the whole footer would cover the actions: the facts are
+// shorter, and only the answer stays in reach
 @container (max-width: 450px) {
 	.agency-confirmation {
+		// one line per fact, so the first action is in view as well
+		&__facts {
+			gap: calc(var(--default-grid-baseline) * 1.5);
+		}
+
+		&__fact strong,
+		&__fact-description {
+			display: inline;
+		}
+
+		&__fact strong {
+			margin-inline-end: var(--default-grid-baseline);
+		}
+
 		&__footer {
 			display: contents;
 		}

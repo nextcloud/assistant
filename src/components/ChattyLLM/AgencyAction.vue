@@ -8,9 +8,25 @@
 			<NcIconSvgWrapper :path="iconPath" />
 		</span>
 		<div class="agency-action__content">
-			<h4 class="agency-action__title">
-				{{ action.name }}
-			</h4>
+			<div class="agency-action__header">
+				<h4 class="agency-action__title">
+					{{ action.name }}
+				</h4>
+				<NcButton v-if="expanded || hasMoreArguments || hasTruncatedValues"
+					class="agency-action__toggle"
+					variant="tertiary"
+					size="small"
+					alignment="center-reverse"
+					:aria-expanded="expanded ? 'true' : 'false'"
+					:aria-label="toggleLabel"
+					@click="expanded = !expanded">
+					{{ expanded ? t('assistant', 'Less') : t('assistant', 'More') }}
+					<template #icon>
+						<ChevronUpIcon v-if="expanded" :size="18" />
+						<ChevronDownIcon v-else :size="18" />
+					</template>
+				</NcButton>
+			</div>
 			<div v-if="showFacts && facts.length > 0" class="agency-action__facts">
 				<span v-for="fact in facts"
 					:key="fact.id"
@@ -20,28 +36,30 @@
 				</span>
 			</div>
 			<dl class="agency-action__params">
-				<!-- the items the action touches: they name what the user confirms -->
-				<div v-for="(value, name) in labels ?? {}"
-					:key="'label-' + name"
+				<!-- the items the action touches, which name what the user confirms, and what it sends or sets -->
+				<div v-for="row in rows"
+					:key="row.key"
 					class="agency-action__param">
-					<dt>{{ getLabelName(name) }}</dt>
-					<dd>{{ getLabelValue(value) }}</dd>
-				</div>
-				<!-- what the action sends or sets -->
-				<div v-for="(argValue, argName) in highlightedArguments"
-					:key="'highlighted-' + argName"
-					class="agency-action__param">
-					<dt>{{ getHighlightName(argName) }}</dt>
-					<dd ref="longValues" :class="{ clamped: !expanded }">
-						{{ getParamValue(argValue) }}
+					<dt>{{ row.name }}</dt>
+					<dd>
+						<div :ref="row.isLong ? 'longValues' : undefined"
+							class="agency-action__value"
+							:class="{ clamped: row.isLong && !expanded }">
+							{{ row.value }}
+						</div>
+						<div v-if="row.hint" class="agency-action__hint">
+							<span aria-hidden="true">{{ row.hint.text }}</span>
+							<span class="hidden-visually">{{ row.hint.spoken }}</span>
+						</div>
 					</dd>
 				</div>
+				<!-- what else could change the decision -->
 				<div v-for="(argValue, argName) in splitArguments.visible"
 					:key="argName"
 					class="agency-action__param">
 					<dt>{{ getParamName(argName) }}</dt>
 					<dd ref="longValues" :class="{ clamped: !expanded }">
-						{{ getParamValue(argValue) }}
+						{{ getParamValue(argValue, argName) }}
 					</dd>
 				</div>
 			</dl>
@@ -50,17 +68,9 @@
 					:key="argName"
 					class="agency-action__param">
 					<dt>{{ getParamName(argName) }}</dt>
-					<dd>{{ getParamValue(argValue) }}</dd>
+					<dd>{{ getParamValue(argValue, argName) }}</dd>
 				</div>
 			</dl>
-			<NcButton v-if="expanded || hasMoreArguments || hasTruncatedValues"
-				class="agency-action__toggle"
-				variant="tertiary"
-				:aria-expanded="expanded ? 'true' : 'false'"
-				:aria-label="toggleLabel"
-				@click="expanded = !expanded">
-				{{ expanded ? t('assistant', 'Less') : t('assistant', 'More') }}
-			</NcButton>
 		</div>
 	</li>
 </template>
@@ -93,8 +103,13 @@ import {
 	mdiUpload,
 } from '@mdi/js'
 
+import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
+import ChevronUpIcon from 'vue-material-design-icons/ChevronUp.vue'
+
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcButton from '@nextcloud/vue/components/NcButton'
+
+import { getCanonicalLocale } from '@nextcloud/l10n'
 
 import { splitArguments } from '../../agencyFacts.js'
 import { describeActionFacts } from './agencyFactTexts.js'
@@ -140,6 +155,10 @@ const labelNames = {
 	stack: t('assistant', 'Stack'),
 	// TRANSLATORS Shown before the name of a card on a Deck board
 	card: t('assistant', 'Card'),
+	// TRANSLATORS Shown before the text of a comment on a Deck card
+	comment: t('assistant', 'Comment'),
+	// TRANSLATORS Shown before the title of a task (to-do) in a calendar
+	task: t('assistant', 'Task'),
 	// TRANSLATORS Shown before the name of the Deck list a card is moved to
 	target_stack: t('assistant', 'Target stack'),
 	// TRANSLATORS Shown before the name of a colored tag on a Deck card, e.g. "Urgent"
@@ -204,6 +223,8 @@ const highlightNames = {
 	description: t('assistant', 'Description'),
 	// TRANSLATORS The date by which a task or card is due
 	due_date: t('assistant', 'Due date'),
+	// TRANSLATORS The time of day by which a task is due
+	due_time: t('assistant', 'Due time'),
 	start_date: t('assistant', 'Start date'),
 	// TRANSLATORS A chat message or comment that is sent
 	message: t('assistant', 'Message'),
@@ -215,10 +236,18 @@ const highlightNames = {
 	name: t('assistant', 'Name'),
 }
 
+// arguments that hold a date; a text that only looks like one is shown as it is sent
+const DATE_ARGUMENT = /(^|_)(date|at|expires)$/
+
+// "2027-01-15", with or without a time behind it
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::\d{2})?)?$/
+
 export default {
 	name: 'AgencyAction',
 
 	components: {
+		ChevronDownIcon,
+		ChevronUpIcon,
 		NcIconSvgWrapper,
 		NcButton,
 	},
@@ -273,6 +302,44 @@ export default {
 					&& this.action.args[name] !== null)
 				.map(name => [name, this.action.args[name]]))
 		},
+		// the labels and the highlighted arguments in the order they are read, each with a line below it
+		// for what only describes it: the board and stack of a card, or who wrote a message
+		rows() {
+			const labels = { ...this.labels }
+			const hints = {}
+			if (labels.card && labels.board && labels.stack) {
+				hints.card = {
+					text: this.getLabelValue(labels.board) + ' › ' + this.getLabelValue(labels.stack),
+					spoken: this.getSpokenLabels({ board: labels.board, stack: labels.stack }),
+				}
+				delete labels.board
+				delete labels.stack
+			}
+			const written = ['comment', 'message'].find(name => labels[name])
+			if (written && labels.author) {
+				hints[written] = {
+					text: this.getLabelValue(labels.author),
+					spoken: this.getSpokenLabels({ author: labels.author }),
+				}
+				delete labels.author
+			}
+			const labelRows = Object.entries(labels).map(([name, value]) => ({
+				key: 'label-' + name,
+				name: this.getLabelName(name),
+				value: this.getLabelValue(value),
+				hint: hints[name],
+				isLong: false,
+			}))
+			const highlightedRows = Object.entries(this.highlightedArguments).map(([name, value]) => ({
+				key: 'highlighted-' + name,
+				name: this.getHighlightName(name),
+				value: this.getParamValue(value, name),
+				isLong: true,
+			}))
+			// the new text goes right below the comment it replaces or answers
+			const index = labels.comment ? Object.keys(labels).indexOf('comment') + 1 : labelRows.length
+			return [...labelRows.slice(0, index), ...highlightedRows, ...labelRows.slice(index)]
+		},
 		// what could change the user's decision is always shown, the rest on request
 		splitArguments() {
 			return splitArguments(this.action.args, Object.keys(this.highlightedArguments), this.labels)
@@ -310,14 +377,27 @@ export default {
 			// a name added in Context Agent after this version is still shown, the way arguments are
 			return Object.hasOwn(labelNames, name) ? labelNames[name] : this.getParamName(name)
 		},
+		getSpokenLabels(labels) {
+			return Object.entries(labels)
+				.map(([name, value]) => this.getLabelName(name) + ': ' + this.getLabelValue(value))
+				.join(', ')
+		},
 		getHighlightName(argName) {
+			if (argName === 'message' && this.labels?.comment) {
+				// the author is only named for a comment that is answered
+				return this.labels.author
+					// TRANSLATORS Shown before the text of an answer to a comment
+					? t('assistant', 'Reply')
+					// TRANSLATORS Shown before the text a comment is changed to, below the text it has now
+					: t('assistant', 'New text')
+			}
 			return Object.hasOwn(highlightNames, argName) ? highlightNames[argName] : this.getParamName(argName)
 		},
 		getLabelValue(value) {
 			// quoted, so a comma inside a name is not read as two of them
 			return Array.isArray(value) && value.length > 1 ? value.map(item => `"${item}"`).join(', ') : [value].flat()[0]
 		},
-		getParamValue(argValue) {
+		getParamValue(argValue, argName) {
 			if (argValue === null) {
 				// TRANSLATORS Shown instead of a value that the AI agent left out
 				return t('assistant', 'Not set')
@@ -326,10 +406,20 @@ export default {
 				// TRANSLATORS Shown instead of a value that is empty, e.g. a description without text
 				return t('assistant', '(empty)')
 			}
-			return Array.isArray(argValue) ? argValue.map(this.formatValue).join(', ') : this.formatValue(argValue)
+			return Array.isArray(argValue) ? argValue.map(this.formatValue).join(', ') : this.formatValue(DATE_ARGUMENT.test(argName) ? this.formatDate(argValue) : argValue)
 		},
 		formatValue(value) {
 			return typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)
+		},
+		// a date in the user's language; anything else, also a day that does not exist, stays as it is
+		formatDate(value) {
+			const [, year, month, day, hour, minute] = (String(value).match(ISO_DATE) ?? []).map(Number)
+			const date = new Date(year, month - 1, day, hour || 0, minute || 0)
+			if (date.getMonth() !== month - 1 || date.getDate() !== day) {
+				return value
+			}
+			const hasTime = !Number.isNaN(hour ?? NaN)
+			return new Intl.DateTimeFormat(getCanonicalLocale(), { dateStyle: 'long', timeStyle: hasTime ? 'short' : undefined }).format(date)
 		},
 		updateTruncation() {
 			// defer to the next frame to avoid "ResizeObserver loop" warnings
@@ -348,7 +438,7 @@ export default {
 .agency-action {
 	display: flex;
 	gap: calc(var(--default-grid-baseline) * 3);
-	padding: calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4);
+	padding: calc(var(--default-grid-baseline) * 4);
 	border-top: 1px solid var(--color-border);
 
 	&__icon {
@@ -368,11 +458,18 @@ export default {
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--default-grid-baseline);
+	}
+
+	&__header {
+		display: flex;
+		align-items: flex-start;
+		justify-content: space-between;
+		gap: calc(var(--default-grid-baseline) * 2);
 	}
 
 	&__title {
 		margin: 0;
+		line-height: 24px;
 		font-size: inherit;
 		font-weight: bold;
 		overflow-wrap: anywhere;
@@ -382,6 +479,7 @@ export default {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0 calc(var(--default-grid-baseline) * 4);
+		line-height: 20px;
 		color: var(--color-text-maxcontrast);
 		font-size: var(--font-size-small, 13px);
 	}
@@ -394,11 +492,16 @@ export default {
 
 	// lists of terms have a look of their own in Nextcloud, which is reset here and below
 	&__params {
-		margin: 0;
+		margin: calc(var(--default-grid-baseline) * 3) 0 0;
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: calc(var(--default-grid-baseline) * 1.5);
+		line-height: 20px;
+
+		&:empty {
+			display: none;
+		}
 
 		&--more {
 			padding: calc(var(--default-grid-baseline) * 2);
@@ -434,7 +537,7 @@ export default {
 			overflow-wrap: anywhere;
 		}
 
-		dd.clamped {
+		.clamped {
 			// a long text, like the body of an email, stays short on the card, with its line breaks
 			// collapsed so the three lines hold text rather than blank ones; "More" shows it all
 			white-space: normal;
@@ -445,12 +548,19 @@ export default {
 		}
 	}
 
+	&__hint {
+		font-size: var(--font-size-small, 13px);
+		line-height: 18px;
+		color: var(--color-text-maxcontrast);
+	}
+
 	&__toggle {
-		align-self: flex-start;
+		flex: none;
+		// line the text and icon up with the title and with the buttons below
+		margin-block-start: -2px;
+		margin-inline-end: calc(var(--default-grid-baseline) * -2);
 		// not covered by the sticky footer of the card when it gets the focus
 		scroll-margin-block-end: 120px;
-		// line the text up with the values above
-		margin-inline-start: calc(var(--default-grid-baseline) * -4);
 	}
 }
 
