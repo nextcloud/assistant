@@ -445,8 +445,8 @@ const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoin
 // how long the generation poll goes on while its requests keep failing temporarily
 const GENERATION_POLL_FAILURE_LIMIT = 5 * 60 * 1000
 const GENERATION_POLL_REQUEST_TIMEOUT = 30 * 1000
-// user config keys storing the last opened session, per mode
-const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
+// user config key storing the last opened scheduled task, the chat always opens with the start screen
+const LAST_SESSION_CONFIG_KEY = 'last_assignment_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
 // same as ChatService::MIN_SEARCH_QUERY_LENGTH
 const SEARCH_MIN_QUERY_LENGTH = 3
@@ -540,7 +540,7 @@ export default {
 		return {
 			// { id: number, title: string, user_id: string, timestamp: number }
 			active: null,
-			// ID of the last opened session as stored in the user config
+			// ID of the last opened scheduled task session as stored in the user config
 			lastSessionId: null,
 			// config key -> latest session ID to store, while a write for that key is running
 			lastSessionIdWrites: new Map(),
@@ -1691,7 +1691,7 @@ export default {
 			const isAssignment = this.isAssignment
 			const chatContent = this.chatContent
 			const [lastSessionId, sessions] = await Promise.all([
-				this.fetchLastSessionId(isAssignment),
+				isAssignment ? this.fetchLastSessionId() : null,
 				this.fetchSessions(),
 			])
 			// the fetch failed or got superseded
@@ -1720,10 +1720,10 @@ export default {
 			}
 		},
 
-		async fetchLastSessionId(isAssignment) {
+		async fetchLastSessionId() {
 			try {
 				const response = await axios.get(generateUrl('/apps/assistant/config'), {
-					params: { key: lastSessionConfigKey(isAssignment) },
+					params: { key: LAST_SESSION_CONFIG_KEY },
 				})
 				const sessionId = parseInt(response.data, 10)
 				return Number.isFinite(sessionId) ? sessionId : null
@@ -1734,11 +1734,11 @@ export default {
 		},
 
 		async saveLastSessionId(sessionId) {
-			if (this.lastSessionId === sessionId) {
+			if (!this.isAssignment || this.lastSessionId === sessionId) {
 				return
 			}
 			this.lastSessionId = sessionId
-			const key = lastSessionConfigKey(this.isAssignment)
+			const key = LAST_SESSION_CONFIG_KEY
 			const writeRunning = this.lastSessionIdWrites.has(key)
 			this.lastSessionIdWrites.set(key, sessionId)
 			// one write per key at a time so they cannot be applied out of order,
@@ -2688,6 +2688,23 @@ export default {
 		gap: 1em;
 		padding: 1em;
 		color: var(--color-text-maxcontrast);
+	}
+
+	// only the list scrolls, the entries above and below it stay in reach.
+	// If there is no room for that, everything between search and footer scrolls
+	:deep(.app-navigation__body) {
+		display: flex;
+		flex-direction: column;
+
+		> * {
+			flex: 0 0 auto;
+		}
+	}
+
+	.session-list {
+		flex: 1 1 0 !important;
+		min-height: 160px;
+		overflow: hidden auto;
 	}
 
 	// conversations have no icon

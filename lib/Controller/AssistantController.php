@@ -15,7 +15,6 @@ use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\TemplateResponse;
 use OCP\AppFramework\Services\IInitialState;
-use OCP\IConfig;
 use OCP\IRequest;
 use OCP\TaskProcessing\Exception\Exception;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
@@ -29,7 +28,6 @@ class AssistantController extends Controller {
 		IRequest $request,
 		private ITaskProcessingManager $taskProcessingManager,
 		private IInitialState $initialStateService,
-		private IConfig $config,
 		private ?string $userId,
 	) {
 		parent::__construct($appName, $request);
@@ -63,7 +61,8 @@ class AssistantController extends Controller {
 	public function getAssistantStandalonePage(): TemplateResponse {
 		if ($this->userId !== null) {
 			$task = new Task(
-				$this->config->getUserValue($this->userId, Application::APP_ID, 'last_task_type', 'chatty-llm'),
+				// always open with the start screen of the chat, the form falls back to a tool if there is no chat
+				'chatty-llm',
 				['something' => ''],
 				Application::APP_ID,
 				$this->userId,

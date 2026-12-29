@@ -728,6 +728,13 @@ export default {
 		min-height: 0;
 	}
 
+	// scrolls like the list of conversations
+	.history--list {
+		flex: 1 1 0 !important;
+		min-height: 240px;
+		overflow: hidden auto;
+	}
+
 	.assistant-bubble {
 		align-self: center;
 		display: flex;
@@ -773,10 +780,6 @@ export default {
 		flex-direction: column;
 		align-items: end;
 		min-height: 0;
-
-		&--list {
-			width: 100%;
-		}
 
 		&--title {
 			width: 100%;
