@@ -3,78 +3,66 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div class="agency-action">
-		<div class="action-title">
-			<NcIconSvgWrapper :path="iconPath" :name="action.name" />
-			<strong>
+	<li class="agency-action">
+		<span class="agency-action__icon">
+			<NcIconSvgWrapper :path="iconPath" />
+		</span>
+		<div class="agency-action__content">
+			<h4 class="agency-action__title">
 				{{ action.name }}
-			</strong>
-		</div>
-		<!-- wrap rather than being cut: they name what the user confirms -->
-		<span v-for="(value, name) in labels"
-			:key="'label-' + name"
-			class="label">
-			<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
-		</span>
-		<!-- what the action sends or sets, in full up to a few lines -->
-		<span v-for="(argValue, argName) in highlightedArguments"
-			ref="highlighted"
-			:key="'highlighted-' + argName"
-			class="highlighted">
-			<strong>{{ getHighlightName(argName) }}:</strong> {{ getParamValue(argValue) }}
-		</span>
-		<span v-for="(argValue, argName) in previewArguments"
-			ref="params"
-			:key="argName"
-			class="param"
-			:title="getParamText(argName, argValue)">
-			<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
-		</span>
-		<span v-if="hiddenArgsCount > 0" class="hidden-params">
-			{{ hiddenArgsText }}
-		</span>
-		<NcButton v-if="needsDetails"
-			class="details"
-			@click="detailsOpen = true">
-			{{ t('assistant', 'Details') }}
-			<template #icon>
-				<ArrowExpandIcon />
-			</template>
-		</NcButton>
-		<NcDialog v-model:open="detailsOpen"
-			:name="action.name"
-			size="normal">
-			<div v-if="isGrouped" class="details-labels">
-				<p v-for="(value, name) in labels"
+			</h4>
+			<div v-if="showFacts && facts.length > 0" class="agency-action__facts">
+				<span v-for="fact in facts"
+					:key="fact.id"
+					class="agency-action__fact">
+					<component :is="fact.icon" :size="18" />
+					{{ fact.label }}
+				</span>
+			</div>
+			<dl class="agency-action__params">
+				<!-- the items the action touches: they name what the user confirms -->
+				<div v-for="(value, name) in labels ?? {}"
 					:key="'label-' + name"
-					class="details-param">
-					<strong>{{ getLabelName(name) }}:</strong> {{ getLabelValue(value) }}
-				</p>
-				<p v-for="(argValue, argName) in highlightedArguments"
+					class="agency-action__param">
+					<dt>{{ getLabelName(name) }}</dt>
+					<dd>{{ getLabelValue(value) }}</dd>
+				</div>
+				<!-- what the action sends or sets -->
+				<div v-for="(argValue, argName) in highlightedArguments"
 					:key="'highlighted-' + argName"
-					class="details-param">
-					<strong>{{ getHighlightName(argName) }}:</strong> {{ getParamValue(argValue) }}
-				</p>
-			</div>
-			<!-- what else the action is called with: set apart from the labels and highlights, also
-				for screen readers, which do not see the visual separation -->
-			<div :class="{ 'details-arguments': isGrouped }"
-				:role="isGrouped ? 'group' : undefined"
-				:aria-label="isGrouped ? t('assistant', 'Parameters') : undefined">
-				<p v-for="(argValue, argName) in restArguments"
+					class="agency-action__param">
+					<dt>{{ getHighlightName(argName) }}</dt>
+					<dd ref="longValues" :class="{ clamped: !expanded }">
+						{{ getParamValue(argValue) }}
+					</dd>
+				</div>
+				<div v-for="(argValue, argName) in splitArguments.visible"
 					:key="argName"
-					class="details-param">
-					<strong>{{ getParamName(argName) }}:</strong> {{ getParamValue(argValue) }}
-				</p>
-			</div>
-			<template #actions>
-				<NcButton variant="tertiary"
-					@click="detailsOpen = false">
-					{{ t('assistant', 'Close') }}
-				</NcButton>
-			</template>
-		</NcDialog>
-	</div>
+					class="agency-action__param">
+					<dt>{{ getParamName(argName) }}</dt>
+					<dd ref="longValues" :class="{ clamped: !expanded }">
+						{{ getParamValue(argValue) }}
+					</dd>
+				</div>
+			</dl>
+			<dl v-if="expanded && hasMoreArguments" class="agency-action__params agency-action__params--more">
+				<div v-for="(argValue, argName) in splitArguments.more"
+					:key="argName"
+					class="agency-action__param">
+					<dt>{{ getParamName(argName) }}</dt>
+					<dd>{{ getParamValue(argValue) }}</dd>
+				</div>
+			</dl>
+			<NcButton v-if="expanded || hasMoreArguments || hasTruncatedValues"
+				class="agency-action__toggle"
+				variant="tertiary"
+				:aria-expanded="expanded ? 'true' : 'false'"
+				:aria-label="toggleLabel"
+				@click="expanded = !expanded">
+				{{ expanded ? t('assistant', 'Less') : t('assistant', 'More') }}
+			</NcButton>
+		</div>
+	</li>
 </template>
 
 <script>
@@ -104,13 +92,12 @@ import {
 	mdiTools,
 	mdiUpload,
 } from '@mdi/js'
-import ArrowExpandIcon from 'vue-material-design-icons/ArrowExpand.vue'
 
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcButton from '@nextcloud/vue/components/NcButton'
-import NcDialog from '@nextcloud/vue/components/NcDialog'
 
-const maxDisplayedArgs = 3
+import { splitArguments } from '../../agencyFacts.js'
+import { describeActionFacts } from './agencyFactTexts.js'
 
 // icon names sent by the backend (ChattyLLMController)
 // mapped to the closest existing icons in @mdi/js
@@ -234,8 +221,6 @@ export default {
 	components: {
 		NcIconSvgWrapper,
 		NcButton,
-		NcDialog,
-		ArrowExpandIcon,
 	},
 
 	props: {
@@ -243,12 +228,16 @@ export default {
 			type: Object,
 			required: true,
 		},
+		showFacts: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	data: () => {
 		return {
-			detailsOpen: false,
-			hasTruncatedParams: false,
+			expanded: false,
+			hasTruncatedValues: false,
 		}
 	},
 
@@ -279,37 +268,27 @@ export default {
 		highlightedArguments() {
 			const names = Array.isArray(this.action.highlighted) ? this.action.highlighted : []
 			return Object.fromEntries(names
-				.filter(name => typeof name === 'string' && Object.hasOwn(this.action.args, name))
+				.filter(name => typeof name === 'string' && Object.hasOwn(this.action.args, name)
+					// not set: listed among the rest instead
+					&& this.action.args[name] !== null)
 				.map(name => [name, this.action.args[name]]))
 		},
-		// labels and highlights replace the plain preview; without either the card looks as it always did
-		isGrouped() {
-			return this.labels !== null || Object.keys(this.highlightedArguments).length > 0
+		// what could change the user's decision is always shown, the rest on request
+		splitArguments() {
+			return splitArguments(this.action.args, Object.keys(this.highlightedArguments), this.labels)
 		},
-		previewArguments() {
-			if (this.isGrouped) {
-				return {}
-			}
-			return Object.fromEntries(Object.entries(this.action.args).slice(0, maxDisplayedArgs))
+		hasMoreArguments() {
+			return Object.keys(this.splitArguments.more).length > 0
 		},
-		restArguments() {
-			return Object.fromEntries(Object.entries(this.action.args)
-				.filter(([argName]) => !Object.hasOwn(this.highlightedArguments, argName)))
+		facts() {
+			return describeActionFacts(this.action)
 		},
-		shownArgsCount() {
-			return Object.keys(this.previewArguments).length + Object.keys(this.highlightedArguments).length
-		},
-		hiddenArgsCount() {
-			return Object.keys(this.action.args).length - this.shownArgsCount
-		},
-		hiddenArgsText() {
-			// with nothing listed there is nothing for them to be "more" than
-			return this.shownArgsCount === 0
-				? this.n('assistant', '%n parameter', '%n parameters', this.hiddenArgsCount)
-				: this.n('assistant', '+%n more parameter', '+%n more parameters', this.hiddenArgsCount)
-		},
-		needsDetails() {
-			return this.hiddenArgsCount > 0 || this.hasTruncatedParams
+		toggleLabel() {
+			return this.expanded
+				// TRANSLATORS Screen reader label of the button "Less", {action} is e.g. "Send an email"
+				? t('assistant', 'Less about: {action}', { action: this.action.name }, undefined, { escape: false })
+				// TRANSLATORS Screen reader label of the button "More", {action} is e.g. "Send an email"
+				: t('assistant', 'More about: {action}', { action: this.action.name }, undefined, { escape: false })
 		},
 	},
 
@@ -336,22 +315,29 @@ export default {
 		},
 		getLabelValue(value) {
 			// quoted, so a comma inside a name is not read as two of them
-			return Array.isArray(value) ? value.map(item => `"${item}"`).join(', ') : value
+			return Array.isArray(value) && value.length > 1 ? value.map(item => `"${item}"`).join(', ') : [value].flat()[0]
 		},
 		getParamValue(argValue) {
+			if (argValue === null) {
+				// TRANSLATORS Shown instead of a value that the AI agent left out
+				return t('assistant', 'Not set')
+			}
+			if (argValue === '' || (Array.isArray(argValue) && argValue.length === 0)) {
+				// TRANSLATORS Shown instead of a value that is empty, e.g. a description without text
+				return t('assistant', '(empty)')
+			}
 			return Array.isArray(argValue) ? argValue.map(this.formatValue).join(', ') : this.formatValue(argValue)
 		},
 		formatValue(value) {
 			return typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)
 		},
-		getParamText(argName, argValue) {
-			return this.getParamName(argName) + ': ' + this.getParamValue(argValue)
-		},
 		updateTruncation() {
 			// defer to the next frame to avoid "ResizeObserver loop" warnings
 			window.requestAnimationFrame(() => {
-				this.hasTruncatedParams = (this.$refs.params?.some(el => el.scrollWidth > el.clientWidth) ?? false)
-					|| (this.$refs.highlighted?.some(el => el.scrollHeight > el.clientHeight) ?? false)
+				// while expanded nothing is cut, which says nothing about the collapsed state
+				if (!this.expanded) {
+					this.hasTruncatedValues = this.$refs.longValues?.some(el => el.scrollHeight > el.clientHeight) ?? false
+				}
 			})
 		},
 	},
@@ -361,63 +347,116 @@ export default {
 <style lang="scss" scoped>
 .agency-action {
 	display: flex;
-	flex-direction: column;
-	align-items: start;
-	gap: 4px;
+	gap: calc(var(--default-grid-baseline) * 3);
+	padding: calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4);
+	border-top: 1px solid var(--color-border);
 
-	border-radius: var(--border-radius-large);
-	background-color: var(--color-primary-element-light-hover);
-	padding: 8px;
-
-	.action-title {
+	&__icon {
 		display: flex;
 		align-items: center;
-		gap: 4px;
+		justify-content: center;
+		flex: none;
+		width: var(--default-clickable-area);
+		height: var(--default-clickable-area);
+		border-radius: var(--border-radius-element);
+		background-color: var(--color-primary-element-light);
+		color: var(--color-primary-element-light-text);
 	}
 
-	.param {
-		white-space: nowrap;
-		text-overflow: ellipsis;
-		width: 100%;
-		overflow: hidden;
+	&__content {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		gap: var(--default-grid-baseline);
 	}
 
-	.label {
+	&__title {
+		margin: 0;
+		font-size: inherit;
+		font-weight: bold;
 		overflow-wrap: anywhere;
 	}
 
-	.highlighted {
-		width: 100%;
-		overflow-wrap: anywhere;
-		// a long text, like the body of an email, stays short on the card, with its line breaks
-		// collapsed so the three lines hold text rather than blank ones; the details have it all
-		display: -webkit-box;
-		-webkit-line-clamp: 3;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
-
-	.hidden-params {
+	&__facts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 calc(var(--default-grid-baseline) * 4);
 		color: var(--color-text-maxcontrast);
+		font-size: var(--font-size-small, 13px);
 	}
 
-	.details {
-		align-self: center;
+	&__fact {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--default-grid-baseline);
+	}
+
+	&__params {
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+
+		&--more {
+			padding: calc(var(--default-grid-baseline) * 2);
+			border-radius: var(--border-radius-element);
+			background-color: var(--color-background-dark);
+			font-size: var(--font-size-small, 13px);
+			animation: agency-action-unfold var(--animation-quick, 100ms) ease-out;
+		}
+	}
+
+	&__param {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0 calc(var(--default-grid-baseline) * 2);
+
+		dt {
+			flex: 0 0 110px;
+			padding: 0;
+			font-weight: normal;
+			color: var(--color-text-maxcontrast);
+			overflow-wrap: anywhere;
+		}
+
+		dd {
+			flex: 1 1 160px;
+			min-width: 0;
+			margin: 0;
+			padding: 0;
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+		}
+
+		dd.clamped {
+			// a long text, like the body of an email, stays short on the card, with its line breaks
+			// collapsed so the three lines hold text rather than blank ones; "More" shows it all
+			white-space: normal;
+			display: -webkit-box;
+			-webkit-line-clamp: 3;
+			-webkit-box-orient: vertical;
+			overflow: hidden;
+		}
+	}
+
+	&__toggle {
+		align-self: flex-start;
+		// line the text up with the values above
+		margin-inline-start: calc(var(--default-grid-baseline) * -4);
 	}
 }
 
-.details-param {
-	margin-bottom: 8px;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
+@keyframes agency-action-unfold {
+	from {
+		opacity: 0;
+		transform: translateY(-4px);
+	}
 }
 
-.details-labels {
-	margin-bottom: 24px;
-}
-
-.details-arguments {
-	font-size: var(--font-size-small, 13px);
-	color: var(--color-text-maxcontrast);
+@media (prefers-reduced-motion: reduce) {
+	.agency-action__params--more {
+		animation: none;
+	}
 }
 </style>
