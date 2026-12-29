@@ -392,8 +392,10 @@ export default {
 		gap: var(--default-grid-baseline);
 	}
 
+	// lists of terms have a look of their own in Nextcloud, which is reset here and below
 	&__params {
 		margin: 0;
+		padding: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
@@ -414,7 +416,10 @@ export default {
 
 		dt {
 			flex: 0 0 110px;
+			width: auto;
 			padding: 0;
+			white-space: normal;
+			text-align: start;
 			font-weight: normal;
 			color: var(--color-text-maxcontrast);
 			overflow-wrap: anywhere;
