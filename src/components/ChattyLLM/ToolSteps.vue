@@ -18,12 +18,12 @@
 					:svg="chevronSvg"
 					:size="20" />
 			</template>
-			{{ n('assistant', 'Used %n tool', 'Used %n tools', steps.length) }}
+			{{ n('assistant', '%n tool', '%n tools', steps.length) }}
 		</NcButton>
 		<ol v-show="expanded || streaming"
 			:id="listId"
 			class="tool-steps__list"
-			:aria-label="t('assistant', 'Tools used for this answer')"
+			:aria-label="t('assistant', 'Tools for this answer')"
 			:aria-live="streaming ? 'polite' : undefined">
 			<li v-for="(step, index) in steps"
 				:key="step.id"
