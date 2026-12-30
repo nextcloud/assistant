@@ -577,15 +577,21 @@ export default {
 		getTaskTypes() {
 			this.loadingTaskTypes = true
 			axios.get(generateOcsUrl('/apps/assistant/api/v1/task-types'))
-				.then((response) => {
+				.then(async (response) => {
 					const taskTypes = response.data.ocs.data.types
 					// check if selected task type is in the list, fallback to text2text
 					const taskType = taskTypes.find(tt => tt.id === this.mySelectedTaskTypeId)
 					if (taskType === undefined) {
 						const text2textType = taskTypes.find(tt => tt.id === TEXT2TEXT_TASK_TYPE_ID)
 						const chatType = taskTypes.find(tt => tt.id === CHAT_TASK_TYPE_ID)
+						// without a chat the Assistant opens with the tool that was used last
+						const lastTaskTypeId = chatType ? null : await this.getLastTaskTypeId()
+						const lastTaskType = taskTypes.find(tt => tt.id === lastTaskTypeId)
 						if (chatType) {
 							this.mySelectedTaskTypeId = CHAT_TASK_TYPE_ID
+						} else if (lastTaskType) {
+							this.parseTextFileInputs(lastTaskType)
+							this.mySelectedTaskTypeId = lastTaskType.id
 						} else if (text2textType) {
 							this.parseTextFileInputs(text2textType)
 							this.mySelectedTaskTypeId = TEXT2TEXT_TASK_TYPE_ID
@@ -634,6 +640,15 @@ export default {
 				.then(() => {
 					this.loadingTaskTypes = false
 				})
+		},
+		async getLastTaskTypeId() {
+			try {
+				const response = await axios.get(generateUrl('/apps/assistant/config'), { params: { key: 'last_task_type' } })
+				return response.data
+			} catch (error) {
+				console.error(error)
+				return null
+			}
 		},
 		hasTaskType(id) {
 			return this.sortedTaskTypes.some(taskType => taskType.id === id)

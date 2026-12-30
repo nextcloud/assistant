@@ -845,6 +845,15 @@ export default {
 			}
 			await this.loadSessions()
 		},
+		page(page) {
+			if (page !== 'conversation') {
+				// the chat is only hidden, the microphone must not stay on without a visible way to stop it
+				this.$refs.inputComponent?.cancelRecording()
+			} else if (this.missedScroll) {
+				this.missedScroll = false
+				this.scrollToLastMessage()
+			}
+		},
 		deletionMode(enabled) {
 			if (enabled) {
 				window.addEventListener('keydown', this.onKeydownEscape, true)
@@ -857,6 +866,8 @@ export default {
 	created() {
 		// not reactive, see updateSearchHighlight
 		this.highlightObserver = null
+		// not reactive, whether something to scroll to arrived while the chat was hidden
+		this.missedScroll = false
 	},
 
 	beforeUnmount() {
@@ -1080,6 +1091,10 @@ export default {
 			if (this.messages === null) {
 				return
 			}
+			if (this.page !== 'conversation') {
+				this.missedScroll = true
+				return
+			}
 
 			this.$nextTick(() => {
 				const lastIdx = this.messages.length - 1
@@ -1091,6 +1106,10 @@ export default {
 			this.focusOnInputField()
 		},
 		scrollToAgencyConfirmation() {
+			if (this.page !== 'conversation') {
+				this.missedScroll ||= this.hasActionsToConfirm
+				return
+			}
 			// the Assistant waits for it, so it must not stay unnoticed below the visible messages;
 			// a card that does not fit is shown from its beginning
 			this.$refs.agencyConfirmation?.$el.scrollIntoView({ block: 'nearest' })
@@ -1131,6 +1150,10 @@ export default {
 				return
 			}
 			if (this.userScrolled) {
+				return
+			}
+			if (this.page !== 'conversation') {
+				this.missedScroll = true
 				return
 			}
 

@@ -119,15 +119,19 @@ export default {
 		},
 	},
 
-	mounted() {
+	created() {
+		// not reactive, changes when a start that waits for the microphone is not wanted anymore
+		this.startId = 0
 	},
 
 	beforeUnmount() {
+		this.startId++
 		this.killStreams()
 	},
 
 	methods: {
 		async start() {
+			const startId = ++this.startId
 			if (!OCA.Assistant.encoderRegistered) {
 				await register(await connect())
 				OCA.Assistant.encoderRegistered = true
@@ -143,6 +147,13 @@ export default {
 				} else {
 					showError(t('assistant', 'Microphone either not available or disabled in settings. Check you are accessing this page with HTTPS or adjust your browser settings.'))
 				}
+				return
+			}
+
+			// cancelled while the user was asked for the permission
+			if (startId !== this.startId) {
+				this.killStreams()
+				this.audioStream = null
 				return
 			}
 
@@ -221,6 +232,16 @@ export default {
 		abortRecording() {
 			this.aborted = true
 			this.stop()
+		},
+
+		/**
+		 * Stop using the microphone, also if the recording is only about to start
+		 */
+		cancel() {
+			this.startId++
+			if (this.isRecording) {
+				this.abortRecording()
+			}
 		},
 
 		/**

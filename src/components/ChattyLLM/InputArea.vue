@@ -99,6 +99,7 @@
 					</NcButton>
 					<template v-else>
 						<AudioRecorderWrapper v-if="audioChatAvailable"
+							ref="audioRecorder"
 							v-model:is-recording="isRecording"
 							:compact="true"
 							:disabled="disabled || !!chatContent"
@@ -323,6 +324,9 @@ export default {
 			this.$nextTick(() => {
 				this.$refs.richContenteditable?.focus()
 			})
+		},
+		cancelRecording() {
+			this.$refs.audioRecorder?.cancel()
 		},
 		onNewRecording(blob) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/input-file')
