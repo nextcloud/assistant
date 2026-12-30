@@ -27,6 +27,7 @@
 				</NcButton>
 				<AssistantTextProcessingForm
 					class="form"
+					show-title
 					:selected-task-id="selectedTaskId"
 					:inputs="inputs"
 					:outputs="outputs"
@@ -331,7 +332,7 @@ div[role='listbox'] {
 .assistant-modal--content {
 	width: 100%;
 	margin: 0 auto;
-	padding: 8px 16px 16px 16px;
+	padding: 6px 0 0;
 	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
