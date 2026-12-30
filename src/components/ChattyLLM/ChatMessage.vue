@@ -125,10 +125,10 @@
 					:clickable="true"
 					@click="onPreviewClick(f)" />
 			</div>
+			<SourceCards v-if="sourceReferences.length && !streaming"
+				class="message__content"
+				:references="sourceReferences" />
 		</div>
-		<SourceCards v-if="sourceReferences.length && !streaming"
-			class="message__content"
-			:references="sourceReferences" />
 	</div>
 </template>
 
@@ -156,7 +156,7 @@ import { SHAPE_TYPE_NAMES } from '../../constants.js'
 import FileDisplay from '../fields/FileDisplay.vue'
 import SourceCards from './SourceCards.vue'
 import { getLinks } from './messageLinks.js'
-import { getItemLink } from './sourceLinks.js'
+import { getItemLink, getItemName } from './sourceLinks.js'
 
 // at most this many links of an answer are shown as source cards
 const MAX_SOURCE_CARDS = 10
@@ -350,13 +350,14 @@ export default {
 			this.sourceReferences = itemLinks
 				.map((link) => itemReferences[link])
 				.filter((reference) => this.canShowAsCard(reference))
-			// next to source cards, the widget shows the first link that is external or a file the user cannot access
+			// next to source cards, the widget shows the first link that is external, a file the user cannot access
+			// or an item without a name for a card
 			// without any card, it shows the first link
 			const baseUrl = getBaseUrl()
 			const widgetLink = this.sourceReferences.length === 0
 				? links[0]
 				: links.find((link) => !this.isInternalLink(link)
-					|| this.isInaccessibleFile(itemReferences[getItemLink(link, baseUrl)]))
+					|| this.needsWidget(itemReferences[getItemLink(link, baseUrl)]))
 			if (widgetLink && widgetLink !== externalLink) {
 				this.loadReferenceWidget(getItemLink(widgetLink, baseUrl) ?? widgetLink)
 			}
@@ -410,15 +411,18 @@ export default {
 				return {}
 			}
 		},
-		canShowAsCard(reference) {
+		isAccessibleItem(reference) {
 			// only links that an app resolved, not generic link previews, and only items the user can access
 			return !!reference
 				&& reference.richObjectType !== 'open-graph'
 				&& reference.accessible !== false
-				&& !!reference.openGraphObject?.name
 		},
-		isInaccessibleFile(reference) {
-			return reference?.richObjectType === 'file' && reference.accessible === false
+		canShowAsCard(reference) {
+			return this.isAccessibleItem(reference) && getItemName(reference) !== null
+		},
+		needsWidget(reference) {
+			const isInaccessibleFile = reference?.richObjectType === 'file' && reference.accessible === false
+			return isInaccessibleFile || (this.isAccessibleItem(reference) && !this.canShowAsCard(reference))
 		},
 		getSourceString(source) {
 			if (source.startsWith('mcp_')) {

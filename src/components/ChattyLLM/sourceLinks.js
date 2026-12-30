@@ -62,3 +62,19 @@ export function getItemLink(link, baseUrl) {
 	}
 	return ITEM_PATH_PATTERNS.some((pattern) => pattern.test(path)) ? `${baseUrl}/index.php${path}` : null
 }
+
+/**
+ * Get the name to show for a resolved Nextcloud item
+ *
+ * @param {object} reference The reference, as returned by the references/resolve OCS API
+ * @return {string|null} null if the app that resolved the link gives no name
+ */
+export function getItemName(reference) {
+	const og = reference.openGraphObject
+	// the server uses the link (the ID of the reference) as the name when the app does not set a title
+	if (og?.name && og.name !== og.id) {
+		return og.name
+	}
+	// Deck does not set a title for its cards
+	return (reference.richObjectType === 'deck-card' && reference.richObject?.card?.title) || null
+}

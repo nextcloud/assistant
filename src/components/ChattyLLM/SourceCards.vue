@@ -43,6 +43,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import LinkSvg from '@material-symbols/svg-700/outlined/link.svg?raw'
 
 import { generateUrl } from '@nextcloud/router'
+import { getItemName } from './sourceLinks.js'
 
 let instanceCount = 0
 
@@ -92,11 +93,14 @@ export default {
 						file,
 					}
 				}
+				const name = getItemName(reference)
+				// Deck does not set a description for its cards, show the board instead
+				const boardTitle = reference.richObjectType === 'deck-card' ? reference.richObject?.board?.title : null
 				return {
 					url: og.link ?? og.id,
-					name: og.name,
-					detail: og.description,
-					title: og.name,
+					name,
+					detail: og.description ?? boardTitle,
+					title: name,
 					thumbnail: this.getFirstWorkingImage(og.thumb),
 					isPreview: false,
 					file: null,
