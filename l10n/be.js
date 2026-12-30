@@ -99,6 +99,8 @@ OC.L10N.register(
     "Choose" : "Выбраць",
     "Copy message" : "Скапіяваць паведамленне",
     "Delete message" : "Выдаліць паведамленне",
+    "Talk conversation" : "Размова ў Talk",
+    "Send" : "Адправіць",
     "Calendar" : "Каляндар",
     "Files" : "Файлы",
     "Tasks" : "Заданні",

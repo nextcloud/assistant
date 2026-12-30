@@ -83,6 +83,8 @@ OC.L10N.register(
     "Choose" : "Изберете",
     "No file selected" : "Не сте избрали файл",
     "Delete message" : "Изтриване на съобщението",
+    "Talk conversation" : "Talk разговор",
+    "Send" : "Изпращане",
     "Calendar" : "Kалендар",
     "Files" : "Файлове",
     "Tasks" : "Задачи",

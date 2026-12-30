@@ -36,6 +36,7 @@ OC.L10N.register(
     "Submit" : "Pošalji",
     "Dismiss" : "Dismiss",
     "Choose" : "Izaberite",
+    "Send" : "Pošalji",
     "Calendar" : "Kalendar",
     "Tasks" : "Zadaci",
     "Travel" : "Putovanja",
