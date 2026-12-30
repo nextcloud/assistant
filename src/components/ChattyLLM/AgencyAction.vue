@@ -202,6 +202,8 @@ const labelNames = {
 	// TRANSLATORS Shown before the name of a support ticket of the Zammad helpdesk
 	ticket: t('assistant', 'Ticket'),
 	ticket_number: t('assistant', 'Ticket number'),
+	// TRANSLATORS Shown before the date and title of a calendar event
+	event: t('assistant', 'Event'),
 }
 
 // The names of the arguments Context Agent highlights, what an action sends or sets, shown as
