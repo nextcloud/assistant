@@ -79,8 +79,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 
-import { showError, showSuccess } from '@nextcloud/dialogs'
-import { buildRecurrence, describeNextRun, describeSchedule, getRepeatChoices, getRepeatLabel, parseSchedule, updateAssignment } from '../../automations.js'
+import { buildRecurrence, describeNextRun, describeSchedule, getRepeatChoices, getRepeatLabel, parseSchedule } from '../../automations.js'
 
 export default {
 	name: 'AutomationEditor',
@@ -110,12 +109,18 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		/** Whether the changes are being saved */
+		saving: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: [
 		'delete',
 		'open',
-		'updated',
+		// with the changed values, the page saves them: this editor may be closed before that is done
+		'save',
 	],
 
 	data() {
@@ -125,7 +130,6 @@ export default {
 			repeat,
 			time,
 			notify: this.assignment.notify,
-			saving: false,
 		}
 	},
 
@@ -170,21 +174,30 @@ export default {
 		},
 	},
 
+	watch: {
+		// after saving and when the page is refreshed: keep what the user is changing, update the rest
+		assignment(assignment, oldAssignment) {
+			if (this.prompt === oldAssignment.prompt) {
+				this.prompt = assignment.prompt
+			}
+			if (this.notify === oldAssignment.notify) {
+				this.notify = assignment.notify
+			}
+			const oldSchedule = parseSchedule(oldAssignment)
+			if (this.repeat === oldSchedule.repeat && this.time === oldSchedule.time) {
+				const { repeat, time } = parseSchedule(assignment)
+				this.repeat = repeat
+				this.time = time
+			}
+		},
+	},
+
 	methods: {
-		async save() {
-			if (!this.isChanged || this.promptIsEmpty || this.time === '') {
+		save() {
+			if (this.saving || !this.isChanged || this.promptIsEmpty || this.time === '') {
 				return
 			}
-			this.saving = true
-			try {
-				this.$emit('updated', await updateAssignment(this.assignment.id, this.changes))
-				showSuccess(t('assistant', 'Changes saved'))
-			} catch (error) {
-				console.error('[assistant] could not save the scheduled task', error)
-				showError(t('assistant', 'The changes could not be saved'))
-			} finally {
-				this.saving = false
-			}
+			this.$emit('save', this.changes)
 		},
 	},
 }

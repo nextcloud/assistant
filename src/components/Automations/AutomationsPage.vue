@@ -99,8 +99,9 @@
 							:assignment="selectedItem.assignment"
 							:title="getTitle(selectedItem.session)"
 							:needs-approval="needsApproval(selectedItem.session)"
+							:saving="savingIds.includes(selectedItem.assignment.id)"
 							@open="$emit('open', selectedItem.session)"
-							@updated="onUpdated"
+							@save="saveChanges(selectedItem.assignment.id, $event)"
 							@delete="itemToDelete = selectedItem" />
 					</div>
 				</div>
@@ -138,8 +139,8 @@ import AutomationEditor from './AutomationEditor.vue'
 import AutomationResults from './AutomationResults.vue'
 import RunStatus from './RunStatus.vue'
 
-import { showError } from '@nextcloud/dialogs'
-import { automationsState, deleteAssignment, describeSchedule, fetchAssignments, fetchAutomationSessions, needsApproval } from '../../automations.js'
+import { showError, showSuccess } from '@nextcloud/dialogs'
+import { automationsState, deleteAssignment, describeSchedule, fetchAssignments, fetchAutomationSessions, needsApproval, updateAssignment } from '../../automations.js'
 
 export default {
 	name: 'AutomationsPage',
@@ -173,6 +174,9 @@ export default {
 			loading: true,
 			failed: false,
 			deleting: false,
+			savingIds: [],
+			// counts the changes made here: a list requested before one of them is outdated
+			changeSeq: 0,
 			itemToDelete: null,
 			tab: 'results',
 			tabs: [
@@ -205,6 +209,15 @@ export default {
 		},
 	},
 
+	watch: {
+		// they are fetched regularly, the last runs and the schedules may have changed as well
+		'automationsState.sessions': function() {
+			if (!this.loading) {
+				this.refreshAssignments()
+			}
+		},
+	},
+
 	mounted() {
 		this.load()
 	},
@@ -227,6 +240,19 @@ export default {
 			}
 		},
 
+		async refreshAssignments() {
+			const changeSeq = this.changeSeq
+			try {
+				const assignments = await fetchAssignments()
+				if (changeSeq === this.changeSeq && !this.loading) {
+					this.assignments = assignments
+				}
+			} catch (error) {
+				// what is shown stays until the next refresh
+				console.error('[assistant] could not refresh the scheduled tasks', error)
+			}
+		},
+
 		getTitle(session) {
 			return session.title?.trim() || t('assistant', 'Untitled automation')
 		},
@@ -241,8 +267,19 @@ export default {
 			this.isPicked = true
 		},
 
-		onUpdated(assignment) {
-			this.assignments = this.assignments.map(a => a.id === assignment.id ? assignment : a)
+		async saveChanges(id, changes) {
+			this.savingIds = [...this.savingIds, id]
+			try {
+				const assignment = await updateAssignment(id, changes)
+				this.changeSeq++
+				this.assignments = this.assignments.map(a => a.id === id ? assignment : a)
+				showSuccess(t('assistant', 'Changes saved'))
+			} catch (error) {
+				console.error('[assistant] could not save the scheduled task', error)
+				showError(t('assistant', 'The changes could not be saved'))
+			} finally {
+				this.savingIds = this.savingIds.filter(savingId => savingId !== id)
+			}
 		},
 
 		async deleteItem() {
@@ -250,6 +287,7 @@ export default {
 			this.deleting = true
 			try {
 				await deleteAssignment(assignment.id)
+				this.changeSeq++
 				this.assignments = this.assignments.filter(a => a.id !== assignment.id)
 				this.automationsState.sessions = this.sessions.filter(session => session.assignment_id !== assignment.id)
 				this.isPicked = false

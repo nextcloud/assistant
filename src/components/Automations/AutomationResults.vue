@@ -26,6 +26,12 @@
 			</template>
 		</NcEmptyContent>
 		<template v-else>
+			<NcNoteCard v-if="incomplete" type="warning" class="results__incomplete">
+				{{ t('assistant', 'Some results could not be loaded.') }}
+				<NcButton @click="load">
+					{{ t('assistant', 'Try again') }}
+				</NcButton>
+			</NcNoteCard>
 			<ul class="results__list" :aria-label="t('assistant', 'Results')">
 				<li v-for="run in visibleRuns" :key="run.id" class="run">
 					<div class="run__header">
@@ -100,6 +106,7 @@ import TimerOutlineIcon from 'vue-material-design-icons/TimerOutline.vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import RunStatus from './RunStatus.vue'
@@ -118,6 +125,7 @@ export default {
 		NcButton,
 		NcEmptyContent,
 		NcLoadingIcon,
+		NcNoteCard,
 		NcRichText,
 		RefreshIcon,
 		RunStatus,
@@ -145,7 +153,10 @@ export default {
 			loaders: [],
 			loading: true,
 			loadingMore: false,
+			// nothing could be loaded
 			failed: false,
+			// the results of some automations are missing or outdated
+			incomplete: false,
 			visibleCount: RUNS_PER_PAGE,
 			expandedIds: [],
 			retryingIds: [],
@@ -181,6 +192,7 @@ export default {
 		sessions(sessions, oldSessions) {
 			// they are fetched regularly, one request per automation is only worth it if there may be news
 			if (JSON.stringify(sessions) !== JSON.stringify(oldSessions)
+				|| this.failed || this.incomplete
 				|| this.sortedRuns.some(run => run.status === RUN_STATUS.running)) {
 				this.load()
 			}
@@ -197,31 +209,45 @@ export default {
 		async load() {
 			// keeps what is shown while the results are updated
 			this.loading = this.loaders.length === 0
-			this.failed = false
 			const loaders = this.sessions.map(session => new RunLoader(session))
-			try {
-				await this.loadAll(loaders)
-				this.loaders = loaders
-				await this.fillPage()
-			} catch (error) {
-				console.error('[assistant] could not load the results of the scheduled tasks', error)
-				this.failed = true
-			} finally {
-				this.loading = false
-			}
+			const failedLoaders = await this.loadAll(loaders)
+			// one failed request must not hide the other results, nor the ones loaded before
+			this.loaders = loaders
+				.map(loader => failedLoaders.includes(loader)
+					? this.loaders.find(oldLoader => oldLoader.session.id === loader.session.id)
+					: loader)
+				.filter(loader => loader !== undefined)
+			this.failed = this.loaders.length === 0 && failedLoaders.length > 0
+			const isPageFilled = await this.fillPage()
+			this.incomplete = failedLoaders.length > 0 || !isPageFilled
+			this.loading = false
 		},
 
+		/**
+		 * @param {RunLoader[]} loaders the loaders that should load their next page
+		 * @return {Promise<RunLoader[]>} the ones that could not load it
+		 */
 		async loadAll(loaders) {
 			const queue = [...loaders]
+			const failedLoaders = []
 			await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, async () => {
 				while (queue.length > 0) {
-					await queue.shift().loadMore()
+					const loader = queue.shift()
+					try {
+						await loader.loadMore()
+					} catch (error) {
+						console.error('[assistant] could not load the results of a scheduled task', error)
+						failedLoaders.push(loader)
+					}
 				}
 			}))
+			return failedLoaders
 		},
 
 		/**
 		 * Load older messages until there are enough runs to show
+		 *
+		 * @return {Promise<boolean>} false if a request failed
 		 */
 		async fillPage() {
 			while (this.sortedRuns.length < this.visibleCount && this.loaders.some(loader => !loader.allLoaded)) {
@@ -229,21 +255,21 @@ export default {
 				const unfinished = this.loaders.filter(loader => !loader.allLoaded)
 				const oldest = (loader) => loader.runs.at(-1)?.timestamp ?? Infinity
 				const newest = Math.max(...unfinished.map(oldest))
-				await this.loadAll(unfinished.filter(loader => oldest(loader) === newest))
+				const failedLoaders = await this.loadAll(unfinished.filter(loader => oldest(loader) === newest))
+				if (failedLoaders.length > 0) {
+					return false
+				}
 			}
+			return true
 		},
 
 		async loadMore() {
 			this.loadingMore = true
 			this.visibleCount += RUNS_PER_PAGE
-			try {
-				await this.fillPage()
-			} catch (error) {
-				console.error('[assistant] could not load more results', error)
+			if (!await this.fillPage()) {
 				showError(t('assistant', 'The results could not be loaded'))
-			} finally {
-				this.loadingMore = false
 			}
+			this.loadingMore = false
 		},
 
 		isLong(run) {

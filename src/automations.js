@@ -102,9 +102,22 @@ export class RunLoader {
 		this.cursor = 0
 		this.allLoaded = false
 		this.isGenerating = false
+		this.pending = null
 	}
 
-	async loadMore() {
+	/**
+	 * Load the next page. Calls during a request share it, otherwise both would move the cursor and skip a page.
+	 *
+	 * @return {Promise<void>}
+	 */
+	loadMore() {
+		this.pending ??= this.fetchPage().finally(() => {
+			this.pending = null
+		})
+		return this.pending
+	}
+
+	async fetchPage() {
 		const response = await axios.get(generateOcsUrl('/apps/assistant/chat/messages'), {
 			params: { sessionId: this.session.id, cursor: this.cursor, limit: MESSAGES_PER_REQUEST },
 		})
@@ -184,6 +197,24 @@ function toWallClock(timestamp, timeZone) {
 const pad = (number) => String(number).padStart(2, '0')
 
 /**
+ * Parse a recurrence rule as tolerantly as the server, which stores it as it was written.
+ * Without this, ICAL silently drops parts with a space in front of them.
+ *
+ * @param {string} recurrence the rule
+ * @return {ICAL.Recur}
+ */
+function parseRule(recurrence) {
+	const parts = recurrence.split(/\r?\n/)
+		.map(line => line.trim())
+		// the server ignores a start in the rule
+		.filter(line => !/^DTSTART[:;]/i.test(line))
+		.flatMap(line => line.replace(/^RRULE:/i, '').split(';'))
+		.map(part => part.replace(/\s+/g, ''))
+		.filter(part => part !== '' && !/^DTSTART=/i.test(part))
+	return ICAL.Recur.fromString(parts.join(';'))
+}
+
+/**
  * Translate a recurrence rule into the choices of the form
  *
  * @param {object} assignment the scheduled task
@@ -198,7 +229,7 @@ export function parseSchedule(assignment) {
 		if (assignment.recurrence.trim() === '') {
 			return { repeat: 'once', time: startTime }
 		}
-		const rule = ICAL.Recur.fromString(assignment.recurrence)
+		const rule = parseRule(assignment.recurrence)
 		const { BYDAY = [], BYMONTHDAY = [], BYHOUR = [start.getUTCHours()], BYMINUTE = [start.getUTCMinutes()], BYSECOND = [0], ...others } = rule.parts
 		if (Object.keys(others).length > 0 || (rule.interval ?? 1) !== 1 || rule.count || rule.until
 			|| BYHOUR.length !== 1 || BYMINUTE.length !== 1 || BYSECOND.length !== 1) {
@@ -296,7 +327,7 @@ export function describeRecurrence(recurrence) {
 		return ''
 	}
 	try {
-		const rule = ICAL.Recur.fromString(recurrence)
+		const rule = parseRule(recurrence)
 		return formatRecurrenceRule({
 			frequency: rule.freq,
 			interval: rule.interval || 1,
@@ -343,7 +374,7 @@ export function getNextRun(assignment) {
 			return lastRun === null ? { isDue: start <= now, wallClock: start } : null
 		}
 		const startDate = new Date(start)
-		const iterator = ICAL.Recur.fromString(assignment.recurrence).iterator(new ICAL.Time({
+		const iterator = parseRule(assignment.recurrence).iterator(new ICAL.Time({
 			year: startDate.getUTCFullYear(),
 			month: startDate.getUTCMonth() + 1,
 			day: startDate.getUTCDate(),

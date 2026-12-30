@@ -932,6 +932,19 @@ export default {
 				console.error('[assistant] could not load the scheduled tasks', error)
 			}
 		},
+		/**
+		 * The list of automations still has the actions that were just answered
+		 *
+		 * @param {number} sessionId chat session of the scheduled task
+		 * @param {object|null} actions the actions that wait for an approval now
+		 */
+		updateApprovalOfAutomation(sessionId, actions) {
+			const session = this.automationsState.sessions?.find(session => session.id === sessionId)
+			if (session) {
+				session.agency_pending_actions = JSON.stringify(actions ?? null)
+			}
+			this.updateApprovalCount()
+		},
 		openSettings() {
 			window.open(generateUrl('/settings/user/ai'), '_blank', 'noopener')
 		},
@@ -1182,7 +1195,6 @@ export default {
 		async onEditSessionTitle(newTitle) {
 			this.loading.updateTitle = true
 			const sessionId = this.active.id
-			const session = this.sessions.find((session) => session.id === sessionId)
 
 			try {
 				await axios.patch(getChatURL('/update_session'), {
@@ -1193,7 +1205,7 @@ export default {
 				this.cancelTitlePolls(sessionId)
 				this.pendingTitleSessionIds.delete(sessionId)
 				this.editingTitle = false
-				session.title = newTitle
+				this.setSessionTitle(sessionId, newTitle)
 			} catch (error) {
 				console.error('updateTitle error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error updating title of conversation'))
@@ -1417,10 +1429,7 @@ export default {
 			this.updateTitleGenerationCount(sessionId, 1)
 			try {
 				const title = await this.pollTitleGenerationTask(taskId, sessionId)
-				const session = this.sessions.find(s => s.id === sessionId)
-				if (session) {
-					session.title = title
-				}
+				this.setSessionTitle(sessionId, title)
 			} catch (error) {
 				if (error instanceof TaskPollCancelledError) {
 					return
@@ -2229,6 +2238,9 @@ export default {
 						if (sessionId === this.active.id) {
 							this.active.sessionAgencyPendingActions = responseData.sessionAgencyPendingActions
 							this.active.agencyAnswered = false
+							if (this.active.assignment_id) {
+								this.updateApprovalOfAutomation(sessionId, responseData.sessionAgencyPendingActions)
+							}
 							// update content of previous message if we receive an audio message from the assistant
 							// or if the last human message had an audio attachment
 							if (this.doesLastHumanMessageHaveAudio()
@@ -2541,6 +2553,15 @@ export default {
 				return this.active
 			}
 			return this.sessions?.find((session) => session.id === sessionId) ?? null
+		},
+
+		// everywhere it is shown: in the conversation, the list of conversations and the automations
+		setSessionTitle(sessionId, title) {
+			[this.active, ...(this.sessions ?? []), ...(this.automationsState.sessions ?? [])]
+				.filter(session => session?.id === sessionId)
+				.forEach(session => {
+					session.title = title
+				})
 		},
 
 		offerAgencyActionsAgain(sessionId) {
