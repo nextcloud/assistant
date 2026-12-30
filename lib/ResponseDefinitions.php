@@ -77,6 +77,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *
  * @psalm-type AssistantChatAgencyMessage = AssistantChatMessage&array{
  *     sessionAgencyPendingActions: array<string, mixed>,
+ *     sessionAgencyRequestId: ?string,
  * }
  *
  * @psalm-type AssistantChatSearchMatch = array{
@@ -90,6 +91,7 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     titleTaskId: ?int,
  *     sessionTitle: ?string,
  *     sessionAgencyPendingActions: ?array<string, mixed>,
+ *     sessionAgencyRequestId: ?string,
  *     is_remembered: ?bool,
  * }
  *
@@ -129,6 +131,21 @@ use OCP\TaskProcessing\ShapeDescriptor;
  *     name: string,
  *     url: string,
  *     headers: array<string, string>,
+ * }
+ *
+ * @psalm-type AssistantAgentScopeEntry = array{
+ *     app: string,
+ *     itemId: ?string,
+ * }
+ *
+ * @psalm-type AssistantAgentScopeListEntry = AssistantAgentScopeEntry&array{
+ *     name: ?string,
+ *     missing: bool,
+ * }
+ *
+ * @psalm-type AssistantPersonalAgent = array{
+ *     id: int,
+ *     isUnrestricted: ?bool,
  * }
  */
 class ResponseDefinitions {

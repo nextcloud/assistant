@@ -37,7 +37,8 @@ class Capabilities implements IPublicCapability {
 	 * @return array{
 	 *     assistant: array{
 	 *         version: string,
-	 *         enabled?: bool
+	 *         enabled?: bool,
+	 *         agent_scope?: bool
 	 *     },
 	 *     client_integration?: array<string, array{
 	 *         version: float,
@@ -74,6 +75,8 @@ class Capabilities implements IPublicCapability {
 		$userAssistantEnabled = $this->config->getUserValue($this->userId, Application::APP_ID, 'assistant_enabled', '1') === '1';
 		$assistantEnabled = $adminAssistantEnabled && $userAssistantEnabled;
 		$capabilities[Application::APP_ID]['enabled'] = $assistantEnabled;
+		// the Context Agent checks the scope of the agent only when this is announced
+		$capabilities[Application::APP_ID]['agent_scope'] = true;
 
 		// client integration UI
 		$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();

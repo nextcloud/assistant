@@ -14,6 +14,7 @@ use OCA\Assistant\Db\ChattyLLM\MessageMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Listener\ChattyLLMTaskListener;
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\NotificationService;
@@ -48,6 +49,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 	private ChatService&MockObject $chatService;
 	private NotificationService&MockObject $notificationService;
 	private LoggerInterface&MockObject $logger;
+	private AgentScopeService&MockObject $agentScopeService;
 	private ChattyLLMTaskListener $listener;
 	private Session $session;
 
@@ -58,6 +60,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$this->chatService = $this->createMock(ChatService::class);
 		$this->notificationService = $this->createMock(NotificationService::class);
 		$this->logger = $this->createMock(LoggerInterface::class);
+		$this->agentScopeService = $this->createMock(AgentScopeService::class);
 
 		$session = new Session();
 		$this->session = $session;
@@ -92,6 +95,7 @@ class ChattyLLMTaskListenerTest extends TestCase {
 			$this->logger,
 			$notificationService ?? $this->notificationService,
 			$this->chatService,
+			$this->agentScopeService,
 		);
 	}
 
@@ -365,6 +369,25 @@ class ChattyLLMTaskListenerTest extends TestCase {
 		$task->setId(self::TASK_ID);
 		$task->setOutput($output);
 		return $task;
+	}
+
+	public function testPendingActionsAreStoredWithTheAccessTheyAskForResolved(): void {
+		$sessionMapper = $this->createMock(SessionMapper::class);
+		$session = new Session();
+		$sessionMapper->method('getUserSession')->willReturn($session);
+		$this->givenUnstoredMessage();
+		$this->agentScopeService->method('resolveRequestedAccess')
+			->with('admin', '[{"name":"request_access"}]')
+			->willReturn('[{"name":"request_access","scopeItem":"folder:10"}]');
+		$sessionMapper->expects($this->once())->method('update')->with($session);
+		$this->rebuildListener($this->createMock(TeamAgentTalkService::class), $sessionMapper);
+
+		$this->listener->handle(new TaskSuccessfulEvent($this->makeAgencyTask(
+			['input' => 'Read my projects', 'confirmation' => 0, 'conversation_token' => ''],
+			['output' => '', 'actions' => '[{"name":"request_access"}]', 'conversation_token' => 'token'],
+		)));
+
+		$this->assertSame('[{"name":"request_access","scopeItem":"folder:10"}]', $session->getAgencyPendingActions());
 	}
 
 	private function makeRunSession(): Session {

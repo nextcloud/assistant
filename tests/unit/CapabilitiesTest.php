@@ -94,6 +94,7 @@ class CapabilitiesTest extends TestCase {
 		$capabilities = $this->getCapabilities('admin')->getCapabilities();
 
 		$this->assertTrue($capabilities['assistant']['enabled']);
+		$this->assertTrue($capabilities['assistant']['agent_scope']);
 		$this->assertSame(0.1, $capabilities['client_integration']['assistant']['version']);
 		$this->assertCount(2, $capabilities['client_integration']['assistant']['context-menu']);
 	}

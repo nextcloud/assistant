@@ -38,6 +38,7 @@ use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\Task;
 use OCP\TaskProcessing\TaskTypes\ContextAgentInteraction;
 use OCP\TaskProcessing\TaskTypes\MultimodalContextAgentInteraction;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -917,6 +918,22 @@ class ChatServiceAgencyTest extends TestCase {
 		$this->expectException(BadRequestException::class);
 		$this->expectExceptionMessage('no_pending_actions');
 		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID, 1);
+	}
+
+	public static function agencyAnswerProvider(): array {
+		return ['confirm' => [1], 'reject' => [0]];
+	}
+
+	#[DataProvider('agencyAnswerProvider')]
+	public function testAnsweringAnEarlierRequestIsRefused(int $answer): void {
+		$this->session->setAgencyPendingActions('[{"name": "upload_file"}]');
+		$earlierRequestId = $this->session->getAgencyRequestId();
+		$this->session->setAgencyPendingActions('[{"name": "delete_file"}]');
+		$this->taskProcessingManager->expects($this->never())->method('scheduleTask');
+
+		$this->expectException(BadRequestException::class);
+		$this->expectExceptionMessage('outdated_request');
+		$this->service->scheduleMessageGeneration(self::USER_ID, self::SESSION_ID, $answer, agencyRequestId: $earlierRequestId);
 	}
 
 	public function testCancellingKeepsTheRunWhenTheUserCannotBeTold(): void {

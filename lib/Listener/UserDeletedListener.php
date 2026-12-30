@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Assistant\Listener;
 
+use OCA\Assistant\Service\AgentScopeService;
 use OCA\Assistant\Service\AssignmentsService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\InternalException;
@@ -31,6 +32,7 @@ class UserDeletedListener implements IEventListener {
 		private LoggerInterface $logger,
 		private SessionSummaryService $sessionSummaryService,
 		private TeamAgentsService $teamAgentsService,
+		private AgentScopeService $agentScopeService,
 	) {
 	}
 
@@ -81,6 +83,12 @@ class UserDeletedListener implements IEventListener {
 			$this->teamAgentsService->deleteTeamAgentAclEntries(TeamAgentsService::ACL_TYPE_USER, $userId);
 		} catch (Exception $e) {
 			$this->logger->error('Error while deleting the team agent ACL entries of user ' . $userId, ['exception' => $e]);
+		}
+
+		try {
+			$this->agentScopeService->deleteForUser($userId);
+		} catch (InternalException $e) {
+			$this->logger->error('Error while deleting the agent scope of user ' . $userId, ['exception' => $e]);
 		}
 	}
 }
