@@ -4,16 +4,14 @@
 -->
 <template>
 	<div class="number-field">
-		<label :for="'input-' + fieldKey">
-			{{ field.description }}
-		</label>
 		<NcInputField
 			:id="'input-' + fieldKey"
 			:model-value="value ?? ''"
 			class="number-input-field"
 			type="text"
-			:label-outside="true"
-			:title="field.name"
+			inputmode="decimal"
+			:label="field.name"
+			:title="field.description"
 			:placeholder="field.placeholder ?? (field.description || t('assistant', 'Type some number'))"
 			:error="!isValid"
 			:helper-text="isValid ? '' : t('assistant', 'The current value is not a number')"
@@ -69,26 +67,11 @@ export default {
 
 	methods: {
 		onUpdateValue(value) {
-			const numberValue = parseFloat(value)
-			if (isNaN(numberValue)) {
-				this.$emit('update:value', value)
-			} else {
-				this.$emit('update:value', numberValue)
-			}
+			// the whole text has to be a number: "2abc" is an error, not 2
+			const numberValue = Number(value)
+			const isNumber = String(value).trim() !== '' && Number.isFinite(numberValue)
+			this.$emit('update:value', isNumber ? numberValue : value)
 		},
 	},
 }
 </script>
-
-<style lang="scss">
-.number-field {
-	display: flex;
-	flex-direction: column;
-	align-items: start;
-
-	.number-input-field {
-		width: 300px !important;
-		margin-top: 0 !important;
-	}
-}
-</style>

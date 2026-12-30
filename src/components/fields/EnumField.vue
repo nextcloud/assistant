@@ -4,9 +4,6 @@
 -->
 <template>
 	<div class="enum-field">
-		<label :for="'input-' + fieldKey">
-			{{ field.description }}
-		</label>
 		<NcSelect
 			:id="'input-' + fieldKey"
 			:model-value="selectValue"
@@ -14,8 +11,8 @@
 			:options="options"
 			:clearable="true"
 			label="name"
-			:label-outside="true"
-			:title="field.name"
+			:input-label="field.name"
+			:title="field.description"
 			:placeholder="field.placeholder ?? (field.description || t('assistant', 'Choose a value'))"
 			:no-wrap="false"
 			@update:model-value="onUpdateValue" />
@@ -88,14 +85,9 @@ export default {
 </script>
 
 <style lang="scss">
-.enum-field {
-	display: flex;
-	flex-direction: column;
-	align-items: start;
-
-	&-input {
-		min-width: 300px !important;
-		margin-top: 0 !important;
-	}
+.enum-field .enum-field-input {
+	width: 100%;
+	min-width: 0 !important;
+	margin: 0 !important;
 }
 </style>

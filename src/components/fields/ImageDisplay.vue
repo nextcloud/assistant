@@ -4,8 +4,9 @@
 -->
 <template>
 	<div class="image-display"
-		:class="{ 'with-name': showName && fileName }">
+		:class="{ 'with-name': showName && fileName, 'image-display--large': isOutput }">
 		<img :src="imageUrl"
+			:alt="fileName ?? (clickable && isOutput ? t('assistant', 'Generated image') : '')"
 			:style="style"
 			:class="{ clickable }">
 		<span v-if="showName && fileName"
@@ -74,7 +75,7 @@ export default {
 		},
 		imageUrl() {
 			return this.isOutput
-				? generateOcsUrl('apps/assistant/api/v1/task/{taskId}/output-file/{fileId}/preview?x=300&y=300', {
+				? generateOcsUrl('apps/assistant/api/v1/task/{taskId}/output-file/{fileId}/preview?x=1024&y=1024', {
 						taskId: this.myCurrentTaskId,
 						fileId: this.fileId,
 					})
@@ -143,6 +144,14 @@ export default {
 
 		&.clickable {
 			cursor: pointer !important;
+		}
+	}
+	&--large {
+		width: 100%;
+
+		img {
+			width: 100%;
+			height: auto;
 		}
 	}
 	.image-name {

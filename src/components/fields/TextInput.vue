@@ -3,76 +3,70 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div class="text-input">
-		<label :for="id">
-			{{ label }}
-			<br v-if="limitLabel">
-			{{ limitLabel ?? '' }}
-		</label>
-		<NcRichText
-			v-if="isOutput && hasValue && !isEditing"
-			ref="richText"
-			class="rendered-output output-wrapper"
-			:class="{ streaming: isOutput && streaming() }"
-			:title="t('assistant', 'Double-click to edit')"
-			:text="value ?? ''"
-			:use-extended-markdown="true"
-			:autolink="true"
-			@dblclick="enterEditMode" />
-		<PlainTextEditor
-			v-else
-			:id="id"
-			ref="input"
-			:model-value="value ?? ''"
-			:link-autocomplete="false"
-			:multiline="isMobile"
-			:maxlength="maxLength"
-			class="editable-input"
-			:class="{ shadowed: isOutput, streaming: isOutput && streaming() }"
-			:placeholder="placeholder"
-			:title="title"
-			@submit="hasValue && $emit('submit', $event)"
-			@update:model-value="$emit('update:value', $event)"
-			@blur="onEditableBlur" />
-		<div v-if="isOutput && hasValue"
-			class="output-buttons">
-			<NcButton v-if="!streaming() && canImproveOutput"
-				class="improve-button"
-				variant="secondary"
-				:title="t('assistant', 'Improve with new instructions')"
-				@click="$emit('improve', formattedValue)">
+	<div class="text-input" :class="{ 'text-input--output': isOutput }">
+		<div class="text-input__frame">
+			<NcRichText
+				v-if="isOutput && hasValue && !isEditing"
+				ref="richText"
+				class="rendered-output"
+				:title="t('assistant', 'Double-click to edit')"
+				:text="value ?? ''"
+				:use-extended-markdown="true"
+				:autolink="true"
+				@dblclick="enterEditMode" />
+			<PlainTextEditor
+				v-else
+				:id="id"
+				ref="input"
+				:label="label"
+				:model-value="value ?? ''"
+				:link-autocomplete="false"
+				:multiline="isMobile"
+				:maxlength="maxLength"
+				class="editable-input"
+				:placeholder="placeholder"
+				:title="title"
+				@submit="hasValue && $emit('submit', $event)"
+				@update:model-value="$emit('update:value', $event)"
+				@blur="onEditableBlur" />
+			<NcButton v-if="!isOutput && showChooseButton"
+				class="choose-file-button"
+				variant="tertiary"
+				@click="onChooseFile">
 				<template #icon>
-					<WrenchOutlineIcon size="20" />
+					<FileDocumentOutlineIcon :size="20" />
 				</template>
-				{{ t('assistant', 'Improve this text') }}
+				{{ hasValue ? t('assistant', 'Replace with file') : t('assistant', 'Choose file') }}
 			</NcButton>
-			<NcButton
+		</div>
+		<p v-if="limitLabel" class="text-input__limit" role="alert">
+			{{ limitLabel }}
+		</p>
+		<div v-if="isOutput && !streaming() && (hasValue || $slots.actions)"
+			class="output-buttons">
+			<NcButton v-if="hasValue"
 				class="copy-button"
 				variant="secondary"
 				:title="t('assistant', 'Copy output')"
 				@click="onCopy">
 				<template #icon>
-					<NcLoadingIcon v-if="streaming()" size="20" />
-					<ClipboardCheckOutlineIcon v-else-if="copied" size="20" />
-					<ContentCopyIcon v-else size="20" />
+					<ClipboardCheckOutlineIcon v-if="copied" :size="20" />
+					<ContentCopyIcon v-else :size="20" />
 				</template>
-				<span v-if="streaming()">
-					{{ t('assistant', 'Getting results…') }}
-				</span>
-				<span v-else>
-					{{ t('assistant', 'Copy') }}
-				</span>
+				{{ t('assistant', 'Copy') }}
 			</NcButton>
+			<NcButton v-if="hasValue && canImproveOutput"
+				class="improve-button"
+				variant="tertiary"
+				:title="t('assistant', 'Improve with new instructions')"
+				@click="$emit('improve', formattedValue)">
+				<template #icon>
+					<WrenchOutlineIcon :size="20" />
+				</template>
+				{{ t('assistant', 'Improve') }}
+			</NcButton>
+			<slot name="actions" />
 		</div>
-		<NcButton v-if="!isOutput && !hasValue && showChooseButton"
-			class="choose-file-button"
-			variant="secondary"
-			@click="onChooseFile">
-			<template #icon>
-				<FileDocumentOutlineIcon />
-			</template>
-			{{ t('assistant', 'Choose file') }}
-		</NcButton>
 	</div>
 </template>
 
@@ -83,7 +77,6 @@ import WrenchOutlineIcon from 'vue-material-design-icons/WrenchOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
-import { NcLoadingIcon } from '@nextcloud/vue'
 import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 
 import PlainTextEditor from './PlainTextEditor.vue'
@@ -113,7 +106,6 @@ export default {
 	components: {
 		NcRichText,
 		NcButton,
-		NcLoadingIcon,
 		PlainTextEditor,
 		FileDocumentOutlineIcon,
 		ClipboardCheckOutlineIcon,
@@ -284,8 +276,20 @@ export default {
 			})
 		},
 		onEditableBlur() {
-			if (this.isOutput && this.isEditing) {
+			if (!this.isOutput || !this.isEditing) {
+				return
+			}
+			const leaveEditMode = () => {
 				this.isEditing = false
+			}
+			// The rendered text can have another height than the editor. While the mouse button is down, wait
+			// until the click is over: what is being clicked would move away and miss the click.
+			if (document.querySelector(':active') !== null) {
+				const afterClick = () => setTimeout(leaveEditMode)
+				window.addEventListener('pointerup', afterClick, { once: true })
+				window.addEventListener('pointercancel', afterClick, { once: true })
+			} else {
+				leaveEditMode()
 			}
 		},
 	},
@@ -293,90 +297,75 @@ export default {
 </script>
 
 <style lang="scss">
-.choose-file-button {
-	right: 2px;
-	left: unset;
-}
-
-body[dir="rtl"] .choose-file-button {
-	left: 2px;
-	right: unset;
-}
-
-body[dir="rtl"] .output-buttons {
-	left: 4px;
-	right: unset;
-}
-
 .text-input {
-	position: relative;
+	.text-input__frame {
+		display: flex;
+		flex-direction: column;
+		height: 100%;
+		border-radius: var(--border-radius-element);
+	}
 
-	.output-buttons,
 	.choose-file-button {
-		position: absolute !important;
+		align-self: flex-start;
+		margin: var(--default-grid-baseline);
+	}
+
+	&__limit {
+		color: var(--color-text-error, var(--color-error-text));
 	}
 
 	.output-buttons {
-		bottom: 4px;
-		right: 4px;
 		display: flex;
-		gap: 4px;
+		flex-wrap: wrap;
+		gap: calc(var(--default-grid-baseline) * 2);
+		margin-top: calc(var(--default-grid-baseline) * 3);
 	}
 
-	.choose-file-button {
-		bottom: 2px;
+	.rendered-output {
+		overflow-wrap: anywhere;
 	}
 
-	.output-wrapper {
-		display: block !important;
-		box-sizing: border-box !important;
-		border: 2px solid var(--color-primary-element) !important;
-		border-radius: var(--border-radius-large) !important;
-		padding: 8px !important;
-		padding-bottom: 42px !important;
-		min-height: calc(var(--default-clickable-area) * 3 + 4px);
-		max-height: 35vh !important;
-		overflow-y: auto !important;
-		.rendered-output, .rendered-output * {
-			cursor: text;
+	// the frame is the border of the editor and of the button below its text
+	&:not(.text-input--output) .text-input__frame {
+		box-shadow: inset 0 0 0 1px var(--color-border-maxcontrast);
+
+		&:focus-within:has([contenteditable]:focus) {
+			box-shadow: inset 0 0 0 2px var(--color-main-text);
 		}
-	}
 
-	.rich-contenteditable__input {
-		min-height: calc(var(--default-clickable-area) * 3 + 4px);
-		padding-top: 5px !important;
-		padding-bottom: 4px !important;
-	}
-	.shadowed .rich-contenteditable__input {
-		border: 2px solid var(--color-primary-element);
-		padding-bottom: 38px !important;
-		max-height: 35vh !important;
-	}
-	.shadowed.streaming .rich-contenteditable__input {
-		animation: pulse 2s infinite;
-	}
-	.output-wrapper.streaming {
-		animation: pulse 2s infinite;
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.shadowed.streaming .rich-contenteditable__input {
-			animation: none;
+		.editable-input {
+			flex-grow: 1;
 		}
-		.output-wrapper.streaming {
-			animation: none;
-		}
-	}
-}
 
-@keyframes pulse {
-	0% {
-		box-shadow: 0 0 0 0px rgba(128, 128, 128, 0.7);
-	}
-	70% {
-		box-shadow: 0 0 0 14px rgba(128, 128, 128, 0);
-	}
-	100% {
-		box-shadow: 0 0 0 0px rgba(128, 128, 128, 0);
+		.rich-contenteditable__input {
+			min-height: calc(var(--default-clickable-area) * 2);
+			max-height: 35vh;
+			margin-top: 0;
+			border-color: transparent !important;
+			box-shadow: none !important;
+			background: none;
+
+			// the label stays on the frame, so the example stays readable next to it
+			&--empty::before {
+				content: attr(aria-placeholder);
+				position: absolute;
+				inset-inline: calc(var(--default-grid-baseline) * 3);
+				width: auto;
+				color: var(--color-text-maxcontrast);
+				white-space: normal;
+			}
+
+			+ .rich-contenteditable__label {
+				inset-block-start: -10px;
+				margin-inline: 9px;
+				padding-inline: 5px;
+				border-radius: var(--default-grid-baseline) var(--default-grid-baseline) 0 0;
+				background-color: var(--color-main-background);
+				font-size: 13px;
+				font-weight: var(--font-weight-element, 500);
+				line-height: 1.5;
+			}
+		}
 	}
 }
 </style>

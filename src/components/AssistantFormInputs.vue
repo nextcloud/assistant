@@ -3,27 +3,30 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<ContextChatInputForm v-if="['context_chat:context_chat', 'context_chat:context_chat_search'].includes(selectedTaskTypeId)"
-		:inputs="inputs"
-		:task-type="selectedTaskType"
-		@update:inputs="$emit('update:inputs', $event)" />
+	<div v-if="['context_chat:context_chat', 'context_chat:context_chat_search'].includes(selectedTaskTypeId)"
+		class="assistant-inputs assistant-inputs--context-chat">
+		<ContextChatInputForm
+			:inputs="inputs"
+			:task-type="selectedTaskType"
+			@update:inputs="$emit('update:inputs', $event)" />
+		<slot name="actions" />
+	</div>
 	<div v-else class="assistant-inputs">
-		<div class="input-container">
-			<TaskTypeFields
-				:is-output="false"
-				:task-type-id="selectedTaskTypeId"
-				:shape="selectedTaskType.inputShape"
-				:optional-shape="selectedTaskType.optionalInputShape ?? null"
-				:shape-options="selectedTaskType.inputShapeEnumValues ?? null"
-				:optional-shape-options="selectedTaskType.optionalInputShapeEnumValues ?? null"
-				:defaults="selectedTaskType.inputShapeDefaults"
-				:optional-defaults="selectedTaskType.optionalInputShapeDefaults"
-				:values="inputs"
-				:show-advanced="showAdvanced"
-				@submit="$emit('submit', $event)"
-				@update:show-advanced="$emit('update:show-advanced', $event)"
-				@update:values="$emit('update:inputs', $event)" />
-		</div>
+		<TaskTypeFields
+			:is-output="false"
+			:task-type-id="selectedTaskTypeId"
+			:shape="selectedTaskType.inputShape"
+			:optional-shape="selectedTaskType.optionalInputShape ?? null"
+			:shape-options="selectedTaskType.inputShapeEnumValues ?? null"
+			:optional-shape-options="selectedTaskType.optionalInputShapeEnumValues ?? null"
+			:values="inputs"
+			:show-advanced="showAdvanced"
+			@submit="$emit('submit', $event)"
+			@update:values="$emit('update:inputs', $event)">
+			<template #actions>
+				<slot name="actions" />
+			</template>
+		</TaskTypeFields>
 	</div>
 </template>
 
@@ -58,7 +61,6 @@ export default {
 	emits: [
 		'update:inputs',
 		'submit',
-		'update:show-advanced',
 	],
 	data() {
 		return {
@@ -113,12 +115,9 @@ export default {
 </script>
 
 <style lang="scss" scoped>
-.chatty-inputs {
-	margin-top: 8px;
-	height: 8000px;
-}
-
-.assistant-inputs {
-	margin-bottom: 1rem;
+.assistant-inputs--context-chat {
+	display: flex;
+	flex-direction: column;
+	gap: calc(var(--default-grid-baseline) * 4);
 }
 </style>

@@ -36,7 +36,6 @@
 					:action-buttons="actionButtons"
 					:show-sync-task-running="showSyncTaskRunning"
 					:task-position="taskPosition"
-					:short-input="shortInput"
 					:progress="progress"
 					:expected-runtime="expectedRuntime"
 					:started-at="startedAt"
@@ -146,18 +145,6 @@ export default {
 			outputs: this.initOutputs,
 			selectedTaskTypeId: this.initSelectedTaskTypeId,
 		}
-	},
-	computed: {
-		shortInput() {
-			const input = this.inputs.input ?? this.inputs.sourceMaterial ?? ''
-			if (typeof input === 'string') {
-				if (input.length <= 200) {
-					return input
-				}
-				return input.slice(0, 200) + '…'
-			}
-			return ''
-		},
 	},
 	mounted() {
 		console.debug('[assistant] modal\'s outputs', this.outputs)

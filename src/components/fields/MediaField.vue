@@ -11,21 +11,11 @@
 		@dragenter="onDragEnter"
 		@dragleave="onDragLeave"
 		@drop="onDrop">
-		<div class="label-row">
+		<div v-if="!isOutput" class="label-row">
 			<label class="field-label"
 				:title="field.description">
 				{{ field.name }}
 			</label>
-			<NcButton v-if="value === null"
-				variant="tertiary"
-				:title="t('assistant', 'Drop a file here to upload it')">
-				<template #icon>
-					<InformationOutlineIcon />
-				</template>
-			</NcButton>
-			<strong v-show="value === null && isDraggedOver">
-				{{ t('assistant', 'Drop a file here to upload it') }}
-			</strong>
 		</div>
 		<div v-if="!isOutput"
 			class="select-media">
@@ -45,10 +35,13 @@
 				v-model:is-recording="isRecording"
 				:disabled="value !== null || isUploading"
 				@new-recording="onNewRecording" />
+			<span class="drop-hint">
+				{{ t('assistant', 'or drop a file here') }}
+			</span>
 		</div>
 		<div v-if="value !== null"
 			class="media-value"
-			:class="{ row: isAudio }">
+			:class="{ row: isAudio, picture: isOutput && isImage }">
 			<!--div>
 				FILE: {{ value }} PATH: {{ filePath }}
 			</div-->
@@ -56,32 +49,35 @@
 				:file-id="value"
 				:task-id="providedCurrentTaskId()"
 				:show-delete="false"
-				:show-name="true"
+				:show-name="!(isOutput && isImage)"
 				:is-output="isOutput"
 				:clickable="true"
 				@click="onPreviewClick" />
 			<div v-if="isOutput"
 				class="buttons">
-				<a :href="getDownloadUrl()"
-					target="_blank">
-					<NcButton :title="t('assistant', 'Download this media')">
-						<template #icon>
-							<TrayArrowDownIcon />
-						</template>
-					</NcButton>
-				</a>
 				<NcButton
-					:title="t('assistant', 'Save this media')"
-					@click="onSave">
+					:href="getDownloadUrl()"
+					target="_blank"
+					:aria-label="t('assistant', 'Download this media')"
+					:title="t('assistant', 'Download this media')">
 					<template #icon>
-						<ContentSaveOutlineIcon />
+						<TrayArrowDownIcon :size="20" />
 					</template>
 				</NcButton>
 				<NcButton
+					:aria-label="t('assistant', 'Save this media')"
+					:title="t('assistant', 'Save this media')"
+					@click="onSave">
+					<template #icon>
+						<ContentSaveOutlineIcon :size="20" />
+					</template>
+				</NcButton>
+				<NcButton
+					:aria-label="t('assistant', 'Share this media')"
 					:title="t('assistant', 'Share this media')"
 					@click="onShare">
 					<template #icon>
-						<ShareVariantIcon />
+						<ShareVariantIcon :size="20" />
 					</template>
 				</NcButton>
 			</div>
@@ -105,7 +101,6 @@ import CloseIcon from 'vue-material-design-icons/Close.vue'
 import TrayArrowDownIcon from 'vue-material-design-icons/TrayArrowDown.vue'
 import ShareVariantIcon from 'vue-material-design-icons/ShareVariant.vue'
 import ContentSaveOutlineIcon from 'vue-material-design-icons/ContentSaveOutline.vue'
-import InformationOutlineIcon from 'vue-material-design-icons/InformationOutline.vue'
 
 import NcButton from '@nextcloud/vue/components/NcButton'
 
@@ -137,13 +132,14 @@ export default {
 		ShareVariantIcon,
 		CloseIcon,
 		ContentSaveOutlineIcon,
-		InformationOutlineIcon,
 		NcButton,
 	},
 
-	inject: [
-		'providedCurrentTaskId',
-	],
+	inject: {
+		providedCurrentTaskId: 'providedCurrentTaskId',
+		// the task can not be launched while recording
+		setRecording: { default: () => () => {} },
+	},
 
 	props: {
 		fieldKey: {
@@ -183,6 +179,9 @@ export default {
 	},
 
 	computed: {
+		isImage() {
+			return this.field.type === SHAPE_TYPE_NAMES.Image
+		},
 		isAudio() {
 			return this.field.type === SHAPE_TYPE_NAMES.Audio
 		},
@@ -226,12 +225,19 @@ export default {
 	},
 
 	watch: {
+		isRecording(newValue) {
+			this.setRecording(newValue)
+		},
 		value: {
 			handler() {
 				this.updateInputMimeType()
 			},
 			immediate: true,
 		},
+	},
+
+	beforeUnmount() {
+		this.setRecording(false)
 	},
 
 	methods: {
@@ -459,7 +465,6 @@ export default {
 
 	.label-row {
 		width: 100%;
-		height: var(--default-clickable-area);
 		display: flex;
 		align-items: center;
 		justify-content: start;
@@ -473,8 +478,13 @@ export default {
 	.select-media {
 		width: 100%;
 		display: flex;
-		align-items: start;
+		flex-wrap: wrap;
+		align-items: center;
 		gap: 8px;
+	}
+
+	.drop-hint {
+		color: var(--color-text-maxcontrast);
 	}
 
 	.media-value {
@@ -487,6 +497,21 @@ export default {
 
 		&.row {
 			flex-direction: row;
+		}
+
+		// a generated picture has its buttons on the picture
+		&.picture {
+			position: relative;
+			width: 100%;
+			max-width: 480px;
+			box-sizing: border-box;
+			padding: 0;
+
+			.buttons {
+				position: absolute;
+				inset-block-end: 8px;
+				inset-inline-end: 8px;
+			}
 		}
 
 		&:hover {
