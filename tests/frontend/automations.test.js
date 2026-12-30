@@ -1,0 +1,148 @@
+/*!
+ * SPDX-FileCopyrightText: 2026 Nextcloud GmbH and Nextcloud contributors
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+
+import './setup.js'
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const { default: axios } = await import('@nextcloud/axios')
+const { buildRecurrence, getNextRun, parseSchedule, RunLoader } = await import('../../src/automations.js')
+
+const toTimestamp = (date) => Date.parse(date) / 1000
+
+const assignment = (recurrence, values = {}) => ({
+	recurrence,
+	// a Thursday, 18:30 in Berlin
+	starts_at: toTimestamp('2026-01-01T17:30:00Z'),
+	last_run_at: 0,
+	timezone: 'Europe/Berlin',
+	...values,
+})
+
+test('parseSchedule() translates rules into the choices of the form', () => {
+	const cases = [
+		['', 'once', '18:30'],
+		['FREQ=DAILY', 'daily', '18:30'],
+		['FREQ=DAILY;BYHOUR=9;BYMINUTE=0', 'daily', '09:00'],
+		['FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=7;BYMINUTE=30;BYSECOND=0', 'weekdays', '07:30'],
+		['FREQ=WEEKLY', 'weekly-TH', '18:30'],
+		['FREQ=MONTHLY;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=0', 'monthly-29', '09:00'],
+		['FREQ=DAILY;INTERVAL=2', 'custom', null],
+		['FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9;BYMINUTE=0', 'custom', null],
+		['not a rule', 'custom', null],
+	]
+	for (const [recurrence, repeat, time] of cases) {
+		assert.deepEqual(parseSchedule(assignment(recurrence)), { repeat, time }, recurrence)
+	}
+})
+
+test('parseSchedule() accepts rules as loosely written as the server does', () => {
+	const cases = [
+		['FREQ=DAILY; BYHOUR=9; BYMINUTE=0', 'daily', '09:00'],
+		[' FREQ=DAILY ; BYHOUR = 9 ; BYMINUTE=00; ', 'daily', '09:00'],
+		['RRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0', 'daily', '09:00'],
+		['DTSTART:20200101T000000Z\nRRULE:FREQ=DAILY;BYHOUR=9;BYMINUTE=0', 'daily', '09:00'],
+		// the second weekday must not get lost, the form would remove it from the rule
+		['FREQ=WEEKLY; BYDAY=MO, WE; BYHOUR=9; BYMINUTE=0', 'custom', null],
+	]
+	for (const [recurrence, repeat, time] of cases) {
+		assert.deepEqual(parseSchedule(assignment(recurrence)), { repeat, time }, recurrence)
+	}
+})
+
+test('buildRecurrence() writes rules that parseSchedule() reads', () => {
+	for (const repeat of ['daily', 'weekdays', 'weekly-SU', 'monthly-1']) {
+		assert.deepEqual(parseSchedule(assignment(buildRecurrence(repeat, '07:05'))), { repeat, time: '07:05' })
+	}
+})
+
+test('getNextRun() finds the first occurrence after the last run', (context) => {
+	context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-10T12:00:00Z') })
+	const rule = 'FREQ=DAILY; BYHOUR=9; BYMINUTE=0; BYSECOND=0'
+	assert.deepEqual(
+		getNextRun(assignment(rule, { last_run_at: toTimestamp('2026-01-10T08:00:10Z') })),
+		{ isDue: false, wallClock: Date.UTC(2026, 0, 11, 9) },
+	)
+	assert.deepEqual(
+		getNextRun(assignment(rule, { last_run_at: toTimestamp('2026-01-09T08:00:10Z') })),
+		{ isDue: true, wallClock: Date.UTC(2026, 0, 10, 9) },
+	)
+	assert.equal(getNextRun(assignment('', { last_run_at: toTimestamp('2026-01-02T00:00:00Z') })), null)
+})
+
+/**
+ * @param {object} context test context
+ * @param {Array} messages all messages of the session, oldest first
+ * @param {number|null} messageTaskId the task that generates an answer
+ */
+function mockServer(context, messages, messageTaskId = null) {
+	context.mock.method(axios, 'get', async (url, { params }) => {
+		if (url.endsWith('/check_session')) {
+			return { data: { messageTaskId } }
+		}
+		const end = Math.max(0, messages.length - params.cursor)
+		return { data: messages.slice(Math.max(0, end - params.limit), end) }
+	})
+}
+
+const human = (id, content = 'prompt') => ({ id, role: 'human', content, timestamp: id, ocp_task_id: 0 })
+const answer = (id, content = 'answer') => ({ id, role: 'assistant', content, timestamp: id, ocp_task_id: 1000 + id })
+const notice = (id) => ({ id, role: 'assistant', content: 'notice', timestamp: id, ocp_task_id: 0 })
+
+test('RunLoader does not skip messages when it is called twice at once', async (context) => {
+	const messages = Array.from({ length: 70 }, (_, i) => i % 2 === 0 ? human(i + 1) : answer(i + 1))
+	mockServer(context, messages)
+	const loader = new RunLoader({ id: 1 })
+	await loader.loadMore()
+	await Promise.all([loader.loadMore(), loader.loadMore()])
+	while (!loader.allLoaded) {
+		await loader.loadMore()
+	}
+	assert.deepEqual(loader.messages.map(message => message.id), messages.map(message => message.id))
+	assert.equal(loader.runs.length, 35)
+})
+
+test('RunLoader can be used again after a failed request', async (context) => {
+	const loader = new RunLoader({ id: 1 })
+	const get = context.mock.method(axios, 'get', async () => {
+		throw new Error('offline')
+	})
+	await assert.rejects(loader.loadMore())
+	get.mock.restore()
+	mockServer(context, [human(1), answer(2)])
+	await loader.loadMore()
+	assert.equal(loader.runs.length, 1)
+})
+
+test('RunLoader knows the status of the runs', async (context) => {
+	mockServer(context, [
+		human(1),
+		answer(2),
+		// waited for an approval and was cancelled
+		human(3),
+		answer(4, ''),
+		notice(5),
+		// an approval is an empty message in the same run
+		human(6),
+		answer(7, ''),
+		human(8, ''),
+		answer(9),
+		// no answer
+		human(10),
+		// could not be started
+		human(11),
+		notice(12),
+	])
+	const loader = new RunLoader({ id: 1 })
+	await loader.loadMore()
+	assert.deepEqual(loader.runs.map(run => run.status), ['failed', 'failed', 'done', 'done', 'done'])
+})
+
+test('RunLoader shows a run that is started again as running', async (context) => {
+	mockServer(context, [human(1), notice(2)], 5)
+	const loader = new RunLoader({ id: 1 })
+	await loader.loadMore()
+	assert.deepEqual(loader.runs.map(run => run.status), ['running'])
+})
