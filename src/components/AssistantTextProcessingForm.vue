@@ -740,22 +740,28 @@ export default {
 			this.$emit('action-button-clicked', { button, output: this.myOutputs })
 		},
 		onHistoryTryAgain(e) {
+			this.$refs.chat.closeNavIfNarrow()
 			this.$emit('try-again', e)
 		},
 		onHistoryLoadTask(e) {
+			this.$refs.chat.closeNavIfNarrow()
 			this.$emit('load-task', e)
 		},
 		onHistoryNewTask() {
+			this.$refs.chat.closeNavIfNarrow()
+			this.resetTask()
+		},
+		resetTask() {
 			this.$emit('new-task')
 
 			this.$refs?.translateForm?.setDefaultValues(true)
 			this.$refs?.assistantFormInputs?.setDefaultValues(true)
 		},
 		onHistoryTaskDeleted(task) {
-			// if the currently selected task is deleted, simulate a click on "new task"
+			// if the currently selected task is deleted, reset the form like "new task" does
 			// this will stop the task status polling and display the form again
 			if (task.id === this.selectedTaskId) {
-				this.onHistoryNewTask()
+				this.resetTask()
 			}
 		},
 	},

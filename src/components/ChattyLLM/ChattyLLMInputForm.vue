@@ -1244,11 +1244,7 @@ export default {
 				console.debug('[Assistant] submit attachments', attachments)
 			}
 
-			if (this.active === null) {
-				await this.newSession()
-			}
-			// it could not be created or opened, the draft stays
-			if (this.active === null) {
+			if (this.active === null && !await this.newSession()) {
 				return
 			}
 
@@ -1271,11 +1267,7 @@ export default {
 			const timestamp = +new Date() / 1000 | 0
 			const attachments = [{ type: SHAPE_TYPE_NAMES.Audio, file_id: fileId }]
 
-			if (this.active === null) {
-				await this.newSession()
-			}
-			// it could not be created or opened, the draft stays
-			if (this.active === null) {
+			if (this.active === null && !await this.newSession()) {
 				return
 			}
 
@@ -1887,6 +1879,12 @@ export default {
 			}
 		},
 
+		/**
+		 * Create a conversation and open it
+		 *
+		 * @param {string|null} title The title of the conversation
+		 * @return {Promise<boolean>} Whether it was opened, false if it failed or if the user opened something else meanwhile
+		 */
 		async newSession(title = null) {
 			try {
 				this.loading.newSession = true
@@ -1909,7 +1907,7 @@ export default {
 				if (this.sessions === null || this.isAssignment) {
 					// the user opened another list in the meantime
 					this.loading.newSession = false
-					return
+					return false
 				}
 				if (!this.sessions.some(s => s.id === session.id)) {
 					this.sessions.unshift(session)
@@ -1918,10 +1916,12 @@ export default {
 				// a new conversation has no messages, so an active search would hide it from the list
 				this.searchQuery = ''
 				// newSession loading is reset in the active watcher
+				return true
 			} catch (error) {
 				this.loading.newSession = false
 				console.error('newSession error:', error)
 				showError(error?.response?.data?.error ?? t('assistant', 'Error creating a new conversation'))
+				return false
 			}
 		},
 
