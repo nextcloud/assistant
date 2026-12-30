@@ -46,6 +46,7 @@
 <script>
 import CalendarClockSvg from '@material-symbols/svg-700/outlined/calendar_clock.svg?raw'
 import ChecklistSvg from '@material-symbols/svg-700/outlined/checklist.svg?raw'
+import DescriptionSvg from '@material-symbols/svg-700/outlined/description.svg?raw'
 import EditNoteSvg from '@material-symbols/svg-700/outlined/edit_note.svg?raw'
 import ExploreSvg from '@material-symbols/svg-700/outlined/explore.svg?raw'
 import ImageSvg from '@material-symbols/svg-700/outlined/image.svg?raw'
@@ -59,6 +60,7 @@ import SchoolSvg from '@material-symbols/svg-700/outlined/school.svg?raw'
 import ShareSvg from '@material-symbols/svg-700/outlined/share.svg?raw'
 import SlideshowSvg from '@material-symbols/svg-700/outlined/slideshow.svg?raw'
 import SpeechToTextSvg from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
+import SummarizeSvg from '@material-symbols/svg-700/outlined/summarize.svg?raw'
 import TranslateSvg from '@material-symbols/svg-700/outlined/translate.svg?raw'
 import ViewKanbanSvg from '@material-symbols/svg-700/outlined/view_kanban.svg?raw'
 
@@ -69,6 +71,31 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import { getCurrentUser } from '@nextcloud/auth'
 
 const VISIBLE_COUNT = 4
+
+/**
+ * Suggestions for a new conversation about attached files
+ *
+ * @return {Array<{category: string, icon: string, message: string}>}
+ */
+function getFileSuggestions() {
+	return [
+		{
+			category: t('assistant', 'Attached file'),
+			icon: DescriptionSvg,
+			message: t('assistant', 'What is this document about?'),
+		},
+		{
+			category: t('assistant', 'Attached file'),
+			icon: SummarizeSvg,
+			message: t('assistant', 'Summarize the key points'),
+		},
+		{
+			category: t('assistant', 'Attached file'),
+			icon: ChecklistSvg,
+			message: t('assistant', 'List the action items'),
+		},
+	]
+}
 
 /**
  * Suggestions for the Context Agent, which can act in Nextcloud and other services
@@ -184,11 +211,24 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+
+		fileAttached: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: ['select'],
 
 	data() {
+		if (this.fileAttached) {
+			return {
+				suggestions: getFileSuggestions(),
+				offset: 0,
+				visibleCount: VISIBLE_COUNT,
+				refreshSvg: RefreshSvg,
+			}
+		}
 		const suggestions = this.agencyAvailable ? getAgencySuggestions() : getChatSuggestions()
 		return {
 			suggestions,

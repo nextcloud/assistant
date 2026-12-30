@@ -44,6 +44,7 @@
 					:task-type-id-list="taskTypeIdList"
 					:task-status="taskStatus"
 					:scheduled-at="scheduledAt"
+					:chat-attachment-file-ids="chatAttachmentFileIds"
 					@sync-submit="onSyncSubmit"
 					@action-button-clicked="onActionButtonClicked"
 					@try-again="onTryAgain"
@@ -106,6 +107,10 @@ export default {
 		taskTypeIdList: {
 			type: [Array, null],
 			default: null,
+		},
+		chatAttachmentFileIds: {
+			type: Array,
+			default: () => [],
 		},
 	},
 	emits: [
