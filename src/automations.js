@@ -46,6 +46,14 @@ export function needsApproval(session) {
 }
 
 /**
+ * @param {object} message chat message
+ * @return {boolean} whether the server wrote it, for example about an error: only answers of the model have a task
+ */
+function isNotice(message) {
+	return message.role === 'assistant' && !message.ocp_task_id
+}
+
+/**
  * @return {Promise<Array>} the chat sessions of the scheduled tasks
  */
 export async function fetchAutomationSessions() {
@@ -128,7 +136,8 @@ export class RunLoader {
 		// the first message of a session is a system message, which the server leaves out
 		this.allLoaded = response.data.length < MESSAGES_PER_REQUEST
 		// without an answer the last run failed or is still working
-		if (isFirstPage && this.messages.length > 0 && this.messages[this.messages.length - 1].role === 'human') {
+		const lastMessage = this.messages[this.messages.length - 1]
+		if (isFirstPage && lastMessage && (lastMessage.role === 'human' || isNotice(lastMessage))) {
 			const check = await axios.get(generateOcsUrl('/apps/assistant/chat/check_session'), { params: { sessionId: this.session.id } })
 			this.isGenerating = check.data.messageTaskId !== null
 		}
@@ -149,10 +158,12 @@ export class RunLoader {
 					// its start is on the next page
 					continue
 				}
-				runs.push({ id: message.id, timestamp: message.timestamp, content: '', hasAnswer: true })
+				runs.push({ id: message.id, timestamp: message.timestamp, content: '', hasAnswer: false })
 			}
 			const run = runs[runs.length - 1]
-			run.hasAnswer = true
+			// a run that could not be started only has the notice about it,
+			// one that was cancelled also has the answer that asked for the approval
+			run.hasAnswer ||= !isNotice(message)
 			run.content = message.content.trim() || run.content
 		}
 		return runs.map((run, index) => {
