@@ -14,6 +14,7 @@ use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\PiiRedactionService;
 use OCP\Security\ICrypto;
 use OCP\TaskProcessing\IManager;
+use OCP\TaskProcessing\ShapeEnumValue;
 use OCP\TaskProcessing\Task;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
@@ -43,24 +44,44 @@ class PiiRedactionServiceTest extends TestCase {
 		return $task;
 	}
 
-	public function testIsAvailableWithTheTaskType(): void {
-		$this->taskProcessingManager->method('getAvailableTaskTypeIds')
+	/**
+	 * @param list<string> $languages The values of the language input the provider offers
+	 */
+	private function offerTaskType(array $languages): void {
+		$this->taskProcessingManager->method('getAvailableTaskTypes')
 			->with(false, 'alice')
-			->willReturn(['core:text2text', PiiRedactionService::TASK_TYPE_ID]);
+			->willReturn([
+				'core:text2text' => [],
+				PiiRedactionService::TASK_TYPE_ID => [
+					'optionalInputShapeEnumValues' => [
+						'language' => array_map(fn (string $value) => new ShapeEnumValue($value, $value), $languages),
+					],
+				],
+			]);
+	}
+
+	public function testIsAvailableWhenTheProviderDetectsTheLanguage(): void {
+		$this->offerTaskType(['auto', 'en', 'de']);
 		$this->assertTrue($this->service->isAvailable('alice'));
 	}
 
-	public function testIsNotAvailableWithoutTheTaskType(): void {
-		$this->taskProcessingManager->method('getAvailableTaskTypeIds')->willReturn(['core:text2text']);
+	public function testIsNotAvailableWhenTheProviderCannotDetectTheLanguage(): void {
+		// Text Anonymizer before automatic detection: every text would be analyzed as English
+		$this->offerTaskType(['en', 'de']);
 		$this->assertFalse($this->service->isAvailable('alice'));
 	}
 
-	public function testScheduleRedactionSchedulesTheReversibleModeWithoutALanguage(): void {
+	public function testIsNotAvailableWithoutTheTaskType(): void {
+		$this->taskProcessingManager->method('getAvailableTaskTypes')->willReturn(['core:text2text' => []]);
+		$this->assertFalse($this->service->isAvailable('alice'));
+	}
+
+	public function testScheduleRedactionSchedulesTheReversibleModeWithAutomaticLanguage(): void {
 		$this->taskProcessingManager->expects($this->once())
 			->method('scheduleTask')
 			->willReturnCallback(function (Task $task): void {
 				$this->assertSame(PiiRedactionService::TASK_TYPE_ID, $task->getTaskTypeId());
-				$this->assertSame(['input' => 'Call Anna.', 'mode' => 'reversible'], $task->getInput());
+				$this->assertSame(['input' => 'Call Anna.', 'mode' => 'reversible', 'language' => 'auto'], $task->getInput());
 				$this->assertSame(Application::APP_ID, $task->getAppId());
 				$this->assertSame('alice', $task->getUserId());
 				$this->assertSame('pii-redaction:run-7', $task->getCustomId());
@@ -78,12 +99,13 @@ class PiiRedactionServiceTest extends TestCase {
 		$this->assertFalse($this->service->isRedactionTask($other));
 	}
 
-	public function testTakeResultSealsTheMappingAndDeletesTheTask(): void {
+	public function testTakeResultSealsTheMappingAndKeepsTheTask(): void {
 		$task = $this->redactionTask(output: [
 			'output' => 'Call <PERSON_1> at <PHONE_NUMBER_1>.',
 			'mapping' => '{"<PERSON_1>": "Anna Müller", "<PHONE_NUMBER_1>": "+49 30 1234567"}',
 		]);
-		$this->taskProcessingManager->expects($this->once())->method('deleteTask')->with($task);
+		// The caller deletes it once the sealed mapping is stored with its run
+		$this->taskProcessingManager->expects($this->never())->method('deleteTask');
 
 		$result = $this->service->takeResult($task);
 
@@ -93,6 +115,27 @@ class PiiRedactionServiceTest extends TestCase {
 			'Anna Müller will call back at +49 30 1234567.',
 			$this->service->restore('<PERSON_1> will call back at <PHONE_NUMBER_1>.', $result['sealedMapping']),
 		);
+	}
+
+	public function testTakeResultCanBeTakenAgainAfterAStop(): void {
+		$task = $this->redactionTask(output: ['output' => 'Call <PERSON_1>.', 'mapping' => '{"<PERSON_1>": "Anna"}']);
+		$first = $this->service->takeResult($task);
+		// The run stopped before it stored the result: the task is still there to take it from
+		$second = $this->service->takeResult($task);
+		$this->assertSame($first['text'], $second['text']);
+		$this->assertSame('Hi Anna', $this->service->restore('Hi <PERSON_1>', $second['sealedMapping']));
+	}
+
+	public function testDeleteTaskDeletesARedactionTask(): void {
+		$task = $this->redactionTask(output: ['output' => 'Call <PERSON_1>.', 'mapping' => '{"<PERSON_1>": "Anna"}']);
+		$this->taskProcessingManager->expects($this->once())->method('deleteTask')->with($task);
+		$this->service->deleteTask($task);
+	}
+
+	public function testTakeResultOfAnotherTaskThrowsAndDeletesNothing(): void {
+		$this->taskProcessingManager->expects($this->never())->method('deleteTask');
+		$this->expectException(InternalException::class);
+		$this->service->takeResult(new Task('core:text2text', ['input' => 'x'], Application::APP_ID, 'alice'));
 	}
 
 	public function testTakeResultWithoutMappingRestoresNothing(): void {
@@ -121,7 +164,7 @@ class PiiRedactionServiceTest extends TestCase {
 		$this->logger->expects($this->once())
 			->method('error')
 			->with($this->logicalNot($this->stringContains('Anna')));
-		$this->assertSame('Call <PERSON_1>.', $this->service->takeResult($task)['text']);
+		$this->service->deleteTask($task);
 	}
 
 	public function testDeleteTaskLeavesOtherTasksAlone(): void {
