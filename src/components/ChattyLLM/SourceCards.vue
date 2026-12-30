@@ -118,8 +118,8 @@ export default {
 			return urls.find((url) => url && !this.failedThumbnails.includes(url)) ?? null
 		},
 		onClick(event, card) {
-			// let the browser handle clicks that open the link in a new tab or window
-			if (event.ctrlKey || event.metaKey || event.shiftKey) {
+			// let the browser handle clicks that open the link in a new tab or window, or download it
+			if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
 				return
 			}
 			// open files in the Viewer when it can show them, everything else in a new tab

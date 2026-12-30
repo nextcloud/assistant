@@ -34,9 +34,6 @@ function trimPlainUrl(url) {
  * @return {string[]}
  */
 export function getLinks(text) {
-	if (!/https?:\/\//i.test(text)) {
-		return []
-	}
 	const links = []
 	// targets of reference links: [text][1] with [1]: https://example.org
 	const definitions = new Map()
