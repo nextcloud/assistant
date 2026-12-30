@@ -164,6 +164,44 @@ class AssignmentsApiControllerTest extends TestCase {
 		self::assertTrue($response->getData()['assignment']['notify']);
 	}
 
+	/**
+	 * A time that has already passed today must not start a run right away
+	 */
+	#[DataProvider('scheduleChangeDataProvider')]
+	public function testUpdateOfScheduleSkipsPassedOccurrences(?string $prompt, ?string $recurrence, string $lastRunAt, string $firstRunAt): void {
+		$assignment = Assignment::fromRow([
+			'id' => 1,
+			'user_id' => 'alice',
+			'prompt' => 'say hi',
+			'recurrence' => 'FREQ=DAILY;BYHOUR=18;BYMINUTE=0;BYSECOND=0',
+			'starts_at' => self::STARTS_AT - 10 * 86400,
+			'created_at' => self::STARTS_AT,
+			'updated_at' => self::STARTS_AT,
+			'last_run_at' => (new \DateTimeImmutable($lastRunAt))->getTimestamp(),
+			'timezone' => 'UTC',
+		]);
+		$this->assignmentMapper->method('find')->willReturn($assignment);
+		$this->assignmentMapper->expects(self::once())->method('update')->with($assignment);
+
+		$response = $this->controller->updateUserAssignment(1, $prompt, $recurrence, null, null);
+
+		self::assertSame(Http::STATUS_OK, $response->getStatus());
+		$firstRun = new \DateTimeImmutable($firstRunAt);
+		self::assertFalse($assignment->isDueToRun($firstRun->modify('-1 second')));
+		self::assertTrue($assignment->isDueToRun($firstRun));
+	}
+
+	public static function scheduleChangeDataProvider(): array {
+		// it is 2026-01-01T00:00:00Z
+		return [
+			'time that has passed since the last run' => [null, 'FREQ=DAILY;BYHOUR=20;BYMINUTE=0;BYSECOND=0', '2025-12-31T18:00:00Z', '2026-01-01T20:00:00Z'],
+			'has never run' => [null, 'FREQ=DAILY;BYHOUR=20;BYMINUTE=0;BYSECOND=0', '@0', '2026-01-01T20:00:00Z'],
+			'time that is still to come' => [null, 'FREQ=DAILY;BYHOUR=7;BYMINUTE=0;BYSECOND=0', '2025-12-31T18:00:00Z', '2026-01-01T07:00:00Z'],
+			'only the prompt' => ['new prompt', null, '2025-12-30T18:00:00Z', '2025-12-31T18:00:00Z'],
+			'same schedule' => [null, 'FREQ=DAILY;BYHOUR=18;BYMINUTE=0;BYSECOND=0', '2025-12-30T18:00:00Z', '2025-12-31T18:00:00Z'],
+		];
+	}
+
 	public function testUpdateSetsNotify(): void {
 		$this->assignmentMapper->method('find')->with('alice', 1)->willReturn(self::assignment(1));
 		$this->assignmentMapper->expects(self::once())->method('update')

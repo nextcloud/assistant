@@ -176,6 +176,7 @@ class AssignmentsApiController extends OCSController {
 		if ($this->userId !== null) {
 			try {
 				$assignment = $this->assignmentMapper->find($this->userId, $id);
+				$oldSchedule = [$assignment->getRecurrence(), $assignment->getStartsAt(), $assignment->getTimezone()];
 				if ($prompt !== null) {
 					$assignment->setPrompt($prompt);
 				}
@@ -204,7 +205,14 @@ class AssignmentsApiController extends OCSController {
 						return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 					}
 				}
-				$assignment->setUpdatedAt($this->timeFactory->now()->getTimestamp());
+				$now = $this->timeFactory->now()->getTimestamp();
+				$newSchedule = [$assignment->getRecurrence(), $assignment->getStartsAt(), $assignment->getTimezone()];
+				// a new schedule starts with its next run: a time that has already passed must not start one right away.
+				// A one-time assignment still runs once
+				if ($newSchedule !== $oldSchedule && trim($assignment->getRecurrence()) !== '' && $assignment->getLastRunAt() < $now) {
+					$assignment->setLastRunAt($now);
+				}
+				$assignment->setUpdatedAt($now);
 				// read before the write, so a failed read does not return an error for a saved change
 				$serialized = $this->serializeAssignments($this->userId, [$assignment])[0];
 				$this->assignmentMapper->update($assignment);
