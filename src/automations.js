@@ -8,7 +8,7 @@ import { getCanonicalLocale, getLanguage } from '@nextcloud/l10n'
 import { generateOcsUrl } from '@nextcloud/router'
 import ICAL from 'ical.js'
 import { reactive } from 'vue'
-import formatRecurrenceRule from './components/ChattyLLM/recurrenceRule.js'
+import formatRecurrenceRule, { getTranslatedOrdinalNumber } from './components/ChattyLLM/recurrenceRule.js'
 
 const WEEKDAYS = ['MO', 'TU', 'WE', 'TH', 'FR']
 const ALL_DAYS = [...WEEKDAYS, 'SA', 'SU']
@@ -205,6 +205,22 @@ function toWallClock(timestamp, timeZone) {
 	return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second)
 }
 
+/**
+ * @param {number} wallClock from toWallClock()
+ * @return {ICAL.Time} the same time on the clock, without a time zone
+ */
+function toFloatingTime(wallClock) {
+	const date = new Date(wallClock)
+	return new ICAL.Time({
+		year: date.getUTCFullYear(),
+		month: date.getUTCMonth() + 1,
+		day: date.getUTCDate(),
+		hour: date.getUTCHours(),
+		minute: date.getUTCMinutes(),
+		second: date.getUTCSeconds(),
+	})
+}
+
 const pad = (number) => String(number).padStart(2, '0')
 
 /**
@@ -243,7 +259,7 @@ export function parseSchedule(assignment) {
 		const rule = parseRule(assignment.recurrence)
 		const { BYDAY = [], BYMONTHDAY = [], BYHOUR = [start.getUTCHours()], BYMINUTE = [start.getUTCMinutes()], BYSECOND = [0], ...others } = rule.parts
 		if (Object.keys(others).length > 0 || (rule.interval ?? 1) !== 1 || rule.count || rule.until
-			|| BYHOUR.length !== 1 || BYMINUTE.length !== 1 || BYSECOND.length !== 1) {
+			|| BYHOUR.length !== 1 || BYMINUTE.length !== 1 || BYSECOND.length !== 1 || BYSECOND[0] !== 0) {
 			return custom
 		}
 		const time = pad(BYHOUR[0]) + ':' + pad(BYMINUTE[0])
@@ -339,15 +355,27 @@ export function describeRecurrence(recurrence) {
 	}
 	try {
 		const rule = parseRule(recurrence)
+		let byDay = rule.parts.BYDAY ?? []
+		let bySetPosition = rule.parts.BYSETPOS?.[0] ?? null
+		if (byDay.some(day => /\d/.test(day))) {
+			// "1MO" is the first Monday, the formatter only knows that as a position
+			const positions = new Set(byDay.map(day => parseInt(day, 10)))
+			const [position] = positions
+			if (positions.size > 1 || bySetPosition !== null || getTranslatedOrdinalNumber(position) === '') {
+				return recurrence
+			}
+			bySetPosition = position
+			byDay = byDay.map(day => day.slice(-2))
+		}
 		return formatRecurrenceRule({
 			frequency: rule.freq,
 			interval: rule.interval || 1,
 			count: rule.count ?? null,
 			until: rule.until ? new Date(rule.until) : null,
-			byDay: rule.parts.BYDAY ?? [],
+			byDay,
 			byMonth: rule.parts.BYMONTH ?? [],
 			byMonthDay: rule.parts.BYMONTHDAY ?? [],
-			bySetPosition: rule.parts.BYSETPOS?.[0] ?? null,
+			bySetPosition,
 		}, getLanguage())
 	} catch (error) {
 		return recurrence
@@ -384,15 +412,14 @@ export function getNextRun(assignment) {
 		if (assignment.recurrence.trim() === '') {
 			return lastRun === null ? { isDue: start <= now, wallClock: start } : null
 		}
-		const startDate = new Date(start)
-		const iterator = parseRule(assignment.recurrence).iterator(new ICAL.Time({
-			year: startDate.getUTCFullYear(),
-			month: startDate.getUTCMonth() + 1,
-			day: startDate.getUTCDate(),
-			hour: startDate.getUTCHours(),
-			minute: startDate.getUTCMinutes(),
-			second: startDate.getUTCSeconds(),
-		}))
+		const rule = parseRule(assignment.recurrence)
+		if (rule.until?.isDate) {
+			// a date without a time includes the whole day
+			rule.until = new ICAL.Time({ year: rule.until.year, month: rule.until.month, day: rule.until.day, hour: 23, minute: 59, second: 59 })
+		} else if (rule.until?.zone === ICAL.Timezone.utcTimezone) {
+			rule.until = toFloatingTime(toWallClock(rule.until.toUnixTime(), assignment.timezone))
+		}
+		const iterator = rule.iterator(toFloatingTime(start))
 		for (let i = 0; i < MAX_OCCURRENCES; i++) {
 			const next = iterator.next()
 			if (!next) {

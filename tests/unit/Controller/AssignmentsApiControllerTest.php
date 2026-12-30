@@ -191,6 +191,31 @@ class AssignmentsApiControllerTest extends TestCase {
 		self::assertTrue($assignment->isDueToRun($firstRun));
 	}
 
+	/**
+	 * Changing the recurrence sets the last run, which must not keep a one-time assignment from running
+	 */
+	public function testUpdateToOneTimeStillRuns(): void {
+		$startsAt = self::STARTS_AT + 5 * 86400;
+		$assignment = Assignment::fromRow([
+			'id' => 1,
+			'user_id' => 'alice',
+			'prompt' => 'say hi',
+			'recurrence' => 'FREQ=DAILY',
+			'starts_at' => $startsAt,
+			'created_at' => self::STARTS_AT,
+			'updated_at' => self::STARTS_AT,
+			'last_run_at' => 0,
+			'timezone' => 'UTC',
+		]);
+		$this->assignmentMapper->method('find')->willReturn($assignment);
+
+		$this->controller->updateUserAssignment(1, null, 'FREQ=WEEKLY', null, null);
+		$this->controller->updateUserAssignment(1, null, '', null, null);
+
+		self::assertFalse($assignment->isDueToRun(new \DateTimeImmutable('@' . ($startsAt - 1))));
+		self::assertTrue($assignment->isDueToRun(new \DateTimeImmutable('@' . $startsAt)));
+	}
+
 	public static function scheduleChangeDataProvider(): array {
 		// it is 2026-01-01T00:00:00Z
 		return [

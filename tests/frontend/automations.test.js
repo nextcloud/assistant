@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 const { default: axios } = await import('@nextcloud/axios')
-const { buildRecurrence, getNextRun, parseSchedule, RunLoader } = await import('../../src/automations.js')
+const { buildRecurrence, describeRecurrence, getNextRun, parseSchedule, RunLoader } = await import('../../src/automations.js')
 
 const toTimestamp = (date) => Date.parse(date) / 1000
 
@@ -31,6 +31,8 @@ test('parseSchedule() translates rules into the choices of the form', () => {
 		['FREQ=MONTHLY;BYMONTHDAY=29;BYHOUR=9;BYMINUTE=0', 'monthly-29', '09:00'],
 		['FREQ=DAILY;INTERVAL=2', 'custom', null],
 		['FREQ=WEEKLY;BYDAY=MO,WE;BYHOUR=9;BYMINUTE=0', 'custom', null],
+		// the form would set the seconds to 0
+		['FREQ=DAILY;BYHOUR=9;BYMINUTE=0;BYSECOND=30', 'custom', null],
 		['not a rule', 'custom', null],
 	]
 	for (const [recurrence, repeat, time] of cases) {
@@ -70,6 +72,23 @@ test('getNextRun() finds the first occurrence after the last run', (context) => 
 		{ isDue: true, wallClock: Date.UTC(2026, 0, 10, 9) },
 	)
 	assert.equal(getNextRun(assignment('', { last_run_at: toTimestamp('2026-01-02T00:00:00Z') })), null)
+})
+
+test('getNextRun() compares UNTIL with the time in the time zone of the scheduled task', (context) => {
+	context.mock.timers.enable({ apis: ['Date'], now: new Date('2026-01-01T12:00:00Z') })
+	const start = { starts_at: toTimestamp('2026-01-01T08:00:00Z'), last_run_at: toTimestamp('2026-01-01T08:00:01Z') }
+	const next = { isDue: false, wallClock: Date.UTC(2026, 0, 2, 9) }
+	assert.deepEqual(getNextRun(assignment('FREQ=DAILY;UNTIL=20260102T083000Z', start)), next)
+	assert.equal(getNextRun(assignment('FREQ=DAILY;UNTIL=20260102T073000Z', start)), null)
+	// without a time the whole day is included
+	assert.deepEqual(getNextRun(assignment('FREQ=DAILY;UNTIL=20260102', start)), next)
+	assert.equal(getNextRun(assignment('FREQ=DAILY;UNTIL=20260101', start)), null)
+})
+
+test('describeRecurrence() keeps the position of a weekday', () => {
+	assert.match(describeRecurrence('FREQ=MONTHLY;BYDAY=1MO'), /first Monday/)
+	assert.match(describeRecurrence('FREQ=MONTHLY;BYDAY=-1FR'), /last Friday/)
+	assert.equal(describeRecurrence('FREQ=MONTHLY;BYDAY=1MO,3MO'), 'FREQ=MONTHLY;BYDAY=1MO,3MO')
 })
 
 /**

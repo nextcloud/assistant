@@ -18,7 +18,7 @@
 				</NcButton>
 			</template>
 		</NcEmptyContent>
-		<NcEmptyContent v-else-if="visibleRuns.length === 0"
+		<NcEmptyContent v-else-if="visibleRuns.length === 0 && !incomplete"
 			:name="t('assistant', 'No results yet')"
 			:description="t('assistant', 'Results appear here after the first scheduled run.')">
 			<template #icon>
@@ -138,6 +138,11 @@ export default {
 			type: Array,
 			required: true,
 		},
+		/** Changes when a run was started, a run that fails does not change its session */
+		lastRunTimes: {
+			type: String,
+			default: '',
+		},
 		getTitle: {
 			type: Function,
 			required: true,
@@ -197,6 +202,14 @@ export default {
 				this.load()
 			}
 		},
+		lastRunTimes() {
+			this.load()
+		},
+	},
+
+	created() {
+		// not reactive, only the latest load may change what is shown
+		this.loadId = 0
 	},
 
 	mounted() {
@@ -207,10 +220,14 @@ export default {
 		formatRunTime,
 
 		async load() {
+			const loadId = ++this.loadId
 			// keeps what is shown while the results are updated
 			this.loading = this.loaders.length === 0
 			const loaders = this.sessions.map(session => new RunLoader(session))
 			const failedLoaders = await this.loadAll(loaders)
+			if (loadId !== this.loadId) {
+				return
+			}
 			// one failed request must not hide the other results, nor the ones loaded before
 			this.loaders = loaders
 				.map(loader => failedLoaders.includes(loader)
@@ -219,6 +236,9 @@ export default {
 				.filter(loader => loader !== undefined)
 			this.failed = this.loaders.length === 0 && failedLoaders.length > 0
 			const isPageFilled = await this.fillPage()
+			if (loadId !== this.loadId) {
+				return
+			}
 			this.incomplete = failedLoaders.length > 0 || !isPageFilled
 			this.loading = false
 		},

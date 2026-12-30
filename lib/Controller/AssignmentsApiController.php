@@ -207,10 +207,14 @@ class AssignmentsApiController extends OCSController {
 				}
 				$now = $this->timeFactory->now()->getTimestamp();
 				$newSchedule = [$assignment->getRecurrence(), $assignment->getStartsAt(), $assignment->getTimezone()];
-				// a new schedule starts with its next run: a time that has already passed must not start one right away.
-				// A one-time assignment still runs once
-				if ($newSchedule !== $oldSchedule && trim($assignment->getRecurrence()) !== '' && $assignment->getLastRunAt() < $now) {
-					$assignment->setLastRunAt($now);
+				if ($newSchedule !== $oldSchedule) {
+					if (trim($assignment->getRecurrence()) !== '') {
+						// a new schedule starts with its next run: a time that has already passed must not start one right away
+						$assignment->setLastRunAt(max($assignment->getLastRunAt(), $now));
+					} elseif ($assignment->getStartsAt() > $now) {
+						// a one-time assignment only runs if it has no last run, which may also have been set above
+						$assignment->setLastRunAt(0);
+					}
 				}
 				$assignment->setUpdatedAt($now);
 				// read before the write, so a failed read does not return an error for a saved change

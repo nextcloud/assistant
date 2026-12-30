@@ -64,6 +64,7 @@
 					role="tabpanel"
 					aria-labelledby="automations-tab-results">
 					<AutomationResults :sessions="sessions"
+						:last-run-times="lastRunTimes"
 						:get-title="getTitle"
 						@open="$emit('open', $event)" />
 				</div>
@@ -192,6 +193,9 @@ export default {
 	computed: {
 		sessions() {
 			return this.automationsState.sessions ?? []
+		},
+		lastRunTimes() {
+			return this.assignments.map(assignment => assignment.last_run_at).join()
 		},
 		isEmpty() {
 			return !this.loading && !this.failed && this.items.length === 0

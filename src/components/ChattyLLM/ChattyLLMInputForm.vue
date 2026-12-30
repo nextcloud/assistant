@@ -817,10 +817,8 @@ export default {
 		highlightText() {
 			this.updateSearchHighlight()
 		},
-		page() {
-			this.loadSessions()
-		},
 		page(page) {
+			this.loadSessions()
 			if (page !== 'conversation') {
 				// the chat is only hidden, the microphone must not stay on without a visible way to stop it
 				this.$refs.inputComponent?.cancelRecording()
@@ -876,6 +874,10 @@ export default {
 				this.updateApprovalCount()
 			}
 		}, APPROVAL_COUNT_INTERVAL)
+		// the watcher only handles later changes
+		if (this.assignmentSession !== null) {
+			this.onSessionSelect(this.assignmentSession)
+		}
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
 		await this.loadSessions(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
