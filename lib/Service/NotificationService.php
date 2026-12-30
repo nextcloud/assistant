@@ -37,6 +37,11 @@ class NotificationService {
 	 * @return void
 	 */
 	public function sendNotification(Task $task, ?string $customTarget = null, ?string $actionLabel = null, ?string $resultPreview = null): void {
+		if (PiiRedactionService::isRedactionTask($task)) {
+			// Its input is the original text and its output the mapping to the original values:
+			// a notification would keep a copy of them after the task is deleted
+			return;
+		}
 		$manager = $this->notificationManager;
 		$notification = $manager->createNotification();
 
