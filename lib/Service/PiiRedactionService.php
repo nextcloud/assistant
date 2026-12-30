@@ -126,12 +126,17 @@ class PiiRedactionService {
 	 *
 	 * @return array{text: string, sealedMapping: string} The redacted text, to hand to the LLM step, and the
 	 *                                                    encrypted mapping, to keep with the run until it is restored
-	 * @throws InternalException If the task is not a successful redaction task or its output is invalid.
-	 *                           Such a task has no result to keep, so it is deleted right away.
+	 * @throws InternalException If the task is not a redaction task, has not finished yet, or did not succeed or
+	 *                           has an invalid output. A task that has not finished is left as it is, so its result
+	 *                           can be taken once it is there; one that failed or has an invalid output has no result
+	 *                           to keep, so it is deleted right away.
 	 */
 	public function takeResult(Task $task): array {
 		if (!self::isRedactionTask($task)) {
 			throw new InternalException('Not a redaction task');
+		}
+		if (!self::isFinished($task)) {
+			throw new InternalException('The redaction task has not finished yet');
 		}
 		try {
 			if ($task->getStatus() !== Task::STATUS_SUCCESSFUL) {
@@ -153,6 +158,13 @@ class PiiRedactionService {
 	}
 
 	/**
+	 * Whether a task has finished: succeeded, failed or was cancelled
+	 */
+	private static function isFinished(Task $task): bool {
+		return in_array($task->getStatus(), [Task::STATUS_SUCCESSFUL, Task::STATUS_FAILED, Task::STATUS_CANCELLED], true);
+	}
+
+	/**
 	 * Delete a redaction task once its result is saved, or when it failed: its input holds the original
 	 * text and its output the mapping
 	 */
@@ -163,8 +175,9 @@ class PiiRedactionService {
 		try {
 			$this->taskProcessingManager->deleteTask($task);
 		} catch (\Exception $e) {
-			// The message names the task only, never its content
-			$this->logger->error('The redaction task ' . $task->getId() . ' could not be deleted, it keeps the original text and its mapping until the TaskProcessing cleanup removes it', ['exception' => $e]);
+			// Only the task id and the kind of error: the exception's trace can hold the task, and with it the
+			// original text, as an argument
+			$this->logger->error('The redaction task ' . $task->getId() . ' could not be deleted (' . get_class($e) . '), it keeps the original text and its mapping until the TaskProcessing cleanup removes it');
 		}
 	}
 

@@ -335,6 +335,11 @@ class AssistantService {
 			throw new UnauthorizedException('Unauthorized');
 		}
 
+		// No notification is ever sent for a redaction task, see NotificationService::sendNotification()
+		if (PiiRedactionService::isRedactionTask($task)) {
+			return;
+		}
+
 		// Just in case check if the task is already ready and, if so, notify the user immediately so that the result is not lost:
 		if ($task->getStatus() === Task::STATUS_SUCCESSFUL || $task->getStatus() === Task::STATUS_FAILED) {
 			$this->notificationService->sendNotification($task);

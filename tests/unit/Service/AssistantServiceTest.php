@@ -14,6 +14,7 @@ use OCA\Assistant\Service\AssistantService;
 use OCA\Assistant\Service\InternalException;
 use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\NotificationService;
+use OCA\Assistant\Service\PiiRedactionService;
 use OCA\Assistant\Service\PreviewService;
 use OCA\Assistant\Service\SystemTagService;
 use OCA\Assistant\Service\UnauthorizedException;
@@ -112,6 +113,35 @@ class AssistantServiceTest extends TestCase {
 			$this->createMock(IShareManager::class),
 			$this->createMock(SystemTagService::class),
 		);
+	}
+
+	public function testNoReadyNotificationIsRegisteredForARedactionTask(): void {
+		$task = new Task(PiiRedactionService::TASK_TYPE_ID, ['input' => 'Call Anna.'], 'assistant', 'alice', PiiRedactionService::CUSTOM_ID_PREFIX . 'run-7');
+		$task->setId(42);
+		$this->taskProcessingManager->method('getTask')->with(42)->willReturn($task);
+		$taskNotificationMapper = $this->createMock(TaskNotificationMapper::class);
+		$taskNotificationMapper->expects($this->never())->method('createTaskNotification');
+		$notificationService = $this->createMock(NotificationService::class);
+		$notificationService->expects($this->never())->method('sendNotification');
+		$l10n = $this->createMock(IL10N::class);
+		$l10n->method('t')->willReturnArgument(0);
+		$service = new AssistantService(
+			$this->taskProcessingManager,
+			$taskNotificationMapper,
+			$notificationService,
+			$this->createMock(PreviewService::class),
+			$this->createMock(LoggerInterface::class),
+			$this->rootFolder,
+			$l10n,
+			$this->createMock(ITempManager::class),
+			$this->createMock(IConfig::class),
+			$this->createMock(IAppConfig::class),
+			$this->createMock(IShareManager::class),
+			$this->createMock(SystemTagService::class),
+		);
+
+		// A pending task would get a marker that the listener consumes without sending anything
+		$service->notifyWhenReady(42, 'alice');
 	}
 
 	private function getTask(string $userId): Task {

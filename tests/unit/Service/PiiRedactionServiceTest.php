@@ -16,6 +16,7 @@ use OCP\Security\ICrypto;
 use OCP\TaskProcessing\IManager;
 use OCP\TaskProcessing\ShapeEnumValue;
 use OCP\TaskProcessing\Task;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -163,12 +164,40 @@ class PiiRedactionServiceTest extends TestCase {
 		$this->taskProcessingManager->method('deleteTask')->willThrowException(new \OCP\DB\Exception('database is gone'));
 		$this->logger->expects($this->once())
 			->method('error')
-			->with(
-				$this->logicalNot($this->stringContains('Anna')),
-				// Only the exception: neither the task nor its mapping
-				$this->callback(fn (array $context) => array_keys($context) === ['exception']),
-			);
+			->willReturnCallback(function (string $message, array $context = []): void {
+				$this->assertStringContainsString('42', $message);
+				$this->assertStringContainsString('OCP\\DB\\Exception', $message);
+				$this->assertStringNotContainsString('Anna', $message);
+				// No exception object: its trace can hold the task, and with it the original text
+				$this->assertSame([], $context);
+			});
 		$this->service->deleteTask($task);
+	}
+
+	/**
+	 * @return list<array{int}>
+	 */
+	public static function unfinishedStatuses(): array {
+		return [[Task::STATUS_SCHEDULED], [Task::STATUS_RUNNING], [Task::STATUS_UNKNOWN]];
+	}
+
+	/**
+	 * @dataProvider unfinishedStatuses
+	 */
+	#[DataProvider('unfinishedStatuses')]
+	public function testTakeResultOfATaskThatHasNotFinishedKeepsIt(int $status): void {
+		$task = $this->redactionTask(status: $status);
+		// Its result is still to come: deleting it now would lose it
+		$this->taskProcessingManager->expects($this->never())->method('deleteTask');
+		$this->expectException(InternalException::class);
+		$this->service->takeResult($task);
+	}
+
+	public function testTakeResultOfACancelledTaskDeletesIt(): void {
+		$task = $this->redactionTask(status: Task::STATUS_CANCELLED);
+		$this->taskProcessingManager->expects($this->once())->method('deleteTask')->with($task);
+		$this->expectException(InternalException::class);
+		$this->service->takeResult($task);
 	}
 
 	public function testDeleteTaskLeavesOtherTasksAlone(): void {
