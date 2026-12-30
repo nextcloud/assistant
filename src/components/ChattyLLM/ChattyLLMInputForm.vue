@@ -1245,6 +1245,10 @@ export default {
 			if (this.active === null) {
 				await this.newSession()
 			}
+			// it could not be created or opened, the draft stays
+			if (this.active === null) {
+				return
+			}
 
 			// sending a message if there are pending actions means the user rejected the actions
 			// so we can consider the agency confirmation answered
@@ -1267,6 +1271,10 @@ export default {
 
 			if (this.active === null) {
 				await this.newSession()
+			}
+			// it could not be created or opened, the draft stays
+			if (this.active === null) {
+				return
 			}
 
 			// sending a message if there are pending actions means the user rejected the actions
@@ -1951,9 +1959,14 @@ export default {
 					throw new Error(t('assistant', 'Invalid response received for a new conversation request'))
 				}
 
-				if (this.sessions === null) {
+				if (this.sessions === null && !this.isAssignment) {
 					// the list is still loading: load it again to have the new session in it
 					await this.fetchSessions()
+				}
+				if (this.sessions === null || this.isAssignment) {
+					// the user opened another list in the meantime
+					this.loading.newSession = false
+					return
 				}
 				if (!this.sessions.some(s => s.id === session.id)) {
 					this.sessions.unshift(session)

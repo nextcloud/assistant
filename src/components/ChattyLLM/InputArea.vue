@@ -43,7 +43,7 @@
 				:model-value="chatContent"
 				:auto-complete="() => {}"
 				:link-auto-complete="false"
-				:disabled="disabled"
+				:disabled="disabled || isRecording"
 				:placeholder="placeholder"
 				:aria-label="placeholder"
 				:maxlength="64_000"

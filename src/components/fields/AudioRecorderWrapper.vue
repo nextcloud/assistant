@@ -125,7 +125,8 @@ export default {
 	},
 
 	beforeUnmount() {
-		this.startId++
+		// also resets the recording state of the parent
+		this.cancel()
 		this.killStreams()
 	},
 

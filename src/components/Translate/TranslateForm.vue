@@ -179,17 +179,17 @@ export default {
 				: {
 						...this.inputs,
 					}
-			// set default values
+			// set default values, without replacing what the user or another app has set
 			if (this.translateTaskType.inputShapeDefaults) {
 				Object.keys(this.translateTaskType.inputShapeDefaults).forEach(key => {
-					if (this.translateTaskType.inputShapeDefaults[key]) {
+					if (this.translateTaskType.inputShapeDefaults[key] && inputs[key] === undefined) {
 						inputs[key] = this.translateTaskType.inputShapeDefaults[key]
 					}
 				})
 			}
 			if (this.translateTaskType.optionalInputShapeDefaults) {
 				Object.keys(this.translateTaskType.optionalInputShapeDefaults).forEach(key => {
-					if (this.translateTaskType.optionalInputShapeDefaults[key]) {
+					if (this.translateTaskType.optionalInputShapeDefaults[key] && inputs[key] === undefined) {
 						inputs[key] = this.translateTaskType.optionalInputShapeDefaults[key]
 					}
 				})

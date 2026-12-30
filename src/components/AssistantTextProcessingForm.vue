@@ -4,7 +4,7 @@
 -->
 <template>
 	<NcLoadingIcon v-if="loadingTaskTypes" />
-	<NoProviderEmptyContent v-else-if="taskTypes.length === 0" />
+	<NoProviderEmptyContent v-else-if="sortedTaskTypes.length === 0" />
 	<div v-else
 		class="assistant-form">
 		<span v-if="showTitle" class="assistant-bubble">
@@ -579,14 +579,16 @@ export default {
 			axios.get(generateOcsUrl('/apps/assistant/api/v1/task-types'))
 				.then(async (response) => {
 					const taskTypes = response.data.ocs.data.types
-					// check if selected task type is in the list, fallback to text2text
-					const taskType = taskTypes.find(tt => tt.id === this.mySelectedTaskTypeId)
+					this.taskTypes = taskTypes
+					// check if selected task type is in the list of the ones that can be opened, fallback to text2text
+					const availableTaskTypes = this.sortedTaskTypes
+					const taskType = availableTaskTypes.find(tt => tt.id === this.mySelectedTaskTypeId)
 					if (taskType === undefined) {
-						const text2textType = taskTypes.find(tt => tt.id === TEXT2TEXT_TASK_TYPE_ID)
-						const chatType = taskTypes.find(tt => tt.id === CHAT_TASK_TYPE_ID)
+						const text2textType = availableTaskTypes.find(tt => tt.id === TEXT2TEXT_TASK_TYPE_ID)
+						const chatType = availableTaskTypes.find(tt => tt.id === CHAT_TASK_TYPE_ID)
 						// without a chat the Assistant opens with the tool that was used last
 						const lastTaskTypeId = chatType ? null : await this.getLastTaskTypeId()
-						const lastTaskType = taskTypes.find(tt => tt.id === lastTaskTypeId)
+						const lastTaskType = availableTaskTypes.find(tt => tt.id === lastTaskTypeId)
 						if (chatType) {
 							this.mySelectedTaskTypeId = CHAT_TASK_TYPE_ID
 						} else if (lastTaskType) {
@@ -595,10 +597,8 @@ export default {
 						} else if (text2textType) {
 							this.parseTextFileInputs(text2textType)
 							this.mySelectedTaskTypeId = TEXT2TEXT_TASK_TYPE_ID
-						} else if (taskTypes.length > 0) {
-							this.mySelectedTaskTypeId = taskTypes[0]?.id
 						} else {
-							this.mySelectedTaskTypeId = null
+							this.mySelectedTaskTypeId = (this.tools[0] ?? availableTaskTypes[0])?.id ?? null
 						}
 					} else {
 						this.parseTextFileInputs(taskType)
@@ -632,7 +632,6 @@ export default {
 							}
 						}
 					})
-					this.taskTypes = taskTypes
 				})
 				.catch((error) => {
 					console.error(error)
@@ -673,8 +672,8 @@ export default {
 				OCA.Assistant.last_text_input = lastInput
 			}
 
-			this.$refs?.translateForm?.setDefaultValues(true)
-			this.$refs?.assistantFormInputs?.setDefaultValues(true)
+			// the form of the new task type sets its default values when it is mounted
+			this.myInputs = {}
 
 			// keep last prompt if it's a string and if the new task type has text input
 			if (OCA.Assistant.last_text_input) {
