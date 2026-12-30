@@ -34,6 +34,7 @@ OC.L10N.register(
     "Dismiss" : "Ontslaan",
     "Choose" : "Kies",
     "No file selected" : "Geen lêer gekies nie",
+    "Send" : "Stuur",
     "Calendar" : "Kalender",
     "Files" : "Lêer ",
     "Tasks" : "Take",
