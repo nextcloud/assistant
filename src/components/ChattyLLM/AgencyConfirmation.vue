@@ -3,195 +3,79 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<NcNoteCard :type="(destructive.destructive || irreversible.irreversible) ? 'warning' : 'info'"
-		class="agency-confirmation">
-		<div class="notecard-content">
-			<span>
-				{{ t('assistant', 'The Assistant wants to perform sensitive actions on your behalf.') }}
-			</span>
-			<AgencyActions :actions="actions" />
-			<div class="footer">
-				<div class="footer-left">
-					<NcPopover v-if="radiusInfo">
-						<template #trigger>
-							<NcButton variant="tertiary"
-								:title="radiusInfo.description"
-								:text="radiusInfo.label"
-								:aria-label="radiusInfo.label"
-								class="help">
-								<template #icon>
-									<component :is="radiusInfo.icon" :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<p class="popover-content">
-							{{ radiusInfo.description }}
-						</p>
-					</NcPopover>
-					<NcPopover v-if="destructive.destructive">
-						<template #trigger>
-							<NcButton variant="tertiary"
-								:title="destructive.description"
-								:aria-label="destructive.description"
-								class="help">
-								<template #icon>
-									<DeleteAlertOutlineIcon :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<p class="popover-content">
-							{{ destructive.description }}
-						</p>
-					</NcPopover>
-					<NcPopover v-if="irreversible.irreversible">
-						<template #trigger>
-							<NcButton variant="tertiary"
-								:title="irreversible.description"
-								:aria-label="irreversible.description"
-								class="help">
-								<template #icon>
-									<RestoreAlertIcon :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<p class="popover-content">
-							{{ irreversible.description }}
-						</p>
-					</NcPopover>
-					<NcPopover v-if="itemCount.itemCount > 1">
-						<template #trigger>
-							<NcButton variant="tertiary"
-								:title="itemCount.description"
-								:aria-label="itemCount.description"
-								:text="itemCount.label"
-								class="help">
-								<template #icon>
-									<TallyMark5Icon :size="20" />
-								</template>
-							</NcButton>
-						</template>
-						<p class="popover-content">
-							{{ itemCount.description }}
-						</p>
-					</NcPopover>
-				</div>
-				<NcPopover>
-					<template #trigger>
-						<NcButton variant="tertiary"
-							:title="hint"
-							:aria-label="t('assistant', 'More information')"
-							class="help">
-							<template #icon>
-								<InformationOutlineIcon :size="20" />
-							</template>
-						</NcButton>
-					</template>
-					<p class="popover-content">
-						{{ hint }}
-					</p>
-				</NcPopover>
+	<section class="agency-confirmation" :aria-label="title">
+		<h3 class="agency-confirmation__title">
+			{{ title }}
+		</h3>
+		<ul v-if="facts.length > 0"
+			class="agency-confirmation__facts"
+			:class="{
+				'agency-confirmation__facts--warning': isWarning,
+				'agency-confirmation__facts--pairs': facts.length === 4,
+			}"
+			:aria-label="t('assistant', 'What to know before you confirm')">
+			<li v-for="fact in facts"
+				:key="fact.id"
+				class="agency-confirmation__fact">
+				<component :is="fact.icon" :size="20" />
+				<span>
+					<strong>{{ fact.label }}</strong>
+					<span class="agency-confirmation__fact-description">{{ fact.description }}</span>
+				</span>
+			</li>
+		</ul>
+		<AgencyActions :actions="actions" />
+		<div class="agency-confirmation__footer">
+			<!-- a scheduled task has no input field to adjust the request with -->
+			<p v-if="isAssignment" class="agency-confirmation__hint">
+				{{ t('assistant', 'Clicking "Cancel" ends this run. The next run starts as scheduled.') }}
+			</p>
+			<NcButton v-else
+				class="agency-confirmation__change"
+				variant="tertiary"
+				:title="t('assistant', 'Write a new message to change what the Assistant should do')"
+				@click="$emit('change-request')">
+				{{ t('assistant', 'Change request') }}
+				<template #icon>
+					<PencilOutlineIcon :size="20" />
+				</template>
+			</NcButton>
+			<div class="agency-confirmation__buttons">
 				<NcButton variant="secondary"
 					@click="$emit('reject')">
 					{{ t('assistant', 'Cancel') }}
-					<template #icon>
-						<CloseIcon :size="20" />
-					</template>
 				</NcButton>
 				<NcButton variant="primary"
 					@click="$emit('confirm')">
-					{{ t('assistant', 'Confirm those actions') }}
+					{{ confirmLabel }}
 					<template #icon>
-						<AssistantIcon :size="20" />
+						<CheckIcon :size="20" />
 					</template>
 				</NcButton>
 			</div>
 		</div>
-	</NcNoteCard>
+	</section>
 </template>
 
 <script>
-import InformationOutlineIcon from 'vue-material-design-icons/InformationOutline.vue'
-import CloseIcon from 'vue-material-design-icons/Close.vue'
-import AccountOutlineIcon from 'vue-material-design-icons/AccountOutline.vue'
-import AccountMultipleOutlineIcon from 'vue-material-design-icons/AccountMultipleOutline.vue'
-import AccountGroupOutlineIcon from 'vue-material-design-icons/AccountGroupOutline.vue'
-import AccountQuestionOutlineIcon from 'vue-material-design-icons/AccountQuestionOutline.vue'
-import EarthIcon from 'vue-material-design-icons/Earth.vue'
-import TallyMark5Icon from 'vue-material-design-icons/TallyMark5.vue'
-import DeleteAlertOutlineIcon from 'vue-material-design-icons/DeleteAlertOutline.vue'
-import RestoreAlertIcon from 'vue-material-design-icons/RestoreAlert.vue'
-import AssistantIcon from '../icons/AssistantIcon.vue'
+import CheckIcon from 'vue-material-design-icons/Check.vue'
+import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
+
+import NcButton from '@nextcloud/vue/components/NcButton'
 
 import AgencyActions from './AgencyActions.vue'
 
-import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import NcButton from '@nextcloud/vue/components/NcButton'
-import NcPopover from '@nextcloud/vue/components/NcPopover'
-
-const radii = {
-	self: {
-		icon: AccountOutlineIcon,
-		// TRANSLATORS Label for AI agent actions whose "impulse radius", or action scope, affects only oneself
-		label: t('assistant', 'Self'),
-		// TRANSLATORS Description for AI agent actions whose "impulse radius", or action scope, affects only oneself
-		description: t('assistant', 'These actions only affect you.'),
-	},
-	individuals: {
-		icon: AccountMultipleOutlineIcon,
-		// TRANSLATORS Label for AI agent actions whose "impulse radius", or action scope, affects specific individuals
-		label: t('assistant', 'Individuals'),
-		// TRANSLATORS Description for AI agent actions whose "impulse radius", or action scope, affects specific individuals
-		description: t('assistant', 'These actions affect specific other people.'),
-	},
-	group: {
-		icon: AccountGroupOutlineIcon,
-		// TRANSLATORS Label for AI agent actions whose "impulse radius", or action scope, affects groups of users
-		label: t('assistant', 'Group'),
-		// TRANSLATORS Description for AI agent actions whose "impulse radius", or action scope, affects groups of users
-		description: t('assistant', 'These actions affect a group or team of people.'),
-	},
-	external: {
-		icon: EarthIcon,
-		// TRANSLATORS Label for AI agent actions whose "impulse radius", or action scope, extends beyond Nextcloud
-		label: t('assistant', 'External'),
-		// TRANSLATORS Description for AI agent actions whose "impulse radius", or action scope, extends beyond Nextcloud
-		description: t('assistant', 'These actions affect people or services outside of this Nextcloud instance.'),
-	},
-}
-
-const radiusOrder = Object.keys(radii)
-
-// shown when the lookup of who an action reaches failed, e.g. because the server was busy
-const uncheckedRadius = {
-	icon: AccountQuestionOutlineIcon,
-	// TRANSLATORS Label for AI agent actions whose "impulse radius", or action scope, could not be determined
-	label: t('assistant', 'Unknown'),
-	// TRANSLATORS Description for AI agent actions whose "impulse radius", or action scope, could not be determined
-	description: t('assistant', 'It could not be checked who these actions affect, so the Assistant asks you to be safe.'),
-}
-
-// whether the backend could not check this property of the action and reports the worst case instead
-const isUnchecked = (action, property) => Array.isArray(action?.unchecked) && action.unchecked.includes(property)
+import { getFacts } from '../../agencyFacts.js'
+import { describeFacts } from './agencyFactTexts.js'
 
 export default {
 	name: 'AgencyConfirmation',
 
 	components: {
 		AgencyActions,
-		AssistantIcon,
-		NcNoteCard,
+		CheckIcon,
 		NcButton,
-		NcPopover,
-		CloseIcon,
-		AccountOutlineIcon,
-		AccountMultipleOutlineIcon,
-		AccountGroupOutlineIcon,
-		AccountQuestionOutlineIcon,
-		EarthIcon,
-		InformationOutlineIcon,
-		TallyMark5Icon,
-		DeleteAlertOutlineIcon,
-		RestoreAlertIcon,
+		PencilOutlineIcon,
 	},
 
 	props: {
@@ -206,146 +90,182 @@ export default {
 	},
 
 	emits: [
+		'change-request',
 		'confirm',
 		'reject',
 	],
 
 	computed: {
-		hint() {
-			// a scheduled task has no input field to adjust the request with
-			return this.isAssignment
-				? t('assistant', 'Clicking "Cancel" ends this run. The next run starts as scheduled.')
-				: t('assistant', 'If you are not satisfied with the actions the Assistant wants to run, you can adjust your request by sending a new message instead of clicking the "Cancel" button.')
+		title() {
+			return n('assistant', 'Confirm %n action?', 'Confirm %n actions?', this.actions.length)
 		},
 
-		destructive() {
-			// determine if any of the pending actions are destructive
-			// actions that don't report a destructive state (older backends) are assumed to be non-destructive
-			const destructiveActions = this.actions.filter((action) => {
-				return action?.destructive !== undefined && action?.destructive !== null && action.destructive !== false
-			})
-			if (destructiveActions.length === 0) {
-				return {
-					destructive: false,
-					description: '',
-				}
-			}
-			return {
-				destructive: true,
-				description: destructiveActions.every((action) => isUnchecked(action, 'destructive'))
-					// TRANSLATORS Additional description for AI agent actions that may be destructive, it could not be checked
-					? t('assistant', 'It could not be checked whether content will be lost.')
-					// TRANSLATORS Additional description for destructive AI agent actions
-					: t('assistant', 'Some content may be lost.'),
-			}
+		confirmLabel() {
+			return this.actions.length === 1
+				? t('assistant', 'Confirm')
+				: n('assistant', 'Confirm %n action', 'Confirm %n actions', this.actions.length)
 		},
 
-		irreversible() {
-			// determine if any of the pending actions are irreversible
-			// actions that don't report their reversibility (older backends) are assumed to be reversible
-			const irreversibleActions = this.actions.filter((action) => action?.reversibility === 'irreversible')
-			if (irreversibleActions.length === 0) {
-				return {
-					irreversible: false,
-					description: '',
-				}
-			}
-			return {
-				irreversible: true,
-				description: irreversibleActions.every((action) => isUnchecked(action, 'reversibility'))
-					// TRANSLATORS Additional description for AI agent actions that may be irreversible, it could not be checked
-					? t('assistant', 'It could not be checked whether these actions can be reversed.')
-					// TRANSLATORS Additional description for irreversible AI agent actions
-					: t('assistant', 'Some actions cannot be reversed.'),
-			}
+		facts() {
+			return describeFacts(this.actions)
 		},
 
-		itemCount() {
-			// determine how many items are affected by the pending actions
-			// the total is only exact if every action reports an exact count;
-			// counts not flagged as exact (e.g. counting stopped at a limit, or older backends) are lower bounds
-			let itemCount = 0
-			let exact = true
-			for (const action of this.actions) {
-				if (Number.isFinite(action?.item_count)) {
-					itemCount += action.item_count
-					if (action?.item_count_exact !== true) {
-						exact = false
-					}
-				} else {
-					exact = false
-				}
-			}
-			return {
-				itemCount,
-				exact,
-				label: exact ? String(itemCount) : itemCount + '+',
-				description: exact
-					// TRANSLATORS Additional description for pending AI agent actions to be confirmed by the user
-					? n('assistant', '%n item is affected by these actions.', '%n items are affected by these actions.', itemCount)
-					// TRANSLATORS Additional description for pending AI agent actions to be confirmed by the user, when the exact number of affected items is unknown
-					: n('assistant', 'At least %n item is affected by these actions.', 'At least %n items are affected by these actions.', itemCount),
-			}
-		},
-
-		radiusInfo() {
-			// show the largest radius among all actions
-			// actions that don't report a radius (older backends) are ignored
-			// actions with an unknown radius value are assumed to be external
-			// actions whose radius could not be checked only count if no other action is known to reach further
-			// returns null if no action reports a radius
-			let anyUnchecked = false
-			const largest = this.actions.reduce((max, action) => {
-				if (action?.impulse_radius === undefined || action?.impulse_radius === null) {
-					return max
-				}
-				if (isUnchecked(action, 'impulse_radius')) {
-					anyUnchecked = true
-					return max
-				}
-				const index = radiusOrder.indexOf(action.impulse_radius)
-				return Math.max(max, index === -1 ? radiusOrder.length - 1 : index)
-			}, -1)
-			if (anyUnchecked && largest < radiusOrder.length - 1) {
-				return uncheckedRadius
-			}
-			return largest === -1 ? null : radii[radiusOrder[largest]]
+		isWarning() {
+			const { reach, loss, undo } = getFacts(this.actions)
+			return loss !== null
+				|| ['irreversible', 'unknown'].includes(undo?.state)
+				|| reach?.state === 'unknown'
 		},
 	},
 }
 </script>
 
-<style lang="scss">
-.agency-confirmation > div {
-	width: 100%;
-}
-</style>
-
 <style lang="scss" scoped>
-.popover-content {
-	padding: 8px 12px;
-	max-width: 300px;
+.agency-confirmation {
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 700px;
+	border: 1px solid var(--color-border-maxcontrast);
+	border-radius: var(--border-radius-container, var(--border-radius-large));
+	background-color: var(--color-main-background);
+	// not hidden: that would keep the footer from sticking to the visible area
+	overflow: clip;
+	container-type: inline-size;
+	animation: agency-confirmation-rise var(--animation-slow, 200ms) ease-out;
+
+	&__title {
+		margin: 0;
+		padding: calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4);
+		font-size: 1.1em;
+		font-weight: bold;
+	}
+
+	&__facts {
+		list-style: none;
+		margin: 0;
+		padding: calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4);
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+		gap: calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4);
+		background-color: var(--color-primary-element-light);
+		color: var(--color-primary-element-light-text);
+
+		// two rows of two rather than three and one that is left over
+		&--pairs {
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, max(170px, 34%)), 1fr));
+		}
+
+		&--warning {
+			background-color: var(--color-warning);
+			color: var(--color-warning-text);
+		}
+	}
+
+	&__fact {
+		display: flex;
+		align-items: flex-start;
+		gap: calc(var(--default-grid-baseline) * 2);
+		min-width: 0;
+
+		strong {
+			display: block;
+		}
+
+		// in line with the label, not with the middle of label and description
+		> .material-design-icon {
+			align-self: flex-start;
+			margin-block-start: 1px;
+		}
+	}
+
+	&__fact-description {
+		display: block;
+		font-size: var(--font-size-small, 13px);
+	}
+
+	// always in reach, also when the actions are longer than the visible area
+	&__footer {
+		position: sticky;
+		// the padding of the chat area, below which the actions would show
+		inset-block-end: -1em;
+		background-color: var(--color-main-background);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: calc(var(--default-grid-baseline) * 2);
+		padding: calc(var(--default-grid-baseline) * 3) calc(var(--default-grid-baseline) * 4);
+		border-top: 1px solid var(--color-border);
+	}
+
+	&__hint {
+		flex: 1 1 200px;
+		margin: 0;
+		font-size: var(--font-size-small, 13px);
+		color: var(--color-text-maxcontrast);
+	}
+
+	&__change {
+		// line the icon up with the content above
+		margin-inline-start: calc(var(--default-grid-baseline) * -2);
+	}
+
+	&__buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: calc(var(--default-grid-baseline) * 2);
+		margin-inline-start: auto;
+	}
 }
 
-.notecard-content {
-	display: flex;
-	flex-direction: column;
-	align-items: start;
-	gap: 8px;
-
-	.footer {
-		width: 100%;
-		display: flex;
-		gap: 4px;
-		align-items: center;
-		justify-content: end;
-
-		.footer-left {
-			display: flex;
-			gap: 4px;
-			align-items: center;
-			margin-right: auto;
+// on a small screen the facts and the whole footer would cover the actions: the facts are
+// shorter, and only the answer stays in reach
+@container (max-width: 450px) {
+	.agency-confirmation {
+		// one line per fact, so the first action is in view as well
+		&__facts {
+			gap: calc(var(--default-grid-baseline) * 1.5);
 		}
+
+		&__fact strong,
+		&__fact-description {
+			display: inline;
+		}
+
+		&__fact strong {
+			margin-inline-end: var(--default-grid-baseline);
+		}
+
+		&__footer {
+			display: contents;
+		}
+
+		&__hint,
+		&__change {
+			margin: calc(var(--default-grid-baseline) * 2);
+		}
+
+		&__buttons {
+			position: sticky;
+			inset-block-end: -1em;
+			justify-content: flex-end;
+			padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 4);
+			border-top: 1px solid var(--color-border);
+			background-color: var(--color-main-background);
+		}
+	}
+}
+
+@keyframes agency-confirmation-rise {
+	from {
+		opacity: 0;
+		transform: translateY(8px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.agency-confirmation {
+		animation: none;
 	}
 }
 </style>
