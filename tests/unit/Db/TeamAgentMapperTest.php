@@ -14,16 +14,17 @@ use OCP\DB\IResult;
 use OCP\DB\QueryBuilder\IExpressionBuilder;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class TeamAgentMapperTest extends TestCase {
 
 	/**
-	 * @dataProvider evaluateAclDataProvider
 	 * @param list<array{type: string, target: string}> $entries
 	 * @param list<string> $groupIds
 	 */
+	#[DataProvider('evaluateAclDataProvider')]
 	public function testEvaluateAcl(array $entries, bool $restricted, string $userId, array $groupIds, bool $expected) {
 		self::assertEquals($expected, TeamAgentMapper::evaluateAcl($entries, $restricted, $userId, $groupIds));
 	}

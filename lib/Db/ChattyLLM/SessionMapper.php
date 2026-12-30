@@ -299,6 +299,61 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Find the user's chat sessions (not the ones of assignments) whose title or a visible message
+	 * (not a system message) contains the search term, case-insensitive. Newest sessions first.
+	 *
+	 * @param string $userId
+	 * @param string $term
+	 * @param int|null $since Only sessions created at or after this Unix timestamp
+	 * @param int|null $until Only sessions created at or before this Unix timestamp
+	 * @param int $limit
+	 * @param int $offset
+	 * @return array<int, int|null> Session ID => ID of the newest matching message, or null when only the title matches
+	 * @throws \OCP\DB\Exception
+	 */
+	public function searchUserSessionIds(string $userId, string $term, ?int $since, ?int $until, int $limit, int $offset = 0): array {
+		$qb = $this->db->getQueryBuilder();
+		$pattern = '%' . $this->db->escapeLikeParameter($term) . '%';
+		$qb->select('s.id', 's.timestamp')
+			->selectAlias($qb->func()->max('m.id'), 'last_match_id')
+			->from($this->getTableName(), 's')
+			->leftJoin('s', 'assistant_chat_msgs', 'm', $qb->expr()->andX(
+				$qb->expr()->eq('m.session_id', 's.id'),
+				$qb->expr()->neq('m.role', $qb->createNamedParameter(Message::ROLE_SYSTEM, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->iLike('m.content', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)),
+			))
+			->where($qb->expr()->eq('s.user_id', $qb->createNamedParameter($userId, IQueryBuilder::PARAM_STR)))
+			->andWhere($qb->expr()->isNull('s.assignment_id'))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->iLike('s.title', $qb->createNamedParameter($pattern, IQueryBuilder::PARAM_STR)),
+				$qb->expr()->isNotNull('m.id'),
+			))
+			->groupBy('s.id', 's.timestamp')
+			->orderBy('s.timestamp', 'DESC')
+			->addOrderBy('s.id', 'DESC')
+			->setMaxResults($limit)
+			->setFirstResult($offset);
+
+		if ($since !== null) {
+			$qb->andWhere($qb->expr()->gte('s.timestamp', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
+		}
+		if ($until !== null) {
+			$qb->andWhere($qb->expr()->lte('s.timestamp', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT)));
+		}
+
+		$lastMatchIds = [];
+		$result = $qb->executeQuery();
+		try {
+			while ($row = $result->fetch()) {
+				$lastMatchIds[(int)$row['id']] = $row['last_match_id'] === null ? null : (int)$row['last_match_id'];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		return $lastMatchIds;
+	}
+
+	/**
 	 * @return array<Session>
 	 * @throws \OCP\DB\Exception
 	 */
@@ -318,16 +373,22 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Remembered sessions that are due for a summary attempt
+	 *
+	 * @param int $maxAttempts sessions with this many failed attempts are skipped
+	 * @param int $now sessions whose retry time is later are skipped
 	 * @return array<Session>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getRememberedUserSessionsWithOutdatedSummaries(string $userId, int $limit): array {
+	public function getRememberedUserSessionsWithOutdatedSummaries(string $userId, int $limit, int $maxAttempts, int $now): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
 			->andWhere($qb->expr()->eq('is_remembered', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('is_summary_up_to_date', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('summary_attempts', $qb->createPositionalParameter($maxAttempts, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('summary_retry_after', $qb->createPositionalParameter($now, IQueryBuilder::PARAM_INT)))
 			->setMaxResults($limit)
 			->orderBy('timestamp', 'DESC');
 
@@ -335,32 +396,22 @@ class SessionMapper extends QBMapper {
 	}
 
 	/**
+	 * Remembered sessions that are due for a summary attempt
+	 *
+	 * @param int $maxAttempts sessions with this many failed attempts are skipped
+	 * @param int $now sessions whose retry time is later are skipped
 	 * @return array<Session>
 	 * @throws \OCP\DB\Exception
 	 */
-	public function getRememberedSessionsWithOutdatedSummaries(int $limit): array {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select(Session::$columns)
-			->from($this->getTableName())
-			->where($qb->expr()->eq('is_remembered', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('is_summary_up_to_date', $qb->createPositionalParameter(0, IQueryBuilder::PARAM_INT)))
-			->setMaxResults($limit)
-			->orderBy('timestamp', 'DESC');
-
-		return $this->findEntities($qb);
-	}
-
-	/**
-	 * @return array<Session>
-	 * @throws \OCP\DB\Exception
-	 */
-	public function getRememberedUserSessionsWithoutSummaries(string $userId, int $limit): array {
+	public function getRememberedUserSessionsWithoutSummaries(string $userId, int $limit, int $maxAttempts, int $now): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select(Session::$columns)
 			->from($this->getTableName())
 			->where($qb->expr()->eq('user_id', $qb->createPositionalParameter($userId, IQueryBuilder::PARAM_STR)))
 			->andWhere($qb->expr()->eq('is_remembered', $qb->createPositionalParameter(1, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->isNull('summary'))
+			->andWhere($qb->expr()->lt('summary_attempts', $qb->createPositionalParameter($maxAttempts, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('summary_retry_after', $qb->createPositionalParameter($now, IQueryBuilder::PARAM_INT)))
 			->setMaxResults($limit)
 			->orderBy('timestamp', 'DESC');
 

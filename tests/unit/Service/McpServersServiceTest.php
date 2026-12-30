@@ -17,6 +17,7 @@ use OCP\IConfig;
 use OCP\IL10N;
 use OCP\Security\ICrypto;
 use OCP\Security\IRemoteHostValidator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use Psr\Log\LoggerInterface;
 use Test\TestCase;
@@ -132,9 +133,7 @@ class McpServersServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider dataUpdatesMovingStoredHeadersToAnotherHost
-	 */
+	#[DataProvider('dataUpdatesMovingStoredHeadersToAnotherHost')]
 	public function testUpdateRefusesToMoveStoredHeaderValuesToAnotherHost(string $url, ?array $headers): void {
 		$server = $this->service->createServer('alice', 'Weather', 'https://weather.example/mcp', ['Authorization' => 'Bearer secret'], true);
 
@@ -186,9 +185,7 @@ class McpServersServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider dataInvalidServers
-	 */
+	#[DataProvider('dataInvalidServers')]
 	public function testInvalidServersAreRefused(string $name, string $url, array $headers): void {
 		$this->expectException(BadRequestException::class);
 		$this->service->createServer('alice', $name, $url, $headers, true);
@@ -392,9 +389,7 @@ class McpServersServiceTest extends TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider invalidPresetProvider
-	 */
+	#[DataProvider('invalidPresetProvider')]
 	public function testInvalidPresetsAreRefused(string $name, string $url, ?string $header, string $prefix): void {
 		$this->expectException(BadRequestException::class);
 		$this->service->createPreset($name, $url, $header, $prefix);

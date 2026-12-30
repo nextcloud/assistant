@@ -11,10 +11,12 @@ namespace OCA\Assistant\Tests\Unit\Service;
 
 use OCA\Assistant\Db\TaskNotificationMapper;
 use OCA\Assistant\Service\AssistantService;
+use OCA\Assistant\Service\InternalException;
+use OCA\Assistant\Service\NotFoundException;
 use OCA\Assistant\Service\NotificationService;
 use OCA\Assistant\Service\PreviewService;
 use OCA\Assistant\Service\SystemTagService;
-use OCP\DB\Exception as DBException;
+use OCA\Assistant\Service\UnauthorizedException;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -30,6 +32,7 @@ use OCP\IUser;
 use OCP\Share\IManager as IShareManager;
 use OCP\Share\IShare;
 use OCP\TaskProcessing\EShapeType;
+use OCP\TaskProcessing\Exception\Exception as TaskProcessingException;
 use OCP\TaskProcessing\Exception\NotFoundException as TaskProcessingNotFoundException;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\ShapeDescriptor;
@@ -198,7 +201,7 @@ class AssistantServiceTest extends TestCase {
 			->with(self::TASK_ID)
 			->willReturn($this->getTask(self::USER_ID));
 
-		$this->expectException(DBException::class);
+		$this->expectException(UnauthorizedException::class);
 		$this->expectExceptionMessage('Unauthorized');
 
 		$this->service->getTaskOutputFileInfo('another_user', self::TASK_ID, self::FILE_ID);
@@ -212,7 +215,7 @@ class AssistantServiceTest extends TestCase {
 			->with(self::TASK_ID)
 			->willReturn($this->getTask(self::USER_ID));
 
-		$this->expectException(DBException::class);
+		$this->expectException(NotFoundException::class);
 		$this->expectExceptionMessage('Not found');
 
 		$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, 999999999);
@@ -489,7 +492,7 @@ class AssistantServiceTest extends TestCase {
 	public function testGetTaskOutputFileInfoRefusesASharedInputFileWhoseContentCannotBeSeen(): void {
 		$this->mockInputFileTask($this->mockSharedStorage(false));
 
-		$this->expectException(DBException::class);
+		$this->expectException(NotFoundException::class);
 		$this->expectExceptionMessage('Not found');
 		$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID);
 	}
@@ -513,9 +516,76 @@ class AssistantServiceTest extends TestCase {
 		$this->mockInputFileTask($this->mockSharedStorage(false), $this->mockSharedStorage(false));
 		$this->rootFolder->expects($this->never())->method('getFirstNodeByIdInPath');
 
-		$this->expectException(DBException::class);
+		$this->expectException(NotFoundException::class);
 		$this->expectExceptionMessage('Not found');
 		$this->service->getTaskOutputFileInfo(self::USER_ID, self::TASK_ID, self::FILE_ID);
+	}
+
+	public static function notifyMethodsProvider(): array {
+		return [
+			'get' => ['getNotifyWhenReady'],
+			'enable' => ['notifyWhenReady'],
+			'cancel' => ['cancelNotifyWhenReady'],
+		];
+	}
+
+	/**
+	 * @dataProvider notifyMethodsProvider
+	 */
+	public function testNotifyMethodsRefuseAnotherUsersTask(string $method): void {
+		$this->taskProcessingManager->method('getTask')
+			->with(self::TASK_ID)
+			->willReturn($this->getTask(self::USER_ID));
+
+		$this->expectException(UnauthorizedException::class);
+		$this->service->$method(self::TASK_ID, 'another_user');
+	}
+
+	/**
+	 * @dataProvider notifyMethodsProvider
+	 */
+	public function testNotifyMethodsReportTaskProcessingErrorsAsInternal(string $method): void {
+		$cause = new TaskProcessingException('backend unavailable');
+		$this->taskProcessingManager->method('getTask')->willThrowException($cause);
+
+		try {
+			$this->service->$method(self::TASK_ID, self::USER_ID);
+			$this->fail('InternalException expected');
+		} catch (InternalException $e) {
+			$this->assertSame($cause, $e->getPrevious());
+		}
+	}
+
+	public function testNotifyWhenReadyReportsAMissingTaskAsNotFound(): void {
+		$this->taskProcessingManager->method('getTask')
+			->willThrowException(new TaskProcessingNotFoundException('gone'));
+
+		$this->expectException(NotFoundException::class);
+		$this->expectExceptionMessage('Task not found');
+		$this->service->notifyWhenReady(self::TASK_ID, self::USER_ID);
+	}
+
+	/**
+	 * Saving an output file fails when a folder already has the target name.
+	 */
+	public function testSaveOutputFileRefusesToOverwriteAFolder(): void {
+		$this->taskProcessingManager->method('getTask')
+			->with(self::TASK_ID)
+			->willReturn($this->getTask(self::USER_ID));
+		$outputFile = $this->getOutputFile();
+		$outputFile->method('fopen')->willReturnCallback(static fn () => fopen('php://memory', 'rb'));
+		$userFolder = $this->mockUserFolderNodes([$outputFile]);
+
+		$dataFolder = $this->createMock(Folder::class);
+		$dataFolder->method('isCreatable')->willReturn(true);
+		$dataFolder->method('nodeExists')->with('result.txt')->willReturn(true);
+		$dataFolder->method('get')->with('result.txt')->willReturn($this->createMock(Folder::class));
+		$dataFolder->expects($this->never())->method('newFile');
+		$userFolder->method('nodeExists')->willReturn(true);
+		$userFolder->method('get')->willReturn($dataFolder);
+
+		$this->expectException(InternalException::class);
+		$this->service->saveOutputFile(self::USER_ID, self::TASK_ID, self::FILE_ID);
 	}
 
 }

@@ -68,7 +68,7 @@
 					<PlusIcon v-else :size="20" />
 				</template>
 			</NcActions>
-			<NcRichContenteditable ref="richContenteditable"
+			<PlainTextEditor ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
 				:auto-complete="() => {}"
@@ -128,9 +128,9 @@ import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
-import NcRichContenteditable from '@nextcloud/vue/components/NcRichContenteditable'
 
 import AudioRecorderWrapper from '../fields/AudioRecorderWrapper.vue'
+import PlainTextEditor from '../fields/PlainTextEditor.vue'
 import DocumentPreviews from './DocumentPreviews.vue'
 
 import isMobile from '../../mixins/isMobile.js'
@@ -166,7 +166,7 @@ export default {
 		NcActions,
 		NcButton,
 		NcLoadingIcon,
-		NcRichContenteditable,
+		PlainTextEditor,
 	},
 
 	mixins: [

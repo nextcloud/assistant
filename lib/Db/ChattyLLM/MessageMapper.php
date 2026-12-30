@@ -154,6 +154,34 @@ class MessageMapper extends QBMapper {
 	}
 
 	/**
+	 * Get the content of the given messages
+	 *
+	 * @param list<int> $messageIds
+	 * @return array<int, string> Message ID => content
+	 * @throws \OCP\DB\Exception
+	 */
+	public function getMessageContentsByIds(array $messageIds): array {
+		if ($messageIds === []) {
+			return [];
+		}
+
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'content')
+			->from($this->getTableName())
+			->where($qb->expr()->in('id', $qb->createNamedParameter($messageIds, IQueryBuilder::PARAM_INT_ARRAY)));
+		$contents = [];
+		$result = $qb->executeQuery();
+		try {
+			while ($row = $result->fetch()) {
+				$contents[(int)$row['id']] = (string)$row['content'];
+			}
+		} finally {
+			$result->closeCursor();
+		}
+		return $contents;
+	}
+
+	/**
 	 * Whether the session has human messages that were created before the given message
 	 *
 	 * @param int $sessionId

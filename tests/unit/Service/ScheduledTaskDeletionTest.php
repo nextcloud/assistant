@@ -21,14 +21,14 @@ use OCA\Assistant\Service\ChatService;
 use OCP\IUserManager;
 use OCP\Migration\IOutput;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\Group;
 use Test\TestCase;
 
 /**
  * A scheduled task is an assignment and its chat session: deleting either side deletes both.
  * Runs against a real Nextcloud test server with a real database.
- *
- * @group DB
  */
+#[Group('DB')]
 class ScheduledTaskDeletionTest extends TestCase {
 
 	private const TEST_USER = 'scheduled_task_deletion_test_user';

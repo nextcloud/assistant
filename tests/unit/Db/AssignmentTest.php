@@ -8,12 +8,11 @@
 namespace OCA\Assistant\Tests;
 
 use OCA\Assistant\Db\Assignment;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class AssignmentTest extends \PHPUnit\Framework\TestCase {
 
-	/**
-	 * @dataProvider isDueDataProvider
-	 */
+	#[DataProvider('isDueDataProvider')]
 	public function testIsDue(string $rrule, string $startsAt, string $lastRunAt, string $timezone, string $now, bool $expected) {
 		$assignment = new Assignment();
 		$assignment->setRecurrence($rrule);
@@ -53,9 +52,8 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * Rules written loosely may already be stored, the start is in the past so a past UNTIL is accepted
-	 *
-	 * @dataProvider looseRuleDataProvider
 	 */
+	#[DataProvider('looseRuleDataProvider')]
 	public function testIsDueForLooselyWrittenRule(string $rrule, string $lastRunAt, string $now, bool $expected): void {
 		$assignment = Assignment::fromRow([
 			'recurrence' => $rrule,
@@ -86,9 +84,8 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * Frequent rules are not walked from the start, the occurrences after the last run stay the same
-	 *
-	 * @dataProvider frequentRuleDataProvider
 	 */
+	#[DataProvider('frequentRuleDataProvider')]
 	public function testIsDueForFrequentRuleStartedLongAgo(string $rrule, string $startsAt, string $lastRunAt, string $timezone, string $now, bool $expected): void {
 		$assignment = Assignment::fromRow([
 			'recurrence' => $rrule,
@@ -116,9 +113,8 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * Rules that never occur may already be stored, from before they were rejected on save
-	 *
-	 * @dataProvider neverOccurringRuleDataProvider
 	 */
+	#[DataProvider('neverOccurringRuleDataProvider')]
 	public function testIsDueTerminatesForStoredRuleThatNeverOccurs(string $rrule): void {
 		$assignment = Assignment::fromRow([
 			'recurrence' => $rrule,
@@ -131,9 +127,8 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 
 	/**
 	 * The rule runs from the assignment's start, a DTSTART in the rule is ignored
-	 *
-	 * @dataProvider ruleWithStartDataProvider
 	 */
+	#[DataProvider('ruleWithStartDataProvider')]
 	public function testIsDueIgnoresStartInStoredRule(string $rrule): void {
 		$assignment = Assignment::fromRow([
 			'recurrence' => $rrule,
@@ -167,9 +162,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider validRecurrenceDataProvider
-	 */
+	#[DataProvider('validRecurrenceDataProvider')]
 	public function testSetValidRecurrence(string $rrule): void {
 		$assignment = new Assignment();
 		$assignment->setRecurrence($rrule);
@@ -210,9 +203,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider cleanedUpRecurrenceDataProvider
-	 */
+	#[DataProvider('cleanedUpRecurrenceDataProvider')]
 	public function testSetRecurrenceStoresCleanedUpRule(string $rrule, string $expected): void {
 		$assignment = new Assignment();
 		$assignment->setRecurrence($rrule);
@@ -234,9 +225,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		];
 	}
 
-	/**
-	 * @dataProvider neverOccurringRuleDataProvider
-	 */
+	#[DataProvider('neverOccurringRuleDataProvider')]
 	public function testSetRecurrenceRejectsRuleThatNeverOccurs(string $rrule): void {
 		$assignment = new Assignment();
 		$assignment->setStartsAt((new \DateTimeImmutable('2026-01-01T00:00:00Z'))->getTimestamp());
@@ -253,9 +242,7 @@ class AssignmentTest extends \PHPUnit\Framework\TestCase {
 		$assignment->setRecurrence('FREQ=DAILY;UNTIL=20251231T000000Z');
 	}
 
-	/**
-	 * @dataProvider invalidRecurrenceDataProvider
-	 */
+	#[DataProvider('invalidRecurrenceDataProvider')]
 	public function testSetInvalidRecurrence(string $rrule, string $expectedReason): void {
 		$assignment = new Assignment();
 		try {

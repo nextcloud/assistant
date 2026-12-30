@@ -107,7 +107,9 @@ class Notifier implements INotifier {
 					|| $params['taskTypeId'] === 'legacy:TextProcessing:OCA\ContextChat\TextProcessing\ContextChatTaskType'
 				) {
 					$taskInput = $params['inputs']['prompt'] ?? null;
-					$taskTypeName = $l->t('Context Chat');
+					$taskTypeName = $l->t('Ask your data');
+				} elseif ($params['taskTypeId'] === 'context_chat:context_chat_search') {
+					$taskTypeName = $l->t('Search your data');
 				} else {
 					$availableTaskTypes = $this->taskProcessingManager->getAvailableTaskTypes();
 					if (isset($availableTaskTypes[$params['taskTypeId']])) {
@@ -128,12 +130,15 @@ class Notifier implements INotifier {
 
 				$content = '';
 
-				if ($taskInput) {
+				// file-based task types have file ids as input, which mean nothing in a notification
+				if (is_string($taskInput) && $taskInput !== '') {
 					$content .= $l->t('Input: %1$s', [$taskInput]);
 				}
 
 				if (isset($params['result'])) {
-					$content === '' ?: $content .= '\n';
+					if ($content !== '') {
+						$content .= "\n";
+					}
 					$content .= $l->t('Result: %1$s', [$params['result']]);
 				}
 
@@ -142,9 +147,12 @@ class Notifier implements INotifier {
 
 				$notification
 					->setParsedSubject($subject)
-					->setParsedMessage($content)
 					->setLink($link)
 					->setIcon($iconUrl);
+				// an empty message is rejected, a task without input and result has none
+				if ($content !== '') {
+					$notification->setParsedMessage($content);
+				}
 
 				$actionLabel = $params['actionLabel'] ?? $l->t('View results');
 				$action = $notification->createAction();
@@ -162,7 +170,7 @@ class Notifier implements INotifier {
 					: $l->t('"%1$s" task for "%2$s" has failed', [$taskTypeName, $schedulingAppName]);
 
 				$content = '';
-				if ($taskInput) {
+				if (is_string($taskInput) && $taskInput !== '') {
 					$content .= $l->t('Input: %1$s', [$taskInput]);
 				}
 
@@ -171,9 +179,12 @@ class Notifier implements INotifier {
 
 				$notification
 					->setParsedSubject($subject)
-					->setParsedMessage($content)
 					->setLink($link)
 					->setIcon($iconUrl);
+				// an empty message is rejected, a task without input has none
+				if ($content !== '') {
+					$notification->setParsedMessage($content);
+				}
 
 				$actionLabel = $params['actionLabel'] ?? $l->t('View task');
 				$action = $notification->createAction();

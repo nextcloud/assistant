@@ -35,7 +35,7 @@
 		"nextcloud/coding-standard": "^1.1",
 		"nextcloud/ocp": "dev-master",
 		"nextcloud/openapi-extractor": "^1.0.0",
-		"phpunit/phpunit": "^9.5",
+		"phpunit/phpunit": "^11.5",
 		"psalm/phar": "6.16.1"
 	},
 	"config": {
