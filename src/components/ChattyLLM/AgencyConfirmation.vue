@@ -24,7 +24,8 @@
 				</span>
 			</li>
 		</ul>
-		<AgencyActions :actions="actions" />
+		<AgencyActions :actions="actions"
+			@review-loading="reviewLoading = $event" />
 		<div class="agency-confirmation__footer">
 			<!-- a scheduled task has no input field to adjust the request with -->
 			<p v-if="isAssignment" class="agency-confirmation__hint">
@@ -46,6 +47,7 @@
 					{{ t('assistant', 'Cancel') }}
 				</NcButton>
 				<NcButton variant="primary"
+					:disabled="reviewLoading"
 					@click="$emit('confirm')">
 					{{ confirmLabel }}
 					<template #icon>
@@ -94,6 +96,14 @@ export default {
 		'confirm',
 		'reject',
 	],
+
+	data: () => {
+		return {
+			// an action's reviewable content is still loading: approving
+			// before it settles would bypass the content review
+			reviewLoading: false,
+		}
+	},
 
 	computed: {
 		title() {

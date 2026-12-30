@@ -63,6 +63,13 @@
 					</dd>
 				</div>
 			</dl>
+			<!-- a whole-content replacement is reviewed as a diff, not as raw text -->
+			<AgencyContentDiff v-if="diffVisible"
+				class="agency-action__diff"
+				:rows="diff?.rows ?? []"
+				:added="diff?.added ?? 0"
+				:removed="diff?.removed ?? 0"
+				:loading="diffLoading" />
 			<dl v-if="expanded && hasMoreArguments" class="agency-action__params agency-action__params--more">
 				<div v-for="(argValue, argName) in splitArguments.more"
 					:key="argName"
@@ -111,8 +118,20 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 
 import { getCanonicalLocale } from '@nextcloud/l10n'
 
+import AgencyContentDiff from './AgencyContentDiff.vue'
+
 import { splitArguments } from '../../agencyFacts.js'
 import { describeActionFacts } from './agencyFactTexts.js'
+import { getContentReplacement, buildContentDiff } from '../../utils/actionDiff.js'
+
+// bounds the whole preview read (metadata + file fetches): past it the read
+// aborts, the approval hold is released and the raw-content fallback shows
+const DIFF_READ_TIMEOUT_MS = 15000
+
+// an unchanged action keeps its card mounted across session polls, so the
+// baseline it was diffed against is re-read on this cadence (the polls'):
+// a file edited elsewhere while approval is pending stays visible in the diff
+const DIFF_BASELINE_REFRESH_MS = 5000
 
 // icon names sent by the backend (ChattyLLMController)
 // mapped to the closest existing icons in @mdi/js
@@ -250,6 +269,7 @@ export default {
 		ChevronUpIcon,
 		NcIconSvgWrapper,
 		NcButton,
+		AgencyContentDiff,
 	},
 
 	props: {
@@ -263,10 +283,24 @@ export default {
 		},
 	},
 
+	emits: [
+		// whether a content the confirmation shows is still being fetched:
+		// a supported replacement under load must hold the approval back
+		'review-loading',
+	],
+
 	data: () => {
 		return {
 			expanded: false,
 			hasTruncatedValues: false,
+			diff: null,
+			diffLoading: false,
+			diffBackgroundLoading: false,
+			diffFailed: false,
+			// no diff can be rendered for this content (too big, too many
+			// rows): the raw fallback shown instead does not depend on the
+			// baseline, so the re-reads have nothing left to update
+			diffStatic: false,
 		}
 	},
 
@@ -300,7 +334,17 @@ export default {
 				.filter(name => typeof name === 'string' && Object.hasOwn(this.action.args, name)
 					// not set: listed among the rest instead
 					&& this.action.args[name] !== null)
+				// a replacement under diff review does not also show its raw content
+				.filter(name => !(this.diffVisible && name === 'content'))
 				.map(name => [name, this.action.args[name]]))
+		},
+		// a whole-content replacement (upload_file, update_page_content) is
+		// reviewed as a diff instead of the raw replacement text
+		contentReplacement() {
+			return getContentReplacement(this.action)
+		},
+		diffVisible() {
+			return this.contentReplacement !== null && (this.diffLoading || (this.diff !== null && !this.diffFailed))
 		},
 		// the labels and the highlighted arguments in the order they are read, each with a line below it
 		// for what only describes it: the board and stack of a card, or who wrote a message
@@ -342,7 +386,10 @@ export default {
 		},
 		// what could change the user's decision is always shown, the rest on request
 		splitArguments() {
-			return splitArguments(this.action.args, Object.keys(this.highlightedArguments), this.labels)
+			const args = this.diffVisible
+				? Object.fromEntries(Object.entries(this.action.args).filter(([name]) => name !== 'content'))
+				: this.action.args
+			return splitArguments(args, Object.keys(this.highlightedArguments), this.labels)
 		},
 		hasMoreArguments() {
 			return Object.keys(this.splitArguments.more).length > 0
@@ -359,14 +406,39 @@ export default {
 		},
 	},
 
+	watch: {
+		// another action on the same card needs its own read
+		contentReplacement(replacement, previous) {
+			if (replacement === previous) {
+				return
+			}
+			this.diffAbortController?.abort()
+			this.diffAbortController = undefined
+			this.diff = null
+			this.diffFailed = false
+			this.diffStatic = false
+			this.loadDiff()
+		},
+	},
+
 	mounted() {
 		// the observer callback also runs once right after observe(), which covers the initial render
 		this.resizeObserver = new ResizeObserver(this.updateTruncation)
 		this.resizeObserver.observe(this.$el)
+		this.loadDiff()
+		this.baselineRefreshTimer = window.setInterval(this.refreshBaseline, DIFF_BASELINE_REFRESH_MS)
 	},
 
 	beforeUnmount() {
 		this.resizeObserver?.disconnect()
+		window.clearInterval(this.baselineRefreshTimer)
+		this.diffAbortController?.abort()
+		if (this.diffLoading) {
+			// the load's rejection resolves after the unmount, so its
+			// review-loading event would never be delivered: release the
+			// approval hold synchronously
+			this.$emit('review-loading', false)
+		}
 	},
 
 	methods: {
@@ -420,6 +492,80 @@ export default {
 			}
 			const hasTime = !Number.isNaN(hour ?? NaN)
 			return new Intl.DateTimeFormat(getCanonicalLocale(), { dateStyle: 'long', timeStyle: hasTime ? 'short' : undefined }).format(date)
+		},
+		// a background re-read of what the action would replace: it never
+		// re-holds approval, and a failed one keeps the diff it would update.
+		// Only one may be in flight: a tick that fires during a slow read
+		// would otherwise supersede it and discard its late response
+		refreshBaseline() {
+			if (this.contentReplacement === null || this.diffLoading || this.diffBackgroundLoading || this.diffStatic) {
+				return
+			}
+			this.loadDiff(true)
+		},
+		async loadDiff(background = false) {
+			const replacement = this.contentReplacement
+			if (replacement === null) {
+				if (this.diffLoading) {
+					this.diffLoading = false
+					this.$emit('review-loading', false)
+				}
+				return
+			}
+			// a later load supersedes a pending one: its late settle must not
+			// release the fresh hold, flag a failure or overwrite the new diff
+			const controller = new AbortController()
+			this.diffAbortController = controller
+			let timedOut = false
+			// a read that never settles must still release the approval hold:
+			// the timeout bounds the whole fetch, not each axios call in it
+			const timeoutId = window.setTimeout(() => {
+				timedOut = true
+				controller.abort()
+			}, DIFF_READ_TIMEOUT_MS)
+			if (!background) {
+				this.diffLoading = true
+				this.$emit('review-loading', true)
+			} else {
+				this.diffBackgroundLoading = true
+			}
+			try {
+				const oldContent = await replacement.fetchOldContent(controller.signal)
+				if (controller !== this.diffAbortController) {
+					return
+				}
+				if (oldContent === null) {
+					this.diff = null
+					this.diffStatic = true
+					this.diffFailed = false
+					return
+				}
+				this.diff = buildContentDiff(oldContent, replacement.newContent)
+				if (this.diff === null) {
+					// nothing renderable will ever come out of this content:
+					// the raw fallback is static and the re-reads can stop
+					this.diffStatic = true
+				}
+				// a baseline that reads again after a failed fetch shows its diff
+				this.diffFailed = false
+			} catch {
+				// an aborted read is the card unmounting, not a failed one; a
+				// background read that fails keeps the previous baseline
+				if (!background && controller === this.diffAbortController && (timedOut || !controller.signal.aborted)) {
+					this.diffFailed = true
+				}
+			} finally {
+				window.clearTimeout(timeoutId)
+				if (background) {
+					// the flag belongs to the read that just settled: clear it
+					// even when a foreground load superseded it, or the next
+					// refresh ticks would stay blocked forever
+					this.diffBackgroundLoading = false
+				} else if (controller === this.diffAbortController) {
+					this.diffLoading = false
+					this.$emit('review-loading', false)
+				}
+			}
 		},
 		updateTruncation() {
 			// defer to the next frame to avoid "ResizeObserver loop" warnings
@@ -552,6 +698,10 @@ export default {
 		font-size: var(--font-size-small, 13px);
 		line-height: 18px;
 		color: var(--color-text-maxcontrast);
+	}
+
+	&__diff {
+		margin-block-start: calc(var(--default-grid-baseline) * 3);
 	}
 
 	&__toggle {

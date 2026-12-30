@@ -69,6 +69,9 @@ class ChattyLLMController extends OCSController {
 	private function improveAgencyActionNames(array $actions): array {
 		return array_map(function ($action) {
 			if (isset($action->name)) {
+				// the raw tool name, kept next to the localized title so the
+				// frontend can still identify the tool being confirmed
+				$action->tool_name = $action->name;
 				$icon = $this->agencyActionService->getActionIcon($action->name);
 				if ($icon !== null) {
 					$action->icon = $icon;
