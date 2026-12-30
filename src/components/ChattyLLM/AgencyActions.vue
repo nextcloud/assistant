@@ -3,12 +3,13 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 <template>
-	<div class="agency-actions">
+	<ul class="agency-actions">
+		<!-- with a single action the facts above the list already say it all -->
 		<AgencyAction v-for="action in actions"
 			:key="action.id"
 			:action="action"
-			class="action" />
-	</div>
+			:show-facts="actions.length > 1" />
+	</ul>
 </template>
 
 <script>
@@ -32,13 +33,8 @@ export default {
 
 <style lang="scss" scoped>
 .agency-actions {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: stretch;
-	gap: 8px;
-
-	.action {
-		max-width: 300px;
-	}
+	list-style: none;
+	margin: 0;
+	padding: 0;
 }
 </style>
