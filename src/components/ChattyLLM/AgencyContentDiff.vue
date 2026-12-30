@@ -119,11 +119,11 @@ export default {
 		}
 
 		&.diff-row-added {
-			background-color: color-mix(in srgb, var(--color-success) 20%, transparent);
+			background-color: color-mix(in srgb, var(--color-element-success) 20%, transparent);
 		}
 
 		&.diff-row-removed {
-			background-color: color-mix(in srgb, var(--color-error) 20%, transparent);
+			background-color: color-mix(in srgb, var(--color-element-error) 20%, transparent);
 		}
 
 		&.diff-row-collapsed {
