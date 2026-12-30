@@ -554,6 +554,7 @@ OC.L10N.register(
     "Chat about this" : "Chat om dette",
     "Regenerate message" : "Generer beskeden igen",
     "Delete message" : "Slet besked",
+    "Talk conversation" : "Talk-samtale",
     "Choose a conversation" : "Vælg en samtale",
     "Send" : "Send",
     "Calendar" : "Kalender",

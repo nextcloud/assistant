@@ -35,6 +35,7 @@ OC.L10N.register(
     "Dismiss" : "Disteurel",
     "Choose" : "Dibab",
     "No file selected" : "Restr choazet ebet",
+    "Send" : "Kas",
     "Calendar" : "Deiziataer",
     "Images" : "Skeudenn",
     "Brainstorm" : "Korvempenn",

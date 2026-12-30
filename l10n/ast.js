@@ -86,6 +86,8 @@ OC.L10N.register(
     "Choose" : "Escoyer",
     "No file selected" : "Nun s'esbillaron ficheros",
     "Delete message" : "Desaniciar el mensaxe",
+    "Talk conversation" : "Conversación de Talk",
+    "Send" : "Unviar",
     "Calendar" : "Calendariu",
     "Files" : "Ficheros",
     "Tasks" : "Xeres",

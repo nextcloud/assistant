@@ -360,6 +360,7 @@ OC.L10N.register(
     "Copy message" : "Αντιγραφή μηνύματος",
     "Regenerate message" : "Επαναδημιουργία μηνύματος",
     "Delete message" : "Διαγραφή μηνύματος",
+    "Talk conversation" : "Συνομιλία Talk",
     "Choose a conversation" : "Επιλέξτε μια συνομιλία",
     "Send" : "Αποστολή",
     "Calendar" : "Ημερολόγιο",
