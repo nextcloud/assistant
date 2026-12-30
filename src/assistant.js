@@ -1270,7 +1270,7 @@ export async function addAssistantMenuEntry() {
 		setTimeout(() => {
 			OCA.Assistant.openingAssistant = false
 		}, 1000)
-		openAssistantForm({ appId: 'assistant' })
+		openAssistantForm({ appId: 'assistant', taskType: 'chatty-llm' })
 			.then(r => {
 				console.debug('[Assistant header menu entry] scheduled task', r)
 			})

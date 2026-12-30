@@ -5,7 +5,9 @@
 
 // The assistant lives in a resizable/draggable dialog, so the navigation
 // visibility follows the dialog/container width rather than the viewport.
-const NAV_COLLAPSE_BREAKPOINT = 900
+// 1008px is what is left for the page in a 1024px wide window, where
+// NcAppNavigation switches to its mobile behaviour.
+const NAV_COLLAPSE_BREAKPOINT = 1008
 
 /**
  * Collapses the `NcAppNavigation` sidebar when the surrounding container gets
@@ -60,6 +62,18 @@ export default {
 			this.navCollapsed = shouldCollapse
 			// defer to the next frame to avoid "ResizeObserver loop" warnings
 			window.requestAnimationFrame(() => this.setNavOpen(!shouldCollapse))
+		},
+		/**
+		 * On a narrow container the navigation covers the page,
+		 * so it has to get out of the way once something was picked
+		 */
+		closeNavIfNarrow() {
+			if (this.navCollapsed) {
+				this.setNavOpen(false)
+			}
+		},
+		isNavOpen() {
+			return this.$refs.appNav?.$el?.querySelector('button.app-navigation-toggle')?.getAttribute('aria-expanded') === 'true'
 		},
 		setNavOpen(open) {
 			// We deliberately drive NcAppNavigation through its own toggle button

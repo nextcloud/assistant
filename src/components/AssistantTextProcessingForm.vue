@@ -4,43 +4,45 @@
 -->
 <template>
 	<NcLoadingIcon v-if="loadingTaskTypes" />
-	<NoProviderEmptyContent v-else-if="taskTypes.length === 0" />
+	<NoProviderEmptyContent v-else-if="sortedTaskTypes.length === 0" />
 	<div v-else
 		class="assistant-form">
-		<span class="assistant-bubble">
+		<span v-if="showTitle" class="assistant-bubble">
 			<NcAssistantIcon />
 			<strong class="assistant-bubble__label">{{ t('assistant', 'Nextcloud Assistant') }}</strong>
 		</span>
-		<TaskTypeSelect
-			v-model="mySelectedTaskTypeId"
-			class="task-custom-select"
-			:options="sortedTaskTypes"
-			@update:model-value="onTaskTypeUserChange" />
-		<div class="task-input-output-form">
-			<ChattyLLMInputForm v-if="['chatty-llm', 'assignments'].includes(mySelectedTaskTypeId)"
-				:is-assignment="mySelectedTaskTypeId === 'assignments'"
-				class="chatty-inputs"
-				@open-chat="onOpenChatFromAssignment" />
-			<div v-else class="container chatty-inputs">
-				<NcAppNavigation>
-					<NcAppNavigationList>
-						<NcAppNavigationNew :text="t('assistant', 'New task')"
-							variant="secondary"
-							@click="onHistoryNewTask">
-							<template #icon>
-								<PlusIcon :size="20" />
-							</template>
-						</NcAppNavigationNew>
-						<TaskList
-							v-model:loading="historyLoading"
-							:task-type="selectedTaskType"
-							:selected-task-id="selectedTaskId"
-							class="history--list"
-							@try-again="onHistoryTryAgain"
-							@load-task="onHistoryLoadTask"
-							@task-deleted="onHistoryTaskDeleted" />
-					</NcAppNavigationList>
-				</NcAppNavigation>
+		<ChattyLLMInputForm class="assistant-form__page"
+			:is-assignment="page === 'conversation' && mySelectedTaskTypeId === 'assignments'"
+			:page="page"
+			:chat-available="hasTaskType('chatty-llm')"
+			:automations-available="hasTaskType('assignments')"
+			:workshop-available="tools.length > 0"
+			@open-chat="onOpenTaskType('chatty-llm')"
+			@open-automations="onOpenTaskType('assignments')"
+			@open-workshop="workshopOpen = true">
+			<template v-if="page === 'tool'" #navigation>
+				<NcAppNavigationCaption is-heading :name="selectedTaskType?.name ?? ''" />
+				<NcAppNavigationList>
+					<NcAppNavigationItem :name="t('assistant', 'New task')"
+						@click.prevent="onHistoryNewTask">
+						<template #icon>
+							<PlusIcon :size="20" />
+						</template>
+					</NcAppNavigationItem>
+				</NcAppNavigationList>
+				<TaskList
+					v-model:loading="historyLoading"
+					:task-type="selectedTaskType"
+					:selected-task-id="selectedTaskId"
+					class="history--list"
+					@try-again="onHistoryTryAgain"
+					@load-task="onHistoryLoadTask"
+					@task-deleted="onHistoryTaskDeleted" />
+			</template>
+			<ToolWorkshop v-if="page === 'workshop'"
+				:tools="tools"
+				@select="onOpenTaskType" />
+			<template v-else-if="page === 'tool'">
 				<RunningEmptyContent
 					v-if="showRunningEmptyContent"
 					class="running-area"
@@ -169,8 +171,8 @@
 						</div>
 					</div>
 				</NcAppContent>
-			</div>
-		</div>
+			</template>
+		</ChattyLLMInputForm>
 	</div>
 </template>
 
@@ -187,9 +189,9 @@ import CloseIcon from 'vue-material-design-icons/Close.vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
-import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
+import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
+import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcAppNavigationList from '@nextcloud/vue/components/NcAppNavigationList'
-import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -204,10 +206,8 @@ import EditableTextField from './ChattyLLM/EditableTextField.vue'
 import NoProviderEmptyContent from './NoProviderEmptyContent.vue'
 import RunningEmptyContent from './RunningEmptyContent.vue'
 import TaskList from './TaskList.vue'
-import TaskTypeSelect from './TaskTypeSelect.vue'
 import TranslateForm from './Translate/TranslateForm.vue'
-
-import navAutoCollapse from '../mixins/navAutoCollapse.js'
+import ToolWorkshop from './ToolWorkshop.vue'
 
 import { SHAPE_TYPE_NAMES, MAX_TEXT_INPUT_LENGTH, TASK_STATUS_STRING } from '../constants.js'
 
@@ -216,6 +216,7 @@ import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import { showError } from '@nextcloud/dialogs'
 
 import { saveLastSelectedTaskType } from '../assistant.js'
+import { isTool } from '../workshopTools.js'
 
 const TEXT2TEXT_TASK_TYPE_ID = 'core:text2text'
 const CHAT_TASK_TYPE_ID = 'chatty-llm'
@@ -227,17 +228,17 @@ export default {
 		NoProviderEmptyContent,
 		RunningEmptyContent,
 		TaskList,
-		TaskTypeSelect,
 		TranslateForm,
+		ToolWorkshop,
 		NcButton,
 		NcLoadingIcon,
 		NcIconSvgWrapper,
 		NcActions,
 		NcActionButton,
 		NcAppContent,
-		NcAppNavigation,
+		NcAppNavigationCaption,
+		NcAppNavigationItem,
 		NcAppNavigationList,
-		NcAppNavigationNew,
 		NcAssistantIcon,
 		NcPopover,
 		NcNoteCard,
@@ -254,7 +255,6 @@ export default {
 		ChattyLLMInputForm,
 		EditableTextField,
 	},
-	mixins: [navAutoCollapse],
 	provide() {
 		return {
 			providedCurrentTaskId: () => this.selectedTaskId,
@@ -330,6 +330,10 @@ export default {
 			type: [Number, null],
 			default: null,
 		},
+		showTitle: {
+			type: Boolean,
+			default: false,
+		},
 	},
 	emits: [
 		'sync-submit',
@@ -355,6 +359,8 @@ export default {
 			taskTypes: [],
 			mySelectedTaskTypeId: urlSelectedTaskTypeId || this.selectedTaskTypeId || CHAT_TASK_TYPE_ID,
 			loadingTaskTypes: false,
+			// the overview of all tools is open, instead of the selected task type
+			workshopOpen: false,
 			historyLoading: false,
 			showAdvanced: false,
 		}
@@ -384,6 +390,15 @@ export default {
 						? -1
 						: 0
 			})
+		},
+		tools() {
+			return this.sortedTaskTypes.filter(isTool)
+		},
+		page() {
+			if (this.workshopOpen) {
+				return 'workshop'
+			}
+			return ['chatty-llm', 'assignments'].includes(this.mySelectedTaskTypeId) ? 'conversation' : 'tool'
 		},
 		hasOptionalInputOutputShape() {
 			const taskType = this.selectedTaskType
@@ -505,9 +520,6 @@ export default {
 		},
 		mySelectedTaskTypeId(newVal) {
 			this.myOutputs = {}
-			// the navigation lives in a conditionally-rendered branch, so
-			// re-attach the resize observer once that branch is in the DOM
-			this.$nextTick(() => this.setupNavObserver())
 		},
 	},
 	mounted() {
@@ -565,22 +577,28 @@ export default {
 		getTaskTypes() {
 			this.loadingTaskTypes = true
 			axios.get(generateOcsUrl('/apps/assistant/api/v1/task-types'))
-				.then((response) => {
+				.then(async (response) => {
 					const taskTypes = response.data.ocs.data.types
-					// check if selected task type is in the list, fallback to text2text
-					const taskType = taskTypes.find(tt => tt.id === this.mySelectedTaskTypeId)
+					this.taskTypes = taskTypes
+					// check if selected task type is in the list of the ones that can be opened, fallback to text2text
+					const availableTaskTypes = this.sortedTaskTypes
+					const taskType = availableTaskTypes.find(tt => tt.id === this.mySelectedTaskTypeId)
 					if (taskType === undefined) {
-						const text2textType = taskTypes.find(tt => tt.id === TEXT2TEXT_TASK_TYPE_ID)
-						const chatType = taskTypes.find(tt => tt.id === CHAT_TASK_TYPE_ID)
+						const text2textType = availableTaskTypes.find(tt => tt.id === TEXT2TEXT_TASK_TYPE_ID)
+						const chatType = availableTaskTypes.find(tt => tt.id === CHAT_TASK_TYPE_ID)
+						// without a chat the Assistant opens with the tool that was used last
+						const lastTaskTypeId = chatType ? null : await this.getLastTaskTypeId()
+						const lastTaskType = availableTaskTypes.find(tt => tt.id === lastTaskTypeId)
 						if (chatType) {
 							this.mySelectedTaskTypeId = CHAT_TASK_TYPE_ID
+						} else if (lastTaskType) {
+							this.parseTextFileInputs(lastTaskType)
+							this.mySelectedTaskTypeId = lastTaskType.id
 						} else if (text2textType) {
 							this.parseTextFileInputs(text2textType)
 							this.mySelectedTaskTypeId = TEXT2TEXT_TASK_TYPE_ID
-						} else if (taskTypes.length > 0) {
-							this.mySelectedTaskTypeId = taskTypes[0]?.id
 						} else {
-							this.mySelectedTaskTypeId = null
+							this.mySelectedTaskTypeId = (this.tools[0] ?? availableTaskTypes[0])?.id ?? null
 						}
 					} else {
 						this.parseTextFileInputs(taskType)
@@ -614,7 +632,6 @@ export default {
 							}
 						}
 					})
-					this.taskTypes = taskTypes
 				})
 				.catch((error) => {
 					console.error(error)
@@ -623,8 +640,25 @@ export default {
 					this.loadingTaskTypes = false
 				})
 		},
-		onOpenChatFromAssignment() {
-			this.mySelectedTaskTypeId = CHAT_TASK_TYPE_ID
+		async getLastTaskTypeId() {
+			try {
+				const response = await axios.get(generateUrl('/apps/assistant/config'), { params: { key: 'last_task_type' } })
+				return response.data
+			} catch (error) {
+				console.error(error)
+				return null
+			}
+		},
+		hasTaskType(id) {
+			return this.sortedTaskTypes.some(taskType => taskType.id === id)
+		},
+		onOpenTaskType(id) {
+			this.workshopOpen = false
+			// coming back from the workshop to the same tool keeps what was typed
+			if (id === this.mySelectedTaskTypeId) {
+				return
+			}
+			this.mySelectedTaskTypeId = id
 			this.onTaskTypeUserChange()
 		},
 		onTaskTypeUserChange() {
@@ -638,8 +672,8 @@ export default {
 				OCA.Assistant.last_text_input = lastInput
 			}
 
-			this.$refs?.translateForm?.setDefaultValues(true)
-			this.$refs?.assistantFormInputs?.setDefaultValues(true)
+			// the form of the new task type sets its default values when it is mounted
+			this.myInputs = {}
 
 			// keep last prompt if it's a string and if the new task type has text input
 			if (OCA.Assistant.last_text_input) {
@@ -693,7 +727,6 @@ export default {
 	flex-direction: column;
 	align-items: center;
 	justify-content: start;
-	gap: 12px;
 	overflow: hidden;
 	width: 100%;
 	flex: 1 1 auto;
@@ -704,32 +737,24 @@ export default {
 		margin-top: 0;
 	}
 
-	.task-input-output-form {
-		display: flex;
-		flex-direction: column;
-		width: 100%;
+	&__page {
 		flex: 1 1 auto;
-		height: 100%;
 		min-height: 0;
-		overflow: hidden;
+	}
 
-		> * {
-			margin-right: 6px;
-		}
-
-		.chatty-inputs {
-			margin-top: 8px;
-			flex: 1 1 auto;
-			height: 100%;
-			min-height: 0;
-			overflow: hidden;
-		}
+	// scrolls like the list of conversations
+	.history--list {
+		flex: 1 1 0 !important;
+		min-height: 240px;
+		overflow: hidden auto;
 	}
 
 	.assistant-bubble {
 		align-self: center;
 		display: flex;
 		align-items: center;
+		// the dialog has its drag strip and its buttons in this row
+		min-height: calc(var(--default-clickable-area) + 4px);
 		padding: 2px 8px;
 		&__label {
 			// this is only effective if --color-element-assistant-icon is not set (in NC < 32)
@@ -738,14 +763,6 @@ export default {
 			color: transparent;
 			background-clip: text;
 		}
-	}
-
-	.task-custom-select {
-		width: 100%;
-	}
-
-	.task-action-select {
-		width: 100%;
 	}
 
 	.task-name {
@@ -758,8 +775,10 @@ export default {
 	}
 
 	.footer {
+		box-sizing: border-box;
 		width: 100%;
 		display: flex;
+		padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 4);
 		&--action-buttons {
 			flex-grow: 1;
 			display: flex;
@@ -775,10 +794,6 @@ export default {
 		flex-direction: column;
 		align-items: end;
 		min-height: 0;
-
-		&--list {
-			width: 100%;
-		}
 
 		&--title {
 			width: 100%;
@@ -798,132 +813,7 @@ export default {
 	}
 }
 
-.container {
-	display: flex;
-	align-items: stretch;
-	flex: 1 1 auto;
-	width: 100%;
-	height: 100%;
-	min-height: 0;
-	overflow: hidden;
-
-	:deep(.app-navigation-new) {
-		padding: 0;
-	}
-
-	.unloaded-sessions {
-		display: flex;
-		justify-content: center;
-		align-items: center;
-		gap: 1em;
-		font-weight: bold;
-		padding: 1em;
-		height: 100%;
-	}
-
-	:deep(.app-navigation) {
-		--app-navigation-max-width: calc(100vw - (var(--app-navigation-padding) + 24px + var(--default-grid-baseline)));
-		background-color: var(--color-primary-element-light);
-		color: var(--color-primary-element-light-text);
-		border-radius: var(--border-radius-large);
-		flex: 0 0 auto;
-		height: 100%;
-		min-height: 0;
-		overflow: visible;
-
-		@media only screen and (max-width: 1024px) {
-			position: relative !important;
-		}
-
-		.app-navigation-toggle-wrapper {
-			margin-right: -49px !important;
-			top: var(--default-grid-baseline);
-		}
-	}
-
-	:deep(.app-navigation--closed) {
-		.app-navigation-toggle-wrapper {
-			margin-right: -33px !important;
-		}
-	}
-
-	:deep(.app-navigation--closed ~ .session-area) {
-		.session-area__chat-area, .session-area__input-area {
-			padding-left: 0 !important;
-		}
-		.session-area__top-bar {
-			padding-left: 36px !important;
-		}
-	}
-
-	:deep(.app-navigation-list) {
-		padding: var(--default-grid-baseline) !important;
-		box-sizing: border-box;
-		height: 100%;
-		min-height: 0;
-		overflow-y: auto;
-		overflow-x: hidden;
-
-		.app-navigation-input-confirm > form {
-			align-items: center;
-			height: var(--default-clickable-area);
-
-			> button {
-				scale: calc(36/44);
-			}
-		}
-
-		.app-navigation-entry-wrapper .app-navigation-entry-link {
-			.app-navigation-entry-icon {
-				display: none;
-			}
-			.app-navigation-entry__name {
-				margin-left: 16px;
-			}
-		}
-
-		.app-navigation-entry {
-			&-link {
-				padding-right: 0.3em;
-			}
-
-			&.active {
-				font-weight: bold;
-
-				&:hover {
-					background-color: var(--color-primary-element) !important;
-				}
-			}
-
-			&:hover {
-				background-color: var(--color-primary-element-light-hover);
-			}
-
-			.app-navigation-entry-button {
-				border: none !important;
-				padding-right: 0 !important;
-
-				> span {
-					font-size: 100% !important;
-					padding-left: 0;
-				}
-			}
-
-			.editingContainer {
-				margin: 0 !important;
-				width: 100% !important;
-				padding-left: 24px;
-			}
-		}
-	}
-
-	:deep(.app-content-vue) {
-		flex: 1 1 auto;
-		height: 100%;
-		min-height: 0;
-		overflow-y: auto;
-	}
-
+.assistant-form__page {
 	.session-area {
 		display: flex;
 		flex-direction: column;
@@ -940,13 +830,13 @@ export default {
 			top: 0;
 			// height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
 			box-sizing: border-box;
-			border-bottom: 1px solid var(--color-border);
-			padding-right: 0.5em;
+			padding: calc(var(--default-grid-baseline) * 2);
+			// leaves room for the button that opens the navigation
+			padding-inline-start: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 4);
 			font-weight: bold;
 			background-color: var(--color-main-background);
 
 			&__title {
-				padding-left: 52px;
 				display: flex;
 				align-items: center;
 				gap: 0.5em;
@@ -957,7 +847,6 @@ export default {
 			}
 
 			&__subtitle {
-				margin-left: 22px;
 				align-self: start;
 				.subtitle-content {
 					display: flex;

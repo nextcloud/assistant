@@ -4,176 +4,50 @@
 -->
 <template>
 	<div class="welcome-screen">
-		<div class="welcome-screen__header">
-			<NcAssistantIcon class="welcome-screen__icon" :size="64" />
-			<h2 class="welcome-screen__greeting">
-				{{ greeting }}
-			</h2>
-			<p class="welcome-screen__subtitle">
-				{{ t('assistant', 'What can I help you with today?') }}
-			</p>
-		</div>
-		<TransitionGroup tag="ul"
-			name="welcome-card"
-			class="welcome-screen__suggestions"
-			:aria-label="t('assistant', 'Suggestions')">
-			<li v-for="suggestion in visibleSuggestions"
-				:key="suggestion.message">
-				<button class="welcome-card"
+		<NcAssistantIcon class="welcome-screen__icon" :size="40" />
+		<ul ref="ideas"
+			class="welcome-screen__ideas"
+			:aria-label="t('assistant', 'Ideas to start with')">
+			<li v-for="idea in visibleIdeas" :key="idea.label">
+				<button class="welcome-idea"
 					type="button"
-					@click="$emit('select', suggestion.message)">
-					<span class="welcome-card__icon">
-						<NcIconSvgWrapper :svg="suggestion.icon" />
-					</span>
-					<span class="welcome-card__text">
-						<span class="welcome-card__category">{{ suggestion.category }}</span>
-						<span class="welcome-card__message">{{ suggestion.message }}</span>
-					</span>
+					@click="$emit('select', idea.message)">
+					<NcIconSvgWrapper class="welcome-idea__icon" :svg="idea.icon" :size="20" />
+					<span class="welcome-idea__label">{{ idea.label }}</span>
 				</button>
 			</li>
-		</TransitionGroup>
-		<NcButton v-if="suggestions.length > visibleCount"
+		</ul>
+		<NcButton v-if="hasMore"
 			variant="tertiary"
-			@click="showOtherSuggestions">
+			@click="showMore">
 			<template #icon>
-				<NcIconSvgWrapper :svg="refreshSvg" />
+				<ChevronDownIcon :size="20" />
 			</template>
-			{{ t('assistant', 'Show other ideas') }}
+			{{ t('assistant', 'Show more') }}
 		</NcButton>
+		<p v-else class="welcome-screen__end">
+			{{ t('assistant', 'These are all ideas') }}
+		</p>
 	</div>
 </template>
 
 <script>
-import CalendarClockSvg from '@material-symbols/svg-700/outlined/calendar_clock.svg?raw'
-import ChecklistSvg from '@material-symbols/svg-700/outlined/checklist.svg?raw'
-import EditNoteSvg from '@material-symbols/svg-700/outlined/edit_note.svg?raw'
-import ExploreSvg from '@material-symbols/svg-700/outlined/explore.svg?raw'
-import ImageSvg from '@material-symbols/svg-700/outlined/image.svg?raw'
-import LightbulbSvg from '@material-symbols/svg-700/outlined/lightbulb.svg?raw'
-import MailSvg from '@material-symbols/svg-700/outlined/mail.svg?raw'
-import PartlyCloudyDaySvg from '@material-symbols/svg-700/outlined/partly_cloudy_day.svg?raw'
-import RefreshSvg from '@material-symbols/svg-700/outlined/refresh.svg?raw'
-import RouteSvg from '@material-symbols/svg-700/outlined/route.svg?raw'
-import ScheduleSvg from '@material-symbols/svg-700/outlined/schedule.svg?raw'
-import SchoolSvg from '@material-symbols/svg-700/outlined/school.svg?raw'
-import ShareSvg from '@material-symbols/svg-700/outlined/share.svg?raw'
-import SlideshowSvg from '@material-symbols/svg-700/outlined/slideshow.svg?raw'
-import SpeechToTextSvg from '@material-symbols/svg-700/outlined/speech_to_text.svg?raw'
-import TranslateSvg from '@material-symbols/svg-700/outlined/translate.svg?raw'
-import ViewKanbanSvg from '@material-symbols/svg-700/outlined/view_kanban.svg?raw'
+import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 
 import NcAssistantIcon from '@nextcloud/vue/components/NcAssistantIcon'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 
-import { getCurrentUser } from '@nextcloud/auth'
+import { getStartIdeas } from './startIdeas.js'
 
-const VISIBLE_COUNT = 4
-
-/**
- * Suggestions for the Context Agent, which can act in Nextcloud and other services
- *
- * @return {Array<{category: string, icon: string, message: string}>}
- */
-function getAgencySuggestions() {
-	return [
-		{
-			category: t('assistant', 'Calendar'),
-			icon: CalendarClockSvg,
-			message: t('assistant', 'Schedule an event for a Design meeting whenever I\'m free tomorrow'),
-		},
-		{
-			category: t('assistant', 'Files'),
-			icon: ShareSvg,
-			message: t('assistant', 'Can you create a share link for me?'),
-		},
-		{
-			category: t('assistant', 'Tasks'),
-			icon: ViewKanbanSvg,
-			message: t('assistant', 'Create a deck card in my Project board in the todo stack for creating the presentation'),
-		},
-		{
-			category: t('assistant', 'Discover'),
-			icon: ExploreSvg,
-			message: t('assistant', 'Which actions can you do for me?'),
-		},
-		{
-			category: t('assistant', 'Weather'),
-			icon: PartlyCloudyDaySvg,
-			message: t('assistant', 'What\'s the weather today?'),
-		},
-		{
-			category: t('assistant', 'Travel'),
-			icon: RouteSvg,
-			message: t('assistant', 'Can you give me a route from Munich to Berlin using public transport?'),
-		},
-		{
-			category: t('assistant', 'Scheduled tasks'),
-			icon: ScheduleSvg,
-			message: t('assistant', 'Create a scheduled task to send me the weather every morning'),
-		},
-		{
-			category: t('assistant', 'Audio'),
-			icon: SpeechToTextSvg,
-			message: t('assistant', 'Transcribe a media file for me'),
-		},
-		{
-			category: t('assistant', 'Presentations'),
-			icon: SlideshowSvg,
-			message: t('assistant', 'Generate a slide deck about the features of Nextcloud'),
-		},
-		{
-			category: t('assistant', 'Images'),
-			icon: ImageSvg,
-			message: t('assistant', 'Generate an image of a puppy with a Nextcloud hat'),
-		},
-	]
-}
-
-/**
- * Suggestions for a plain chat model, which can only work with text
- *
- * @return {Array<{category: string, icon: string, message: string}>}
- */
-function getChatSuggestions() {
-	return [
-		{
-			category: t('assistant', 'Write'),
-			icon: MailSvg,
-			message: t('assistant', 'Write a friendly email inviting my team to a project kickoff'),
-		},
-		{
-			category: t('assistant', 'Brainstorm'),
-			icon: LightbulbSvg,
-			message: t('assistant', 'Give me ten name ideas for our internal newsletter'),
-		},
-		{
-			category: t('assistant', 'Learn'),
-			icon: SchoolSvg,
-			message: t('assistant', 'Explain end-to-end encryption in simple terms'),
-		},
-		{
-			category: t('assistant', 'Plan'),
-			icon: ChecklistSvg,
-			message: t('assistant', 'Plan the agenda for a two-day team offsite'),
-		},
-		{
-			category: t('assistant', 'Improve'),
-			icon: EditNoteSvg,
-			message: t('assistant', 'Make this text sound more professional:'),
-		},
-		{
-			category: t('assistant', 'Translate'),
-			icon: TranslateSvg,
-			message: t('assistant', 'Translate this text into French:'),
-		},
-	]
-}
+// number of ideas shown at first, and added with each click on "Show more"
+const STEP = 2
 
 export default {
 	name: 'WelcomeScreen',
 
 	components: {
+		ChevronDownIcon,
 		NcAssistantIcon,
 		NcButton,
 		NcIconSvgWrapper,
@@ -189,160 +63,117 @@ export default {
 	emits: ['select'],
 
 	data() {
-		const suggestions = this.agencyAvailable ? getAgencySuggestions() : getChatSuggestions()
 		return {
-			suggestions,
-			// start at a random suggestion so that returning users see different ideas
-			offset: Math.floor(Math.random() * suggestions.length),
-			visibleCount: VISIBLE_COUNT,
-			refreshSvg: RefreshSvg,
+			ideas: getStartIdeas(this.agencyAvailable),
+			visibleCount: STEP,
 		}
 	},
 
 	computed: {
-		greeting() {
-			const user = getCurrentUser()
-			const name = user?.displayName || user?.uid
-			const hour = new Date().getHours()
-			if (!name) {
-				return t('assistant', 'Hello!')
-			}
-			if (hour >= 5 && hour < 12) {
-				return t('assistant', 'Good morning, {name}', { name }, undefined, { escape: false })
-			}
-			if (hour >= 12 && hour < 18) {
-				return t('assistant', 'Good afternoon, {name}', { name }, undefined, { escape: false })
-			}
-			return t('assistant', 'Good evening, {name}', { name }, undefined, { escape: false })
+		visibleIdeas() {
+			return this.ideas.slice(0, this.visibleCount)
 		},
-
-		visibleSuggestions() {
-			const count = Math.min(this.visibleCount, this.suggestions.length)
-			return Array.from({ length: count }, (_, i) => this.suggestions[(this.offset + i) % this.suggestions.length])
+		hasMore() {
+			return this.visibleCount < this.ideas.length
 		},
 	},
 
 	methods: {
-		showOtherSuggestions() {
-			this.offset = (this.offset + this.visibleCount) % this.suggestions.length
+		showMore() {
+			const firstNew = this.visibleCount
+			this.visibleCount += STEP
+			// the button moves down and disappears in the end: continue at the first new idea
+			this.$nextTick(() => {
+				this.$refs.ideas?.querySelectorAll('button')[firstNew]?.focus()
+			})
 		},
 	},
 }
 </script>
 
 <style lang="scss" scoped>
-// Layout and sizes follow NcEmptyContent, which this screen replaces,
-// so it looks like the other empty states of Nextcloud
 .welcome-screen {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: calc(var(--default-grid-baseline) * 6);
-	min-height: 100%;
-	padding: calc(var(--default-grid-baseline) * 4);
-
-	// center vertically with auto margins: unlike justify-content: center,
-	// they never push content out of reach above the top of the scroll area
-	> :first-child {
-		margin-top: auto;
-	}
-
-	> :last-child {
-		margin-bottom: auto;
-	}
-
-	&__header {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		text-align: center;
-	}
+	box-sizing: border-box;
+	width: 100%;
+	max-width: var(--assistant-column-width);
+	// sits at the bottom, directly above the input field. An auto margin never pushes
+	// content out of reach above the top of the scroll area, unlike justify-content: end
+	margin: auto auto 0;
 
 	&__icon {
 		margin-bottom: calc(var(--default-grid-baseline) * 4);
 	}
 
-	&__greeting {
-		margin: 0 0 calc(var(--default-grid-baseline) * 2) 0;
-		font-size: 20px;
-		line-height: 30px;
-		font-weight: var(--font-weight-heading, bold);
-		color: var(--color-main-text);
-	}
-
-	&__subtitle {
-		margin: 0;
-		color: var(--color-text-maxcontrast);
-	}
-
-	&__suggestions {
+	&__ideas {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(calc(var(--default-grid-baseline) * 60), 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
 		gap: calc(var(--default-grid-baseline) * 2);
 		width: 100%;
-		max-width: calc(var(--default-grid-baseline) * 180);
-		margin: 0;
+		margin: 0 0 var(--default-grid-baseline);
 		padding: 0;
 		list-style: none;
 	}
+
+	&__end {
+		display: flex;
+		align-items: center;
+		min-height: var(--default-clickable-area);
+		margin: 0;
+		color: var(--color-text-maxcontrast);
+	}
 }
 
-.welcome-card {
+.welcome-idea {
 	display: flex;
-	align-items: flex-start;
-	gap: calc(var(--default-grid-baseline) * 3);
+	align-items: center;
+	gap: calc(var(--default-grid-baseline) * 2);
 	width: 100%;
 	height: 100%;
-	min-height: var(--default-clickable-area);
+	min-height: 48px;
 	margin: 0;
-	padding: calc(var(--default-grid-baseline) * 3);
-	border: 1px solid var(--color-border);
-	border-radius: var(--border-radius-container);
-	background-color: var(--color-main-background);
-	color: var(--color-main-text);
+	padding: calc(var(--default-grid-baseline) * 2) calc(var(--default-grid-baseline) * 3);
+	border: 1px solid var(--color-primary-element);
+	border-radius: 8px;
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
 	font-size: var(--default-font-size);
-	font-weight: normal;
+	font-weight: 500;
 	text-align: start;
 	white-space: normal;
 	cursor: pointer;
 	transition: background-color var(--animation-quick) ease-in-out;
 
 	&__icon {
-		display: flex;
 		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
-		width: var(--default-clickable-area);
-		height: var(--default-clickable-area);
-		border-radius: var(--border-radius-element);
-		background-color: var(--color-primary-element-light);
-		color: var(--color-primary-element-light-text);
-	}
+		min-width: 20px !important;
+		min-height: 20px !important;
+		// the server fades icons in buttons
+		opacity: 1 !important;
 
-	&__text {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-
-	&__category {
-		font-size: var(--font-size-small);
-		color: var(--color-text-maxcontrast);
+		:deep(svg) {
+			display: block;
+		}
+		color: var(--color-primary-element);
 	}
 }
 
 // the global button styles of the server use a selector with a higher specificity
-// for hover and focus, so the states of the card need one as well
-.welcome-screen .welcome-screen__suggestions button.welcome-card {
+// for hover and focus, so the states of the ideas need one as well
+.welcome-screen .welcome-screen__ideas button.welcome-idea {
 	&:hover,
 	&:focus {
-		border-color: var(--color-border);
-		background-color: var(--color-main-background);
+		border-color: var(--color-primary-element);
+		background-color: var(--color-primary-element-light);
+		color: var(--color-primary-element-light-text);
 		outline: none;
 	}
 
-	&:hover {
-		background-color: var(--color-background-hover);
+	&:hover,
+	&:active {
+		background-color: var(--color-primary-element-light-hover);
 	}
 
 	// same focus ring as NcButton
@@ -352,21 +183,8 @@ export default {
 	}
 }
 
-.welcome-card-enter-active {
-	transition: opacity var(--animation-slow) ease-in-out;
-}
-
-.welcome-card-enter-from {
-	opacity: 0;
-}
-
-.welcome-card-leave-active {
-	display: none;
-}
-
 @media (prefers-reduced-motion: reduce) {
-	.welcome-card,
-	.welcome-card-enter-active {
+	.welcome-idea {
 		transition: none;
 	}
 }
