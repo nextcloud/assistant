@@ -145,8 +145,8 @@ class ChattyLLMControllerTest extends TestCase {
 		$this->sessionMapper->method('exists')->with('alice', 7)->willReturn(true);
 		$this->sessionMapper->method('getUserSession')->with('alice', 7)->willReturn($session);
 		$this->taskProcessingManager->method('getUserTasksByApp')->willReturn([]);
-		$this->agencyActionService->method('getActionTitle')
-			->willReturnCallback(static fn (string $toolName) => $toolName === 'upload_file' ? 'Upload file' : null);
+		$this->agencyActionService->method('getActionDisplayName')
+			->willReturnCallback(static fn (string $toolName) => $toolName === 'upload_file' ? 'Upload file' : $toolName);
 		$this->agencyActionService->method('getActionIcon')->willReturn(null);
 
 		$response = $this->controller->checkSession(7);
