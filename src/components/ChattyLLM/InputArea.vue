@@ -35,45 +35,15 @@
 		<DocumentPreviews v-if="multimodalChatAvailable && attachedFileIds.length > 0"
 			:file-ids="attachedFileIds"
 			@delete="onDeleteAttachedFile" />
-		<div class="input-area__row">
-			<input v-if="multimodalChatAvailable"
-				ref="fileInput"
-				type="file"
-				multiple
-				style="display: none;"
-				@cancel.stop
-				@change="onUploadFileSelected">
-			<NcActions v-if="multimodalChatAvailable"
-				class="input-area__attach"
-				:aria-label="attachFileAriaText"
-				:disabled="disabled || isUploading">
-				<NcActionButton :close-after-click="true"
-					:disabled="isUploading"
-					@click="onUploadFromDevice">
-					<template #icon>
-						<UploadOutlineIcon :size="20" />
-					</template>
-					{{ uploadFromDeviceText }}
-				</NcActionButton>
-				<NcActionButton :close-after-click="true"
-					:disabled="isUploading"
-					@click="onChooseFromNextcloud">
-					<template #icon>
-						<FolderPlusOutlineIcon :size="20" />
-					</template>
-					{{ chooseFromNextcloudText }}
-				</NcActionButton>
-				<template #icon>
-					<NcLoadingIcon v-if="isUploading" :size="20" />
-					<PlusIcon v-else :size="20" />
-				</template>
-			</NcActions>
+		<div class="input-area__box"
+			:class="{ 'input-area__box--start': isStartScreen }"
+			@click.self="focus">
 			<PlainTextEditor ref="richContenteditable"
 				:class="{ 'input-area__thinking': loading.llmGeneration }"
 				:model-value="chatContent"
 				:auto-complete="() => {}"
 				:link-auto-complete="false"
-				:disabled="disabled"
+				:disabled="disabled || isRecording"
 				:placeholder="placeholder"
 				:aria-label="placeholder"
 				:maxlength="64_000"
@@ -82,33 +52,71 @@
 				@paste="onPaste"
 				@update:model-value="$emit('update:chatContent', $event)"
 				@submit="onSubmitText" />
-			<div class="input-area__button-box">
-				<NcButton v-if="loading.llmGeneration"
-					ref="stopGenerationButton"
-					class="input-area__button-box__button"
-					:aria-label="cancelGenerationAriaText"
-					:title="cancelGenerationAriaText"
-					variant="primary"
-					@click="$emit('cancel-generation')">
+			<div class="input-area__row" @click.self="focus">
+				<input v-if="multimodalChatAvailable"
+					ref="fileInput"
+					type="file"
+					multiple
+					style="display: none;"
+					@cancel.stop
+					@change="onUploadFileSelected">
+				<NcActions v-if="multimodalChatAvailable"
+					class="input-area__attach"
+					:aria-label="attachFileAriaText"
+					:disabled="disabled || isUploading">
+					<NcActionButton :close-after-click="true"
+						:disabled="isUploading"
+						@click="onUploadFromDevice">
+						<template #icon>
+							<UploadOutlineIcon :size="20" />
+						</template>
+						{{ uploadFromDeviceText }}
+					</NcActionButton>
+					<NcActionButton :close-after-click="true"
+						:disabled="isUploading"
+						@click="onChooseFromNextcloud">
+						<template #icon>
+							<FolderPlusOutlineIcon :size="20" />
+						</template>
+						{{ chooseFromNextcloudText }}
+					</NcActionButton>
 					<template #icon>
-						<StopIcon :size="20" />
+						<NcLoadingIcon v-if="isUploading" :size="20" />
+						<PlusIcon v-else :size="20" />
 					</template>
-				</NcButton>
-				<NcButton v-else-if="!audioChatAvailable || chatContent || disabled"
-					class="input-area__button-box__button"
-					:aria-label="submitBtnAriaText"
-					:disabled="disabled || isUploading || !chatContent.trim() || chatContentTooLong"
-					variant="primary"
-					@click="onSubmitText">
-					<template #icon>
-						<SendIcon :size="20" />
+				</NcActions>
+				<div class="input-area__button-box">
+					<NcButton v-if="loading.llmGeneration"
+						ref="stopGenerationButton"
+						class="input-area__button-box__button"
+						:aria-label="cancelGenerationAriaText"
+						:title="cancelGenerationAriaText"
+						variant="primary"
+						@click="$emit('cancel-generation')">
+						<template #icon>
+							<StopIcon :size="20" />
+						</template>
+					</NcButton>
+					<template v-else>
+						<AudioRecorderWrapper v-if="audioChatAvailable"
+							ref="audioRecorder"
+							v-model:is-recording="isRecording"
+							:compact="true"
+							:disabled="disabled || !!chatContent"
+							@new-recording="onNewRecording" />
+						<NcButton v-if="!isRecording"
+							class="input-area__send"
+							:aria-label="submitBtnAriaText"
+							:title="submitBtnAriaText"
+							:disabled="disabled || isUploading || !chatContent.trim() || chatContentTooLong"
+							variant="primary"
+							@click="onSubmitText">
+							<template #icon>
+								<SendOutlineIcon :size="20" />
+							</template>
+						</NcButton>
 					</template>
-				</NcButton>
-				<AudioRecorderWrapper v-else
-					v-model:is-recording="isRecording"
-					:compact="true"
-					:disabled="disabled"
-					@new-recording="onNewRecording" />
+				</div>
 			</div>
 		</div>
 	</div>
@@ -120,7 +128,7 @@ import BellRingOutlineIcon from 'vue-material-design-icons/BellRingOutline.vue'
 import CloseIcon from 'vue-material-design-icons/Close.vue'
 import FolderPlusOutlineIcon from 'vue-material-design-icons/FolderPlusOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
-import SendIcon from 'vue-material-design-icons/Send.vue'
+import SendOutlineIcon from 'vue-material-design-icons/SendOutline.vue'
 import StopIcon from 'vue-material-design-icons/Stop.vue'
 import UploadOutlineIcon from 'vue-material-design-icons/UploadOutline.vue'
 
@@ -159,7 +167,7 @@ export default {
 		DocumentPreviews,
 		FolderPlusOutlineIcon,
 		PlusIcon,
-		SendIcon,
+		SendOutlineIcon,
 		StopIcon,
 		UploadOutlineIcon,
 		NcActionButton,
@@ -196,6 +204,10 @@ export default {
 			type: Boolean,
 			default: false,
 		},
+		isStartScreen: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: [
@@ -209,6 +221,7 @@ export default {
 	data() {
 		return {
 			placeholderText: t('assistant', 'Type a message…'),
+			startPlaceholderText: t('assistant', 'Ask AI or describe a task'),
 			thinkingText: t('assistant', 'Processing…'),
 			scheduledText: t('assistant', 'Waiting…'),
 			submitBtnAriaText: t('assistant', 'Submit'),
@@ -257,7 +270,7 @@ export default {
 						+ ((this.loading.taskPosition !== null && this.loading.taskPosition !== undefined)
 							? ' ' + t('assistant', 'Task position: {position}', { position: this.loading.taskPosition })
 							: '')
-				: this.placeholderText
+				: (this.isStartScreen ? this.startPlaceholderText : this.placeholderText)
 		},
 		notifyBtnTitle() {
 			return this.isNotifyEnabled
@@ -309,8 +322,11 @@ export default {
 		},
 		focus() {
 			this.$nextTick(() => {
-				this.$refs.richContenteditable.focus()
+				this.$refs.richContenteditable?.focus()
 			})
+		},
+		cancelRecording() {
+			this.$refs.audioRecorder?.cancel()
 		},
 		onNewRecording(blob) {
 			const url = generateOcsUrl('/apps/assistant/api/v1/input-file')
@@ -392,11 +408,21 @@ export default {
 
 	.rich-contenteditable__input {
 		// TODO or fix in nc/vue
-		padding-top: 4px !important;
-		padding-bottom: 4px !important;
+		padding: 4px 8px !important;
 
 		min-height: var(--default-clickable-area) !important;
 		line-height: 22px !important;
+		// the box around the text and the buttons has the border
+		border: none !important;
+		box-shadow: none !important;
+		outline: none !important;
+		background-color: transparent !important;
+
+		// the placeholder, otherwise cut off at the bottom
+		&::before {
+			height: 22px !important;
+			line-height: 22px !important;
+		}
 	}
 }
 
@@ -410,10 +436,35 @@ export default {
 	flex-direction: column;
 	gap: 4px;
 
+	&__box {
+		display: flex;
+		flex-direction: column;
+		padding: calc(var(--default-grid-baseline) * 1.5);
+		border: 1px solid var(--color-border-maxcontrast);
+		border-radius: var(--border-radius-container);
+		background-color: var(--color-main-background);
+		cursor: text;
+
+		&:hover {
+			border-color: var(--color-main-text);
+		}
+
+		// same focus style as the input fields of Nextcloud. The buttons have their own
+		&:has([contenteditable]:focus, textarea:focus) {
+			border-color: var(--color-main-text);
+			box-shadow: 0 0 0 1px var(--color-main-text);
+		}
+
+		&--start :deep(.rich-contenteditable__input) {
+			min-height: 58px !important;
+		}
+	}
+
 	&__row {
 		display: flex;
 		flex-direction: row;
-		align-items: end;
+		align-items: center;
+		justify-content: space-between;
 		gap: 4px;
 	}
 
@@ -429,11 +480,19 @@ export default {
 
 	&__button-box {
 		display: flex;
-		flex-direction: column;
-		justify-content: end;
+		align-items: center;
+		gap: calc(var(--default-grid-baseline) * 2);
+		margin-inline-start: auto;
+	}
 
-		&__button {
-			height: fit-content;
+	// the custom class lands on the NcButton root element
+	&__send {
+		// the colors of the Assistant, not available before Nextcloud 32
+		background-image: var(--color-element-assistant, none);
+		color: var(--color-primary-element-text);
+
+		&:hover:not(:disabled) {
+			filter: brightness(120%);
 		}
 	}
 

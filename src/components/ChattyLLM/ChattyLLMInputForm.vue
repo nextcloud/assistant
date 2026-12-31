@@ -3,30 +3,40 @@
   - SPDX-License-Identifier: AGPL-3.0-or-later
   -->
 <template>
-	<div class="container" @keydown="onKeydownCancelGeneration">
-		<NcAppNavigation>
-			<template #search>
+	<!-- eslint-disable vue/no-unused-refs -- "container" and "appNav" are used by the navAutoCollapse mixin -->
+	<div ref="container"
+		class="container"
+		:class="{ 'container--narrow': navCollapsed }"
+		@keydown.esc.capture="onKeydownCloseNav"
+		@keydown="onKeydownCancelGeneration">
+		<NcAppNavigation ref="appNav" :aria-label="t('assistant', 'Assistant')">
+			<template v-if="showSessionList" #search>
 				<NcAppNavigationSearch v-model="searchQuery"
-					:label="t('assistant', 'Search messages…')" />
+					:label="isAssignment ? t('assistant', 'Search in scheduled tasks') : t('assistant', 'Search in conversations')" />
 			</template>
-			<NcAppNavigationList>
-				<NcAppNavigationNew v-if="!isAssignment && !deletionMode"
-					:text="t('assistant', 'New conversation')"
-					variant="secondary"
-					@click="newSession">
-					<template #icon>
-						<PlusIcon :size="20" />
+			<MainNavigation :current="currentNavigationEntry"
+				:chat-available="chatAvailable"
+				:automations-available="automationsAvailable"
+				:workshop-available="workshopAvailable"
+				@new-conversation="onNewConversation"
+				@open-automations="onOpenPage('open-automations')"
+				@open-workshop="onOpenPage('open-workshop')" />
+			<slot v-if="!showSessionList" name="navigation" />
+			<template v-else>
+				<NcAppNavigationCaption is-heading
+					force-menu
+					:name="isAssignment ? t('assistant', 'Scheduled tasks') : t('assistant', 'Conversations')">
+					<template v-if="!isAssignment && !deletionMode && (displayedSessions?.length ?? 0) > 0" #actions>
+						<NcActionButton close-after-click @click="enterDeletionMode()">
+							<template #icon>
+								<CheckboxMultipleMarkedOutlineIcon :size="20" />
+							</template>
+							{{ t('assistant', 'Select conversations') }}
+						</NcActionButton>
 					</template>
-				</NcAppNavigationNew>
-				<NcButton v-if="!isAssignment && !deletionMode && (displayedSessions?.length ?? 0) > 0"
-					class="deletion-mode-button"
-					variant="secondary"
-					@click="enterDeletionMode()">
-					<template #icon>
-						<DeleteSweepOutlineIcon :size="20" />
-					</template>
-					{{ t('assistant', 'Delete multiple conversations') }}
-				</NcButton>
+				</NcAppNavigationCaption>
+			</template>
+			<div v-if="showSessionList" class="session-list">
 				<div v-if="deletionMode" class="deletion-mode-bar">
 					<div class="deletion-mode-bar__first-line">
 						<NcButton :disabled="loading.sessionsDelete"
@@ -73,56 +83,77 @@
 				<div v-else-if="sessions.length === 0" class="unloaded-sessions">
 					{{ isAssignment ? t('assistant', 'No scheduled tasks yet') : t('assistant', 'No conversations yet') }}
 				</div>
-				<NcAppNavigationItem
-					v-for="session in displayedSessions"
-					v-else
-					:key="'conversation' + session.id"
-					:active="deletionMode ? selectedSessionIds.includes(session.id) : session.id === active?.id"
-					:name="getSessionTitle(session)"
-					:title="getSessionTitle(session)"
-					:aria-description="getSessionTitle(session)"
-					:editable="false"
-					:inline-actions="1"
-					@click="deletionMode ? toggleSessionSelection(session.id) : onSessionSelect(session)">
-					<template v-if="isSearching" #counter>
-						<NcCounterBubble :count="searchMatchCounts[session.id]"
-							:title="n('assistant', '%n matching message', '%n matching messages', searchMatchCounts[session.id])" />
-					</template>
-					<template #actions>
-						<NcActionButton @click="openDeletionDialog([session.id])">
-							<template #icon>
-								<TrashCanOutlineIcon v-if="!loading.sessionsDelete" :size="20" />
-								<NcLoadingIcon v-else :size="20" />
-							</template>
-							{{ t('assistant', 'Delete') }}
-						</NcActionButton>
-					</template>
-				</NcAppNavigationItem>
-			</NcAppNavigationList>
-			<template v-if="agencyAvailable && !isAssignment" #footer>
-				<div class="agent-folders">
-					<NcButton variant="tertiary"
-						alignment="start"
-						wide
-						@click="openAgentFolder('skills')">
+				<NcAppNavigationList v-else :aria-label="isAssignment ? t('assistant', 'Scheduled tasks') : t('assistant', 'Conversations')">
+					<NcAppNavigationItem
+						v-for="session in displayedSessions"
+						:key="'conversation' + session.id"
+						:active="deletionMode ? selectedSessionIds.includes(session.id) : (page === 'conversation' && session.id === active?.id)"
+						:name="getSessionTitle(session)"
+						:title="getSessionTitle(session)"
+						:aria-description="getSessionTitle(session)"
+						:editable="false"
+						:inline-actions="1"
+						@click.prevent="deletionMode ? toggleSessionSelection(session.id) : onSessionClick(session)">
+						<template v-if="isSearching" #counter>
+							<NcCounterBubble :count="searchMatchCounts[session.id]"
+								:title="n('assistant', '%n matching message', '%n matching messages', searchMatchCounts[session.id])" />
+						</template>
+						<template #actions>
+							<NcActionButton @click="openDeletionDialog([session.id])">
+								<template #icon>
+									<TrashCanOutlineIcon v-if="!loading.sessionsDelete" :size="20" />
+									<NcLoadingIcon v-else :size="20" />
+								</template>
+								{{ t('assistant', 'Delete') }}
+							</NcActionButton>
+						</template>
+					</NcAppNavigationItem>
+				</NcAppNavigationList>
+			</div>
+			<template #footer>
+				<NcAppNavigationList class="navigation-footer" :aria-label="t('assistant', 'Settings')">
+					<NcAppNavigationItem v-if="chatAvailable && agencyAvailable"
+						:name="t('assistant', 'Skills')"
+						:title="t('assistant', 'Skills (opens in a new tab)')"
+						@click.prevent="openAgentFolder('skills')">
 						<template #icon>
 							<LightbulbOutlineIcon :size="20" />
 						</template>
-						{{ t('assistant', 'Skills') }}
-					</NcButton>
-					<NcButton variant="tertiary"
-						alignment="start"
-						wide
-						@click="openAgentFolder('memories')">
-						<template #icon>
-							<MemoryIcon :size="20" />
+						<template #counter>
+							<ArrowTopRightIcon :size="16" />
 						</template>
-						{{ t('assistant', 'Memories') }}
-					</NcButton>
-				</div>
+					</NcAppNavigationItem>
+					<NcAppNavigationItem v-if="chatAvailable && agencyAvailable"
+						:name="t('assistant', 'Memories')"
+						:title="t('assistant', 'Memories (opens in a new tab)')"
+						@click.prevent="openAgentFolder('memories')">
+						<template #icon>
+							<HeadCogOutlineIcon :size="20" />
+						</template>
+						<template #counter>
+							<ArrowTopRightIcon :size="16" />
+						</template>
+					</NcAppNavigationItem>
+					<NcAppNavigationItem :name="t('assistant', 'Settings')"
+						:title="t('assistant', 'Settings (opens in a new tab)')"
+						@click.prevent="openSettings">
+						<template #icon>
+							<CogOutlineIcon :size="20" />
+						</template>
+						<template #counter>
+							<ArrowTopRightIcon :size="16" />
+						</template>
+					</NcAppNavigationItem>
+				</NcAppNavigationList>
 			</template>
 		</NcAppNavigation>
-		<NcAppContent class="session-area">
+		<div class="navigation-backdrop" @click="setNavOpen(false)" />
+		<slot v-if="page !== 'conversation'" />
+		<!-- only hidden, so that a running answer and a draft are still there when coming back -->
+		<NcAppContent v-if="chatAvailable"
+			v-show="page === 'conversation'"
+			class="session-area"
+			:class="{ 'session-area--start': isStartScreen }">
 			<div class="session-area__top-bar">
 				<div class="session-area__top-bar__main">
 					<div class="session-area__top-bar__title">
@@ -249,7 +280,7 @@
 						</NcButton>
 					</template>
 				</NoSession>
-				<WelcomeScreen v-else-if="!isAssignment && (active == null || (!loading.initialMessages && (messages?.length ?? 0) === 0))"
+				<WelcomeScreen v-else-if="isStartScreen"
 					:agency-available="agencyAvailable"
 					@select="onSuggestionSelect" />
 				<div v-else
@@ -289,15 +320,21 @@
 						</NcButton>
 					</div>
 				</div>
+				<AgencyConfirmation v-if="hasActionsToConfirm"
+					ref="agencyConfirmation"
+					:actions="active.sessionAgencyPendingActions"
+					:is-assignment="isAssignment"
+					class="session-area__agency-confirmation"
+					@change-request="$refs.inputComponent?.focus()"
+					@confirm="onAgencyAnswer(true)"
+					@reject="onAgencyAnswer(false)" />
 			</div>
-			<AgencyConfirmation v-if="active?.sessionAgencyPendingActions && active?.agencyAnswered === false"
-				:actions="active?.sessionAgencyPendingActions"
-				:is-assignment="isAssignment"
-				class="session-area__agency-confirmation"
-				@confirm="onAgencyAnswer(true)"
-				@reject="onAgencyAnswer(false)" />
-			<p class="session-area__disclaimer">
-				{{ t('assistant', 'Output shown here is generated by AI. Make sure to always double-check.') }}
+			<!-- always there, as screen readers only announce changes of a region they know -->
+			<p class="hidden-visually" role="status">
+				<!-- the key makes it a new text, and thus announced, when switching between conversations that both wait -->
+				<span v-if="hasActionsToConfirm" :key="active.id">
+					{{ t('assistant', 'The Assistant needs your confirmation before it continues.') }}
+				</span>
 			</p>
 			<p v-if="chatContent?.length > 64_000"
 				class="session-area__disclaimer">
@@ -308,11 +345,15 @@
 				v-model:chat-content="chatContent"
 				class="session-area__input-area"
 				:loading="loading"
+				:is-start-screen="isStartScreen"
 				:is-notify-enabled="isNotifyEnabled"
 				@submit="handleSubmit"
 				@submit-audio="handleSubmitAudio"
 				@background-notify="onBackgroundNotify"
 				@cancel-generation="cancelGeneration" />
+			<p class="session-area__disclaimer">
+				{{ t('assistant', 'AI can make mistakes. Always double-check the output.') }}
+			</p>
 		</NcAppContent>
 		<NcDialog :key="deletionDialogKey"
 			v-model:open="deletionDialogOpen"
@@ -341,12 +382,14 @@
 
 <script>
 import { markRaw } from 'vue'
+import ArrowTopRightIcon from 'vue-material-design-icons/ArrowTopRight.vue'
 import AutoFixIcon from 'vue-material-design-icons/AutoFix.vue'
 import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
+import CheckboxMultipleMarkedOutlineIcon from 'vue-material-design-icons/CheckboxMultipleMarkedOutline.vue'
+import CogOutlineIcon from 'vue-material-design-icons/CogOutline.vue'
+import HeadCogOutlineIcon from 'vue-material-design-icons/HeadCogOutline.vue'
 import PencilOutlineIcon from 'vue-material-design-icons/PencilOutline.vue'
-import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import TrashCanOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
-import DeleteSweepOutlineIcon from 'vue-material-design-icons/DeleteSweepOutline.vue'
 import FileExportOutlineIcon from 'vue-material-design-icons/FileExportOutline.vue'
 import DownloadOutlineIcon from 'vue-material-design-icons/DownloadOutline.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
@@ -359,9 +402,9 @@ import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcAppContent from '@nextcloud/vue/components/NcAppContent'
 import NcAppNavigation from '@nextcloud/vue/components/NcAppNavigation'
+import NcAppNavigationCaption from '@nextcloud/vue/components/NcAppNavigationCaption'
 import NcAppNavigationItem from '@nextcloud/vue/components/NcAppNavigationItem'
 import NcAppNavigationList from '@nextcloud/vue/components/NcAppNavigationList'
-import NcAppNavigationNew from '@nextcloud/vue/components/NcAppNavigationNew'
 import NcAppNavigationSearch from '@nextcloud/vue/components/NcAppNavigationSearch'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCounterBubble from '@nextcloud/vue/components/NcCounterBubble'
@@ -371,6 +414,7 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import ConversationBox from './ConversationBox.vue'
 import EditableTextField from './EditableTextField.vue'
 import InputArea from './InputArea.vue'
+import MainNavigation from '../MainNavigation.vue'
 import NoSession from './NoSession.vue'
 import WelcomeScreen from './WelcomeScreen.vue'
 import AgencyConfirmation from './AgencyConfirmation.vue'
@@ -404,8 +448,8 @@ const getChatURL = (endpoint) => generateOcsUrl('/apps/assistant/chat' + endpoin
 // how long the generation poll goes on while its requests keep failing temporarily
 const GENERATION_POLL_FAILURE_LIMIT = 5 * 60 * 1000
 const GENERATION_POLL_REQUEST_TIMEOUT = 30 * 1000
-// user config keys storing the last opened session, per mode
-const lastSessionConfigKey = (isAssignment) => isAssignment ? 'last_assignment_session_id' : 'last_chat_session_id'
+// user config key storing the last opened scheduled task, the chat always opens with the start screen
+const LAST_SESSION_CONFIG_KEY = 'last_assignment_session_id'
 const SEARCH_DEBOUNCE_DELAY = 300
 // same as ChatService::MIN_SEARCH_QUERY_LENGTH
 const SEARCH_MIN_QUERY_LENGTH = 3
@@ -422,15 +466,17 @@ export default {
 	components: {
 		BellOutlineIcon,
 		AgencyConfirmation,
+		ArrowTopRightIcon,
 		AutoFixIcon,
+		CheckboxMultipleMarkedOutlineIcon,
+		CogOutlineIcon,
+		HeadCogOutlineIcon,
 		TrashCanOutlineIcon,
-		DeleteSweepOutlineIcon,
 		FileExportOutlineIcon,
 		DownloadOutlineIcon,
 		ContentCopyIcon,
 		ForumOutlineIcon,
 		PencilOutlineIcon,
-		PlusIcon,
 		MemoryIcon,
 		LightbulbOutlineIcon,
 		TimerOutlineIcon,
@@ -439,9 +485,9 @@ export default {
 		NcActions,
 		NcAppContent,
 		NcAppNavigation,
+		NcAppNavigationCaption,
 		NcAppNavigationItem,
 		NcAppNavigationList,
-		NcAppNavigationNew,
 		NcAppNavigationSearch,
 		NcButton,
 		NcCounterBubble,
@@ -451,6 +497,7 @@ export default {
 		ConversationBox,
 		EditableTextField,
 		InputArea,
+		MainNavigation,
 		NoSession,
 		SendToTalkDialog,
 		WelcomeScreen,
@@ -463,17 +510,40 @@ export default {
 			type: Boolean,
 			required: true,
 		},
+		/**
+		 * What is shown next to the navigation: 'conversation' (chat or scheduled task),
+		 * 'workshop' (the default slot, next to the conversations)
+		 * or 'tool' (the default slot, next to the "navigation" slot)
+		 */
+		page: {
+			type: String,
+			default: 'conversation',
+		},
+		chatAvailable: {
+			type: Boolean,
+			default: true,
+		},
+		automationsAvailable: {
+			type: Boolean,
+			default: false,
+		},
+		workshopAvailable: {
+			type: Boolean,
+			default: false,
+		},
 	},
 
 	emits: [
 		'open-chat',
+		'open-automations',
+		'open-workshop',
 	],
 
 	data: () => {
 		return {
 			// { id: number, title: string, user_id: string, timestamp: number }
 			active: null,
-			// ID of the last opened session as stored in the user config
+			// ID of the last opened scheduled task session as stored in the user config
 			lastSessionId: null,
 			// config key -> latest session ID to store, while a write for that key is running
 			lastSessionIdWrites: new Map(),
@@ -484,6 +554,8 @@ export default {
 			deletionMode: false,
 			selectedSessionIds: [],
 			chatContent: '',
+			// the user asked for the start screen, do not open the last session instead
+			newConversationRequested: false,
 			// session to open once the chat replaces the scheduled tasks view
 			pendingChatSessionId: null,
 			chatAboutMessageId: null,
@@ -562,6 +634,27 @@ export default {
 	},
 
 	computed: {
+		// identifies the open page, see the watcher
+		pageKey() {
+			return this.isAssignment + '|' + this.page
+		},
+		showSessionList() {
+			return this.chatAvailable && this.page !== 'tool'
+		},
+		isStartScreen() {
+			return !this.isAssignment
+				&& !this.loading.newSession
+				&& (this.active === null || (!this.loading.initialMessages && (this.messages?.length ?? 0) === 0))
+		},
+		currentNavigationEntry() {
+			if (this.page !== 'conversation') {
+				return 'workshop'
+			}
+			if (this.isAssignment) {
+				return 'automations'
+			}
+			return this.active === null ? 'new' : null
+		},
 		deletionDialogOpen: {
 			get() {
 				return this.sessionIdsToDelete !== null
@@ -641,6 +734,10 @@ export default {
 			return this.isAssignment && !!this.assignmentDetails?.id && this.active?.assignment_id === this.assignmentDetails.id
 		},
 
+		hasActionsToConfirm() {
+			return !!this.active?.sessionAgencyPendingActions && this.active.agencyAnswered === false
+		},
+
 		rrule() {
 			const raw = this.assignmentDetails?.recurrence ?? ''
 			if (raw === '') {
@@ -692,6 +789,7 @@ export default {
 			}
 
 			if (this.active !== null) {
+				this.newConversationRequested = false
 				this.saveLastSessionId(this.active.id)
 			}
 
@@ -717,19 +815,44 @@ export default {
 			// start polling in case a message is currently being generated
 			this.checkSession(this.active.id, this.isAssignment)
 		},
+		hasActionsToConfirm(hasActions) {
+			// a conversation opened from the search stays at the match
+			const showsSearchMatch = this.isSearching && this.searchLastMatchIds[this.active?.id] !== undefined
+			if (hasActions && !showsSearchMatch) {
+				this.$nextTick(this.scrollToAgencyConfirmation)
+			}
+		},
+		streamingMessage(message) {
+			// the final message replaces the streamed one after the card is shown, which moves the card
+			if (message === null) {
+				this.$nextTick(this.scrollToAgencyConfirmation)
+			}
+		},
 		searchQuery() {
 			this.scheduleSearch()
 		},
 		highlightText() {
 			this.updateSearchHighlight()
 		},
-		async isAssignment() {
-			this.searchQuery = ''
-			this.active = null
-			clearTimeout(this.pollCheckSessionTimeout)
-			const sessionId = this.isAssignment ? null : this.pendingChatSessionId
-			this.pendingChatSessionId = null
-			await this.fetchSessionsAndRestoreLast(sessionId)
+		async pageKey(newKey, oldKey) {
+			const isOtherList = newKey.split('|')[0] !== oldKey.split('|')[0]
+			if (isOtherList) {
+				this.searchQuery = ''
+				this.exitDeletionMode()
+				this.active = null
+				this.sessions = null
+				clearTimeout(this.pollCheckSessionTimeout)
+			}
+			await this.loadSessions()
+		},
+		page(page) {
+			if (page !== 'conversation') {
+				// the chat is only hidden, the microphone must not stay on without a visible way to stop it
+				this.$refs.inputComponent?.cancelRecording()
+			} else if (this.missedScroll) {
+				this.missedScroll = false
+				this.scrollToLastMessage()
+			}
 		},
 		deletionMode(enabled) {
 			if (enabled) {
@@ -743,6 +866,8 @@ export default {
 	created() {
 		// not reactive, see updateSearchHighlight
 		this.highlightObserver = null
+		// not reactive, whether something to scroll to arrived while the chat was hidden
+		this.missedScroll = false
 	},
 
 	beforeUnmount() {
@@ -770,10 +895,56 @@ export default {
 
 	async mounted() {
 		const urlSessionId = parseInt(new URLSearchParams(window.location.search).get('sessionId'), 10)
-		await this.fetchSessionsAndRestoreLast(Number.isFinite(urlSessionId) ? urlSessionId : null)
+		await this.loadSessions(Number.isFinite(urlSessionId) ? urlSessionId : null)
 	},
 
 	methods: {
+		/**
+		 * Load the list of sessions if the open page needs it and does not have it yet
+		 *
+		 * @param {number|null} preferredSessionId session to open instead of the last one
+		 */
+		async loadSessions(preferredSessionId = null) {
+			if (!this.showSessionList || this.sessions !== null) {
+				return
+			}
+			if (this.page !== 'conversation' || this.newConversationRequested) {
+				await this.fetchSessions()
+				return
+			}
+			const sessionId = this.isAssignment ? preferredSessionId : (preferredSessionId ?? this.pendingChatSessionId)
+			this.pendingChatSessionId = null
+			await this.fetchSessionsAndRestoreLast(sessionId)
+		},
+		onOpenPage(event) {
+			this.newConversationRequested = false
+			this.$emit(event)
+			this.closeNavIfNarrow()
+		},
+		onNewConversation() {
+			this.exitDeletionMode()
+			this.searchQuery = ''
+			this.newConversationRequested = true
+			// the conversation itself is created with the first message
+			if (this.page !== 'conversation' || this.isAssignment) {
+				this.$emit('open-chat')
+			}
+			if (!this.isAssignment) {
+				this.active = null
+			}
+			this.closeNavIfNarrow()
+			this.$nextTick(() => this.$refs.inputComponent?.focus())
+		},
+		onSessionClick(session) {
+			if (this.page !== 'conversation') {
+				this.$emit('open-chat')
+			}
+			this.onSessionSelect(session)
+			this.closeNavIfNarrow()
+		},
+		openSettings() {
+			window.open(generateUrl('/settings/user/ai'), '_blank', 'noopener')
+		},
 		onSuggestionSelect(message) {
 			this.chatContent = message
 			this.$nextTick(() => {
@@ -906,9 +1077,9 @@ export default {
 		},
 		focusOnInputField() {
 			this.$nextTick(() => {
-				this.$refs.inputComponent.focus()
-				if (!this.isAssignment) {
-					this.$refs.inputComponent.focus()
+				// scheduled tasks have no input field, and it is hidden behind other pages
+				if (this.page === 'conversation') {
+					this.$refs.inputComponent?.focus()
 				}
 			})
 		},
@@ -920,14 +1091,28 @@ export default {
 			if (this.messages === null) {
 				return
 			}
+			if (this.page !== 'conversation') {
+				this.missedScroll = true
+				return
+			}
 
 			this.$nextTick(() => {
 				const lastIdx = this.messages.length - 1
 				document.querySelector('#message' + lastIdx)?.scrollIntoView()
 				document.querySelector('#message-streaming')?.scrollIntoView()
 				document.querySelector('#message-placeholder')?.scrollIntoView()
+				this.scrollToAgencyConfirmation()
 			})
 			this.focusOnInputField()
+		},
+		scrollToAgencyConfirmation() {
+			if (this.page !== 'conversation') {
+				this.missedScroll ||= this.hasActionsToConfirm
+				return
+			}
+			// the Assistant waits for it, so it must not stay unnoticed below the visible messages;
+			// a card that does not fit is shown from its beginning
+			this.$refs.agencyConfirmation?.$el.scrollIntoView({ block: 'nearest' })
 		},
 		/**
 		 * Load older messages until the given one is loaded, then scroll to it.
@@ -965,6 +1150,10 @@ export default {
 				return
 			}
 			if (this.userScrolled) {
+				return
+			}
+			if (this.page !== 'conversation') {
+				this.missedScroll = true
 				return
 			}
 
@@ -1056,6 +1245,10 @@ export default {
 			if (this.active === null) {
 				await this.newSession()
 			}
+			// it could not be created or opened, the draft stays
+			if (this.active === null) {
+				return
+			}
 
 			// sending a message if there are pending actions means the user rejected the actions
 			// so we can consider the agency confirmation answered
@@ -1078,6 +1271,10 @@ export default {
 
 			if (this.active === null) {
 				await this.newSession()
+			}
+			// it could not be created or opened, the draft stays
+			if (this.active === null) {
+				return
 			}
 
 			// sending a message if there are pending actions means the user rejected the actions
@@ -1283,12 +1480,21 @@ export default {
 			this.exitDeletionMode()
 		},
 
+		onKeydownCloseNav(event) {
+			// on a narrow page the navigation covers the page, so it goes first
+			if (!this.navCollapsed || !this.isNavOpen() || this.deletionMode || this.sessionIdsToDelete !== null) {
+				return
+			}
+			event.stopPropagation()
+			this.setNavOpen(false)
+			this.$refs.appNav.$el.querySelector('button.app-navigation-toggle')?.focus()
+		},
 		onKeydownCancelGeneration(event) {
 			// listener on the component root: only key presses from inside the
 			// form reach it, focus elsewhere belongs to the host page.
 			// assignment view has no stop control: keep its scheduled tasks away
 			// from the chat Escape cancel and let the key reach the host page
-			if (event.key !== 'Escape' || this.isAssignment || this.deletionMode || this.sessionIdsToDelete !== null) {
+			if (event.key !== 'Escape' || this.page !== 'conversation' || this.isAssignment || this.deletionMode || this.sessionIdsToDelete !== null) {
 				return
 			}
 			// idle form: the key belongs to the host page, nothing to consume
@@ -1519,7 +1725,7 @@ export default {
 			const isAssignment = this.isAssignment
 			const chatContent = this.chatContent
 			const [lastSessionId, sessions] = await Promise.all([
-				this.fetchLastSessionId(isAssignment),
+				isAssignment ? this.fetchLastSessionId() : null,
 				this.fetchSessions(),
 			])
 			// the fetch failed or got superseded
@@ -1527,7 +1733,7 @@ export default {
 				return
 			}
 			// a session got opened or created in the meantime, it is the last session now
-			if (this.active !== null || this.loading.newSession) {
+			if (this.active !== null || this.loading.newSession || this.newConversationRequested || this.page !== 'conversation') {
 				return
 			}
 			this.lastSessionId = lastSessionId
@@ -1548,10 +1754,10 @@ export default {
 			}
 		},
 
-		async fetchLastSessionId(isAssignment) {
+		async fetchLastSessionId() {
 			try {
 				const response = await axios.get(generateUrl('/apps/assistant/config'), {
-					params: { key: lastSessionConfigKey(isAssignment) },
+					params: { key: LAST_SESSION_CONFIG_KEY },
 				})
 				const sessionId = parseInt(response.data, 10)
 				return Number.isFinite(sessionId) ? sessionId : null
@@ -1562,11 +1768,11 @@ export default {
 		},
 
 		async saveLastSessionId(sessionId) {
-			if (this.lastSessionId === sessionId) {
+			if (!this.isAssignment || this.lastSessionId === sessionId) {
 				return
 			}
 			this.lastSessionId = sessionId
-			const key = lastSessionConfigKey(this.isAssignment)
+			const key = LAST_SESSION_CONFIG_KEY
 			const writeRunning = this.lastSessionIdWrites.has(key)
 			this.lastSessionIdWrites.set(key, sessionId)
 			// one write per key at a time so they cannot be applied out of order,
@@ -1753,8 +1959,19 @@ export default {
 					throw new Error(t('assistant', 'Invalid response received for a new conversation request'))
 				}
 
-				this.sessions.unshift(session)
-				this.active = session
+				if (this.sessions === null && !this.isAssignment) {
+					// the list is still loading: load it again to have the new session in it
+					await this.fetchSessions()
+				}
+				if (this.sessions === null || this.isAssignment) {
+					// the user opened another list in the meantime
+					this.loading.newSession = false
+					return
+				}
+				if (!this.sessions.some(s => s.id === session.id)) {
+					this.sessions.unshift(session)
+				}
+				this.active = this.sessions.find(s => s.id === session.id)
 				// a new conversation has no messages, so an active search would hide it from the list
 				this.searchQuery = ''
 				// newSession loading is reset in the active watcher
@@ -2482,6 +2699,11 @@ export default {
 
 <style lang="scss" scoped>
 .container {
+	// messages, input field and start screen share one column
+	--assistant-column-width: 648px;
+	--assistant-navigation-background: color-mix(in srgb, var(--color-primary-element-light) 45%, var(--color-main-background));
+	position: relative;
+	isolation: isolate;
 	display: flex;
 	align-items: stretch;
 	flex: 1 1 auto;
@@ -2490,15 +2712,11 @@ export default {
 	min-height: 0;
 	overflow: hidden;
 
-	:deep(.app-navigation-new) {
-		padding: 0;
-	}
-
 	.search-status {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 4px 8px;
+		padding: 4px 16px;
 		color: var(--color-text-maxcontrast);
 	}
 
@@ -2507,27 +2725,53 @@ export default {
 		justify-content: center;
 		align-items: center;
 		gap: 1em;
-		font-weight: bold;
 		padding: 1em;
-		height: 100%;
+		color: var(--color-text-maxcontrast);
 	}
 
-	.deletion-mode-button {
-		width: 100%;
-	}
-
-	.agent-folders {
+	// only the list scrolls, the entries above and below it stay in reach.
+	// If there is no room for that, everything between search and footer scrolls
+	:deep(.app-navigation__body) {
 		display: flex;
 		flex-direction: column;
-		gap: var(--default-grid-baseline);
-		padding: var(--app-navigation-padding);
+
+		> * {
+			flex: 0 0 auto;
+		}
+	}
+
+	.session-list {
+		flex: 1 1 0 !important;
+		min-height: 160px;
+		overflow: hidden auto;
+	}
+
+	// conversations have no icon
+	.session-list :deep(.app-navigation-entry-link) {
+		padding-inline-start: calc(var(--default-grid-baseline) * 2);
+
+		.app-navigation-entry-icon {
+			display: none;
+		}
+	}
+
+	.navigation-footer {
+		flex: 0 0 auto;
+		height: auto;
+		border-top: 1px solid var(--color-border);
 	}
 
 	.deletion-mode-bar {
 		display: flex;
 		flex-direction: column;
 		gap: var(--default-grid-baseline);
-		padding: 0;
+		padding: calc(var(--default-grid-baseline) * 2);
+		// stays in reach while the list is scrolled
+		position: sticky;
+		top: 0;
+		// above the entries of the list, which are at 100
+		z-index: 101;
+		background-color: var(--assistant-navigation-background);
 
 		&__first-line {
 			display: flex;
@@ -2545,98 +2789,30 @@ export default {
 	}
 
 	:deep(.app-navigation) {
-		--app-navigation-max-width: calc(100vw - (var(--app-navigation-padding) + 24px + var(--default-grid-baseline)));
-		background-color: var(--color-primary-element-light);
-		color: var(--color-primary-element-light-text);
-		border-radius: var(--border-radius-large);
 		flex: 0 0 auto;
 		height: 100%;
 		min-height: 0;
-		overflow: visible;
-
-		@media only screen and (max-width: 1024px) {
-			position: relative !important;
-		}
-
-		.app-navigation-toggle-wrapper {
-			margin-right: -49px !important;
-			top: var(--default-grid-baseline);
-		}
+		background-color: var(--assistant-navigation-background);
 	}
 
-	:deep(.app-navigation--closed) {
-		.app-navigation-toggle-wrapper {
-			margin-right: -33px !important;
-		}
+	.navigation-backdrop {
+		display: none;
 	}
 
-	:deep(.app-navigation--closed ~ .session-area) {
-		.session-area__chat-area, .session-area__input-area {
-			padding-left: 0 !important;
-		}
-		.session-area__top-bar {
-			padding-left: 36px !important;
-		}
-	}
-
-	:deep(.app-navigation-list) {
-		padding: var(--default-grid-baseline) !important;
-		box-sizing: border-box;
-		height: 100%;
-		min-height: 0;
-		overflow-y: auto;
-		overflow-x: hidden;
-
-		.app-navigation-input-confirm > form {
-			align-items: center;
-			height: var(--default-clickable-area);
-
-			> button {
-				scale: calc(36/44);
-			}
+	// not enough room next to each other: the navigation lies on top of the page
+	&--narrow {
+		:deep(.app-navigation) {
+			--app-navigation-max-width: calc(100% - var(--default-clickable-area) - var(--default-grid-baseline) * 4);
+			position: absolute;
 		}
 
-		.app-navigation-entry-wrapper .app-navigation-entry-link {
-			.app-navigation-entry-icon {
-				display: none;
-			}
-			.app-navigation-entry__name {
-				margin-left: 16px;
-			}
-		}
-
-		.app-navigation-entry {
-			&-link {
-				padding-right: 0.3em;
-			}
-
-			&.active {
-				font-weight: bold;
-
-				&:hover {
-					background-color: var(--color-primary-element) !important;
-				}
-			}
-
-			&:hover {
-				background-color: var(--color-primary-element-light-hover);
-			}
-
-			.app-navigation-entry-button {
-				border: none !important;
-				padding-right: 0 !important;
-
-				> span {
-					font-size: 100% !important;
-					padding-left: 0;
-				}
-			}
-
-			.editingContainer {
-				margin: 0 !important;
-				width: 100% !important;
-				padding-left: 24px;
-			}
+		:deep(.app-navigation:not(.app-navigation--closed)) + .navigation-backdrop {
+			display: block;
+			position: absolute;
+			inset: 0;
+			// below the navigation, which is at 1400 on phones
+			z-index: 1300;
+			background-color: var(--color-backdrop, rgba(0, 0, 0, .5));
 		}
 	}
 
@@ -2663,16 +2839,13 @@ export default {
 			top: 0;
 			min-height: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 2);
 			box-sizing: border-box;
-			border-bottom: 1px solid var(--color-border);
-			padding-left: 52px;
-			padding-right: 0.5em;
-			padding-top: var(--default-grid-baseline);
-			padding-bottom: var(--default-grid-baseline);
+			// leaves room for the button that opens the navigation
+			padding: calc(var(--default-grid-baseline) * 2);
+			padding-inline-start: calc(var(--default-clickable-area) + var(--default-grid-baseline) * 4);
 			font-weight: bold;
 			background-color: var(--color-main-background);
 
 			&__main {
-				margin-top: calc(var(--default-grid-baseline) * -1);
 				display: flex;
 				flex: 1;
 				flex-direction: column;
@@ -2722,26 +2895,35 @@ export default {
 			}
 		}
 
-		&__chat-area, &__input-area {
-			padding-left: 1em;
+		// one readable column in the middle of the page, while the whole page scrolls
+		&__chat-area > *, &__input-area {
+			box-sizing: border-box;
+			width: 100%;
+			max-width: var(--assistant-column-width);
+			margin-inline: auto;
+		}
+
+		&__input-area {
+			flex-shrink: 0;
+			width: calc(100% - 2em);
+			margin-block-start: calc(var(--default-grid-baseline) * 2);
+		}
+
+		&__agency-confirmation {
+			flex-shrink: 0;
+			margin-top: 1em;
+			// keeps the border visible when the card is scrolled into view
+			scroll-margin: 1em;
 		}
 
 		&__disclaimer {
 			align-self: center;
-			color: var(--color-text-lighter);
-			margin: 0.5em 0;
+			padding: 0 1em;
+			margin: calc(var(--default-grid-baseline) * 2) 0;
+			color: var(--color-text-maxcontrast);
+			font-size: var(--font-size-small, 13px);
+			text-align: center;
 		}
-
-		&__agency-confirmation {
-			margin-left: 1em;
-		}
-
-		&__input-area {
-			position: sticky;
-			bottom: 0;
-			flex-shrink: 0;
-		}
-
 	}
 }
 </style>

@@ -34,8 +34,6 @@
     "Due date" : "Fecha de vencimiento",
     "Start date" : "Fecha de inicio",
     "Name" : "Nombre",
-    "Group" : "Grupo",
-    "Unknown" : "Desconocido",
     "Cancel" : "Cancel",
     "Deselect all" : "Deseleccionar todo",
     "Select all" : "Seleccionar todo",
@@ -47,13 +45,6 @@
     "Choose" : "Seleccionar",
     "No file selected" : "No se ha seleccionado algún archivo",
     "Send" : "Enviar",
-    "Calendar" : "Calendario",
-    "Files" : "Archivo",
-    "Tasks" : "Tareas",
-    "Weather" : "Clima",
-    "Travel" : "Viajes",
-    "Images" : "Imágenes",
-    "Write" : "Escribir",
     "URL" : "URL",
     "Save" : "Save",
     "Folder name" : "Nombre de la carpeta",
@@ -64,9 +55,12 @@
     "Failed" : "Falló",
     "Scheduled" : "Programado",
     "Advanced" : "Avanzado",
+    "Group" : "Grupo",
     "Hourly" : "Cada hora",
     "Daily" : "Diariamente",
     "Weekly" : "Semanalmente",
-    "second" : "segundo"
+    "second" : "segundo",
+    "Images" : "Imágenes",
+    "Files" : "Archivo"
 },"pluralForm" :"nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

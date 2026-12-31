@@ -179,6 +179,15 @@ for (const [icon, toolIds] of GROUP_ICONS) {
 }
 
 /**
+ * @param {string} toolId The tool ID, for example "some_new_tool"
+ * @return {string} The tool ID as words, for example "Some new tool"
+ */
+function toWords(toolId) {
+	const words = toolId.replace(/[_\s]+/g, ' ').trim()
+	return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/**
  * Get the icon and the label of a tool the agent used
  *
  * @param {string} toolId The tool ID as reported by the agent
@@ -211,5 +220,6 @@ export function getToolStep(toolId, sourceNames) {
 			: t('assistant', 'Search {provider}', { provider }, undefined, { escape: false })
 		return { id: toolId, icon: SearchSvg, label }
 	}
-	return { id: toolId, icon: BuildSvg, label: toolId }
+	// a tool this version does not know yet: show its technical name in a readable way
+	return { id: toolId, icon: BuildSvg, label: toWords(toolId) }
 }
