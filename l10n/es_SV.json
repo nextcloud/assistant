@@ -34,12 +34,11 @@
     "Due date" : "Fecha de vencimiento",
     "Start date" : "Fecha de inicio",
     "Name" : "Nombre",
-    "Details" : "Detalles",
-    "Unknown" : "Desconocido",
     "Cancel" : "Cancel",
     "Deselect all" : "Deseleccionar todo",
     "Select all" : "Seleccionar todo",
     "Export" : "Exportar",
+    "Conversations" : "Conversaciones",
     "Delete" : "Borrar",
     "Submit" : "Enviar",
     "Dismiss" : "Descartar",
@@ -47,14 +46,6 @@
     "Choose" : "Seleccionar",
     "No file selected" : "No se ha seleccionado algún archivo",
     "Send" : "Enviar",
-    "Calendar" : "Calendario",
-    "Files" : "Archivo",
-    "Tasks" : "Tareas",
-    "Weather" : "Clima",
-    "Travel" : "Viajes",
-    "Audio" : "Audio",
-    "Images" : "Imágenes",
-    "Write" : "Escribir",
     "URL" : "URL",
     "Value" : "Valor",
     "Save" : "Save",
@@ -66,6 +57,8 @@
     "Advanced" : "Avanzado",
     "Hourly" : "Cada hora",
     "Daily" : "Diariamente",
-    "Weekly" : "Semanalmente"
+    "Weekly" : "Semanalmente",
+    "Images" : "Imágenes",
+    "Files" : "Archivo"
 },"pluralForm" :"nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

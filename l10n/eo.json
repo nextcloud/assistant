@@ -33,9 +33,7 @@
     "Due date" : "Limdato",
     "Start date" : "Komencdato",
     "Name" : "Nomo",
-    "Details" : "Detaloj",
-    "Group" : "Grupo",
-    "Unknown" : "Nekonata",
+    "Less" : "Malpli",
     "Cancel" : "Cancel",
     "Deselect all" : "Malelekti ĉion",
     "Select all" : "Elekti ĉion",
@@ -46,13 +44,6 @@
     "Choose" : "Elekti",
     "No file selected" : "Neniu dosiero elektita",
     "Send" : "Sendi",
-    "Calendar" : "Kalendaro",
-    "Tasks" : "Taskoj",
-    "Weather" : "Vetero",
-    "Travel" : "Vojaĝoj",
-    "Audio" : "Sonaĵo",
-    "Images" : "Bildoj",
-    "Write" : "Skribi",
     "URL" : "Retadreso",
     "Save" : "Save",
     "Folder name" : "Dosierujnomo",
@@ -62,6 +53,7 @@
     "Cancelled" : "Nuligita",
     "Running" : "Kuras",
     "Advanced" : "Progresinta",
+    "Group" : "Grupo",
     "Hourly" : "Ĉiuhore",
     "Daily" : "Ĉiutage",
     "Weekly" : "Ĉiusemajne",
@@ -71,6 +63,6 @@
     "fourth" : "Kvara",
     "fifth" : "Kvina",
     "last" : "Lasta",
-    "Less" : "Malpli"
+    "Images" : "Bildoj"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"
 }
