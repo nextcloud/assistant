@@ -347,9 +347,16 @@ class Assignment extends Entity implements \JsonSerializable {
 	 * Evaluates the recurrence rule and checks if a run is due
 	 */
 	public function isDueToRun(\DateTimeImmutable $now): bool {
+		return $this->getDueRun($now) !== null;
+	}
+
+	/**
+	 * @return int|null The time of the first run that is due, null if there is none
+	 */
+	public function getDueRun(\DateTimeImmutable $now): ?int {
 		if (trim($this->getRecurrence()) === '') {
 			// runs once, at the start
-			return $this->getLastRunAt() === 0 && $this->getStartsAt() <= $now->getTimestamp();
+			return $this->getLastRunAt() === 0 && $this->getStartsAt() <= $now->getTimestamp() ? $this->getStartsAt() : null;
 		}
 		try {
 			$start = self::startDate($this->getStartsAt(), $this->getTimezone());
@@ -363,16 +370,48 @@ class Assignment extends Entity implements \JsonSerializable {
 				? $rule->getOccurrencesAfter(new \DateTime('@' . $this->getLastRunAt()), false, 1)
 				: $rule->getOccurrencesAfter($start, true, 1);
 			if ($next === []) {
-				return false;
+				return null;
 			}
 			$nextRecurrence = $next[0];
 			$isDue = $nextRecurrence->getTimestamp() <= $now->getTimestamp() && $nextRecurrence->getTimestamp() > $this->getLastRunAt();
 			logger('assistant')->debug('Next recurrence of assignment ' . $this->getId() . ' of user ' . $this->getUserId() . ': ' . $nextRecurrence->format('Y-m-d H:i:s') . ' - isDue: ' . ($isDue ? 'true' : 'false'));
-			return $isDue;
+			return $isDue ? $nextRecurrence->getTimestamp() : null;
 		} catch (\Exception $e) {
 			// this should not happen, as we validate the rule on setRecurrence, but just in case, we catch the exception and log it
 			logger('assistant')->error($e->getMessage(), ['exception' => $e]);
 		}
+		return null;
+	}
+
+	/**
+	 * @return bool Whether the schedule has a run at this time, no matter if it is due
+	 */
+	private function hasRunAt(int $timestamp): bool {
+		if (trim($this->getRecurrence()) === '') {
+			return $this->getStartsAt() === $timestamp;
+		}
+		try {
+			$rule = new RRule(
+				self::normalizeRule($this->getRecurrence(), $this->getTimezone()),
+				self::startDate($this->getStartsAt(), $this->getTimezone()),
+			);
+			return $rule->occursAt(self::startDate($timestamp, $this->getTimezone()));
+		} catch (\Exception $e) {
+			logger('assistant')->error($e->getMessage(), ['exception' => $e]);
+		}
 		return false;
+	}
+
+	/**
+	 * @param Assignment $previous The assignment before its schedule was changed
+	 * @return bool Whether a run was due before the change that is also part of the new schedule
+	 */
+	public function keepsDueRunOf(Assignment $previous, \DateTimeImmutable $now): bool {
+		$previousRun = $previous->getDueRun($now);
+		if ($previousRun === null) {
+			return false;
+		}
+		$run = $this->getDueRun($now);
+		return $run !== null && ($this->hasRunAt($previousRun) || $previous->hasRunAt($run));
 	}
 }

@@ -621,8 +621,7 @@ export default {
 		},
 		approvalCount() {
 			return (this.automationsState.sessions ?? [])
-				// the server keeps the actions until the answer to them is handled
-				.filter(session => needsApproval(session) && !(session.id === this.active?.id && this.active.agencyAnswered))
+				.filter(needsApproval)
 				.length
 		},
 		showSessionList() {
@@ -755,9 +754,12 @@ export default {
 				this.newConversationRequested = false
 			}
 
-			if (this.active === null || this.loading.newSession) {
+			this.loading.newSession = false
+			// a new conversation has no messages to load
+			const isNew = this.active !== null && this.active.id === this.createdSessionId
+			this.createdSessionId = null
+			if (this.active === null || isNew) {
 				this.allMessagesLoaded = true
-				this.loading.newSession = false
 				return
 			}
 
@@ -841,6 +843,8 @@ export default {
 		this.highlightObserver = null
 		// not reactive, whether something to scroll to arrived while the chat was hidden
 		this.missedScroll = false
+		// not reactive, the conversation that newSession() is opening
+		this.createdSessionId = null
 	},
 
 	beforeUnmount() {
@@ -1002,7 +1006,7 @@ export default {
 				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
 					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
 					// while an answer is generated, the card waits for it
-					session.agencyAnswered = checkSessionResponseData.messageTaskId !== null
+					this.setAgencyAnswered(session, checkSessionResponseData.messageTaskId !== null)
 				}
 				if (checkSessionResponseData.messageTaskId !== null) {
 					try {
@@ -1914,6 +1918,7 @@ export default {
 				if (!this.sessions.some(s => s.id === session.id)) {
 					this.sessions.unshift(session)
 				}
+				this.createdSessionId = session.id
 				this.active = this.sessions.find(s => s.id === session.id)
 				// a new conversation has no messages, so an active search would hide it from the list
 				this.searchQuery = ''
@@ -2239,7 +2244,7 @@ export default {
 						this.pollMessageGenerationCancel = null
 						if (sessionId === this.active.id) {
 							this.active.sessionAgencyPendingActions = responseData.sessionAgencyPendingActions
-							this.active.agencyAnswered = false
+							this.setAgencyAnswered(this.active, false)
 							if (this.active.assignment_id) {
 								this.updateApprovalOfAutomation(sessionId, responseData.sessionAgencyPendingActions)
 							}
@@ -2537,13 +2542,35 @@ export default {
 				await this.newMessage(role, content, timestamp, this.active.id, null, false, confirm)
 			} finally {
 				session.agencyAnswerInFlight = false
+				if (this.automationsState.answers[session.id]) {
+					// from now on, the list of automations checks whether it was handled
+					this.automationsState.answers[session.id] = false
+				}
 				// a check started while the answer was handled read the actions it answered
 				session.agencyAnswerSeq = (session.agencyAnswerSeq ?? 0) + 1
 			}
 		},
 
+		/**
+		 * @param {object} session the session
+		 * @param {boolean} answered whether the answer to its actions is being handled
+		 * @param {boolean} isSending whether the answer still has to be sent
+		 */
+		setAgencyAnswered(session, answered, isSending = false) {
+			session.agencyAnswered = answered
+			if (!session.assignment_id) {
+				return
+			}
+			// also known while the scheduled task is not open
+			if (answered) {
+				this.automationsState.answers[session.id] = isSending
+			} else {
+				delete this.automationsState.answers[session.id]
+			}
+		},
+
 		markAgencyAnswered() {
-			this.active.agencyAnswered = true
+			this.setAgencyAnswered(this.active, true, true)
 			// counts the answers to cards of this session: a check started before one reads the actions it answered
 			this.active.agencyAnswerSeq = (this.active.agencyAnswerSeq ?? 0) + 1
 		},
@@ -2569,7 +2596,7 @@ export default {
 		offerAgencyActionsAgain(sessionId) {
 			const session = this.sessionById(sessionId)
 			if (session) {
-				session.agencyAnswered = false
+				this.setAgencyAnswered(session, false)
 			}
 		},
 

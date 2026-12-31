@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 const { default: axios } = await import('@nextcloud/axios')
-const { buildRecurrence, describeRecurrence, getNextRun, parseSchedule, RunLoader } = await import('../../src/automations.js')
+const { automationsState, buildRecurrence, deleteAssignment, describeRecurrence, fetchAutomationSessions, getNextRun, needsApproval, parseSchedule, retryLastRun, RunLoader } = await import('../../src/automations.js')
 
 const toTimestamp = (date) => Date.parse(date) / 1000
 
@@ -164,4 +164,55 @@ test('RunLoader shows a run that is started again as running', async (context) =
 	const loader = new RunLoader({ id: 1 })
 	await loader.loadMore()
 	assert.deepEqual(loader.runs.map(run => run.status), ['running'])
+})
+
+test('an answered approval does not wait again until the answer was handled', async (context) => {
+	const session = { id: 5, agency_pending_actions: '{"tool": {}}' }
+	let messageTaskId = 1
+	let actions = session.agency_pending_actions
+	context.mock.method(axios, 'get', async (url) => url.endsWith('/check_session')
+		? { data: { messageTaskId } }
+		: { data: [{ ...session, agency_pending_actions: actions }] })
+	const isWaiting = async () => needsApproval((await fetchAutomationSessions())[0])
+
+	assert.equal(await isWaiting(), true)
+	// the task for the answer does not exist yet while the answer is being sent
+	automationsState.answers[5] = true
+	messageTaskId = null
+	assert.equal(await isWaiting(), false)
+	automationsState.answers[5] = false
+	messageTaskId = 1
+	assert.equal(await isWaiting(), false)
+	// it failed, the server still has the actions
+	messageTaskId = null
+	assert.equal(await isWaiting(), true)
+	// handled
+	automationsState.answers[5] = false
+	actions = null
+	assert.equal(await isWaiting(), false)
+	assert.deepEqual(automationsState.answers, {})
+})
+
+test('fetchAutomationSessions() ignores a list from before a deletion', async (context) => {
+	context.mock.method(axios, 'delete', async () => ({}))
+	let respond
+	context.mock.method(axios, 'get', () => new Promise(resolve => { respond = resolve }))
+	const request = fetchAutomationSessions()
+	while (!respond) {
+		await new Promise(resolve => setImmediate(resolve))
+	}
+	await deleteAssignment(1, 11)
+	respond({ data: [{ id: 11 }, { id: 12 }] })
+	assert.deepEqual(await request, [{ id: 12 }])
+})
+
+test('retryLastRun() sends the prompt if it was changed since the run', async (context) => {
+	const requests = []
+	context.mock.method(axios, 'put', async (url, data) => requests.push(data))
+	context.mock.method(axios, 'get', async (url, { params }) => requests.push(params))
+	const run = { prompt: 'old', session: { id: 7 } }
+	await retryLastRun(run, 'old ')
+	assert.deepEqual(requests, [{ sessionId: 7 }])
+	await retryLastRun(run, 'new')
+	assert.deepEqual(requests.slice(1), [{ sessionId: 7, role: 'human', content: 'new' }, { sessionId: 7 }])
 })

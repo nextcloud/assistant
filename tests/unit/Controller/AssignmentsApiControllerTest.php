@@ -192,6 +192,45 @@ class AssignmentsApiControllerTest extends TestCase {
 	}
 
 	/**
+	 * The background job may not have started a due run yet when the schedule is changed
+	 */
+	#[DataProvider('dueRunDataProvider')]
+	public function testUpdateOfScheduleKeepsDueRun(string $oldRecurrence, string $recurrence, string $lastRunAt, bool $isDue): void {
+		$lastRun = (new \DateTimeImmutable($lastRunAt))->getTimestamp();
+		$assignment = Assignment::fromRow([
+			'id' => 1,
+			'user_id' => 'alice',
+			'prompt' => 'say hi',
+			'recurrence' => $oldRecurrence,
+			'starts_at' => self::STARTS_AT - 10 * 86400,
+			'created_at' => self::STARTS_AT,
+			'updated_at' => self::STARTS_AT,
+			'last_run_at' => $lastRun,
+			'timezone' => 'UTC',
+		]);
+		$this->assignmentMapper->method('find')->willReturn($assignment);
+
+		$this->controller->updateUserAssignment(1, null, $recurrence, null, null);
+
+		self::assertSame($isDue, $assignment->isDueToRun(new \DateTimeImmutable('@' . self::STARTS_AT)));
+		self::assertSame($isDue ? $lastRun : self::STARTS_AT, $assignment->getLastRunAt());
+	}
+
+	public static function dueRunDataProvider(): array {
+		// it is Thursday, 2026-01-01T00:00:00Z
+		$daily = 'FREQ=DAILY;BYHOUR=18;BYMINUTE=0;BYSECOND=0';
+		$weekdays = 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=18;BYMINUTE=0;BYSECOND=0';
+		return [
+			'due in both' => [$daily, $weekdays, '2025-12-30T18:00:00Z', true],
+			'not due before' => [$daily, $weekdays, '2025-12-31T18:00:00Z', false],
+			'due at another time' => [$daily, 'FREQ=DAILY;BYHOUR=17;BYMINUTE=0;BYSECOND=0', '2025-12-30T18:00:00Z', false],
+			'not on that day' => [$daily, 'FREQ=WEEKLY;BYDAY=MO;BYHOUR=18;BYMINUTE=0;BYSECOND=0', '2025-12-30T18:00:00Z', false],
+			'first due run is not in the new one, a later one is' => [$daily, $weekdays, '2025-12-26T18:00:00Z', true],
+			'new one also has an earlier time' => [$daily, 'FREQ=DAILY;BYHOUR=17,18;BYMINUTE=0;BYSECOND=0', '2025-12-30T18:00:00Z', true],
+		];
+	}
+
+	/**
 	 * Changing the recurrence sets the last run, which must not keep a one-time assignment from running
 	 */
 	public function testUpdateToOneTimeStillRuns(): void {

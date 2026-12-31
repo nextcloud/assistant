@@ -138,10 +138,9 @@ export default {
 			type: Array,
 			required: true,
 		},
-		/** Changes when a run was started, a run that fails does not change its session */
-		lastRunTimes: {
-			type: String,
-			default: '',
+		assignments: {
+			type: Array,
+			required: true,
 		},
 		getTitle: {
 			type: Function,
@@ -171,6 +170,10 @@ export default {
 	},
 
 	computed: {
+		// changes when a run was started, a run that fails does not change its session
+		lastRunTimes() {
+			return this.assignments.map(assignment => assignment.last_run_at).join()
+		},
 		// Loaded runs in the right order. Older ones of one automation can only be shown
 		// once the others are loaded up to the same time.
 		sortedRuns() {
@@ -318,7 +321,8 @@ export default {
 		async retry(run) {
 			this.retryingIds = [...this.retryingIds, run.id]
 			try {
-				await retryLastRun(run.session.id)
+				const assignment = this.assignments.find(assignment => assignment.id === run.session.assignment_id)
+				await retryLastRun(run, assignment?.prompt ?? run.prompt)
 				await this.load()
 			} catch (error) {
 				console.error('[assistant] could not run the scheduled task again', error)

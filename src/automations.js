@@ -27,22 +27,36 @@ export const RUN_STATUS = {
  * Shared by the page and the badge in the navigation.
  * "sessions" are the chat sessions of the scheduled tasks: they have the title, the results
  * and the actions that wait for an approval. null before they are loaded.
+ * "answers" has the IDs of the sessions whose approval was answered, with whether the answer is still
+ * being sent: the server keeps the actions until it has handled the answer.
  */
 export const automationsState = reactive({
 	sessions: null,
+	answers: {},
 })
+
+// a list that was requested before a deletion still has them
+const deletedSessionIds = new Set()
 
 /**
  * @param {object} session chat session of a scheduled task
- * @return {boolean} whether its last run waits for the user
+ * @return {boolean} whether the server has actions that wait for an answer or for the answer to be handled
  */
-export function needsApproval(session) {
+function hasPendingActions(session) {
 	try {
 		const actions = JSON.parse(session.agency_pending_actions ?? 'null')
 		return actions !== null && Object.keys(actions).length > 0
 	} catch (error) {
 		return false
 	}
+}
+
+/**
+ * @param {object} session chat session of a scheduled task
+ * @return {boolean} whether its last run waits for the user
+ */
+export function needsApproval(session) {
+	return hasPendingActions(session) && !(session.id in automationsState.answers)
 }
 
 /**
@@ -57,9 +71,29 @@ function isNotice(message) {
  * @return {Promise<Array>} the chat sessions of the scheduled tasks
  */
 export async function fetchAutomationSessions() {
+	// checked first, so that the list has the actions from after the answers were handled
+	const handledIds = await fetchHandledAnswers()
 	const response = await axios.get(generateOcsUrl('/apps/assistant/chat/sessions'), { params: { isAssignment: true } })
-	automationsState.sessions = response.data
+	handledIds.forEach(id => delete automationsState.answers[id])
+	automationsState.sessions = response.data.filter(session => !deletedSessionIds.has(session.id))
 	return automationsState.sessions
+}
+
+/**
+ * @return {Promise<string[]>} the IDs of the sessions that no longer work on the answer to an approval
+ */
+async function fetchHandledAnswers() {
+	const sentIds = Object.keys(automationsState.answers).filter(id => !automationsState.answers[id])
+	const isHandled = await Promise.all(sentIds.map(async sessionId => {
+		try {
+			const response = await axios.get(generateOcsUrl('/apps/assistant/chat/check_session'), { params: { sessionId } })
+			return response.data.messageTaskId === null
+		} catch (error) {
+			console.error('[assistant] could not check the answer to an approval', error)
+			return false
+		}
+	}))
+	return sentIds.filter((id, index) => isHandled[index])
 }
 
 /**
@@ -84,17 +118,26 @@ export async function updateAssignment(id, changes) {
  * Deletes the scheduled task together with its results
  *
  * @param {number} id ID of the scheduled task
+ * @param {number} sessionId its chat session
  */
-export async function deleteAssignment(id) {
+export async function deleteAssignment(id, sessionId) {
 	await axios.delete(generateOcsUrl('/apps/assistant/assignments/{id}', { id }))
+	deletedSessionIds.add(sessionId)
+	automationsState.sessions = automationsState.sessions?.filter(session => session.id !== sessionId) ?? null
 }
 
 /**
- * Generate the answer of the last run again
+ * Generate the answer of the last run again, as a new run if the prompt was changed since
  *
- * @param {number} sessionId chat session of the scheduled task
+ * @param {object} run the last run
+ * @param {string} prompt the current prompt of the scheduled task
  */
-export async function retryLastRun(sessionId) {
+export async function retryLastRun(run, prompt) {
+	const sessionId = run.session.id
+	// the server answers the last human message
+	if (prompt.trim() !== run.prompt) {
+		await axios.put(generateOcsUrl('/apps/assistant/chat/new_message'), { sessionId, role: 'human', content: prompt })
+	}
 	await axios.get(generateOcsUrl('/apps/assistant/chat/generate'), { params: { sessionId } })
 }
 
@@ -149,7 +192,7 @@ export class RunLoader {
 			// an approval is stored as an empty human message, it continues the same run
 			if (message.role === 'human') {
 				if (message.content.trim() !== '') {
-					runs.push({ id: message.id, timestamp: message.timestamp, content: '', hasAnswer: false })
+					runs.push({ id: message.id, timestamp: message.timestamp, prompt: message.content.trim(), content: '', hasAnswer: false })
 				}
 				continue
 			}
@@ -158,7 +201,7 @@ export class RunLoader {
 					// its start is on the next page
 					continue
 				}
-				runs.push({ id: message.id, timestamp: message.timestamp, content: '', hasAnswer: false })
+				runs.push({ id: message.id, timestamp: message.timestamp, prompt: '', content: '', hasAnswer: false })
 			}
 			const run = runs[runs.length - 1]
 			// a run that could not be started only has the notice about it,
@@ -169,7 +212,8 @@ export class RunLoader {
 		return runs.map((run, index) => {
 			const isLast = index === runs.length - 1
 			let status = run.hasAnswer ? RUN_STATUS.done : RUN_STATUS.failed
-			if (isLast && this.isGenerating) {
+			const isAnswered = this.session.id in automationsState.answers && hasPendingActions(this.session)
+			if (isLast && (this.isGenerating || isAnswered)) {
 				// comes first: the server keeps the actions while it works on the answer to them
 				status = RUN_STATUS.running
 			} else if (isLast && needsApproval(this.session)) {

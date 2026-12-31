@@ -176,6 +176,7 @@ class AssignmentsApiController extends OCSController {
 		if ($this->userId !== null) {
 			try {
 				$assignment = $this->assignmentMapper->find($this->userId, $id);
+				$previous = clone $assignment;
 				$oldSchedule = [$assignment->getRecurrence(), $assignment->getStartsAt(), $assignment->getTimezone()];
 				if ($prompt !== null) {
 					$assignment->setPrompt($prompt);
@@ -205,12 +206,16 @@ class AssignmentsApiController extends OCSController {
 						return new DataResponse(['error' => $e->getMessage()], Http::STATUS_BAD_REQUEST);
 					}
 				}
-				$now = $this->timeFactory->now()->getTimestamp();
+				$nowDate = $this->timeFactory->now();
+				$now = $nowDate->getTimestamp();
 				$newSchedule = [$assignment->getRecurrence(), $assignment->getStartsAt(), $assignment->getTimezone()];
 				if ($newSchedule !== $oldSchedule) {
 					if (trim($assignment->getRecurrence()) !== '') {
-						// a new schedule starts with its next run: a time that has already passed must not start one right away
-						$assignment->setLastRunAt(max($assignment->getLastRunAt(), $now));
+						// a new schedule starts with its next run: a time that has already passed must not start one right away,
+						// except for a run that was already due and that the new schedule has as well
+						if (!$assignment->keepsDueRunOf($previous, $nowDate)) {
+							$assignment->setLastRunAt(max($assignment->getLastRunAt(), $now));
+						}
 					} elseif ($assignment->getStartsAt() > $now) {
 						// a one-time assignment only runs if it has no last run, which may also have been set above
 						$assignment->setLastRunAt(0);

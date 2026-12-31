@@ -64,7 +64,7 @@
 					role="tabpanel"
 					aria-labelledby="automations-tab-results">
 					<AutomationResults :sessions="sessions"
-						:last-run-times="lastRunTimes"
+						:assignments="assignments"
 						:get-title="getTitle"
 						@open="$emit('open', $event)" />
 				</div>
@@ -95,15 +95,18 @@
 							</template>
 							{{ t('assistant', 'All scheduled automations') }}
 						</NcButton>
-						<AutomationEditor v-if="selectedItem"
-							:key="selectedItem.assignment.id"
-							:assignment="selectedItem.assignment"
-							:title="getTitle(selectedItem.session)"
-							:needs-approval="needsApproval(selectedItem.session)"
-							:saving="savingIds.includes(selectedItem.assignment.id)"
-							@open="$emit('open', selectedItem.session)"
-							@save="saveChanges(selectedItem.assignment.id, $event)"
-							@delete="itemToDelete = selectedItem" />
+						<!-- unsaved changes stay while another automation is open -->
+						<KeepAlive>
+							<AutomationEditor v-if="selectedItem"
+								:key="selectedItem.assignment.id"
+								:assignment="selectedItem.assignment"
+								:title="getTitle(selectedItem.session)"
+								:needs-approval="needsApproval(selectedItem.session)"
+								:saving="savingIds.includes(selectedItem.assignment.id)"
+								@open="$emit('open', selectedItem.session)"
+								@save="saveChanges(selectedItem.assignment.id, $event)"
+								@delete="itemToDelete = selectedItem" />
+						</KeepAlive>
 					</div>
 				</div>
 			</template>
@@ -194,9 +197,6 @@ export default {
 		sessions() {
 			return this.automationsState.sessions ?? []
 		},
-		lastRunTimes() {
-			return this.assignments.map(assignment => assignment.last_run_at).join()
-		},
 		isEmpty() {
 			return !this.loading && !this.failed && this.items.length === 0
 		},
@@ -209,11 +209,20 @@ export default {
 				.filter(item => item.session !== undefined)
 		},
 		selectedItem() {
-			return this.items.find(item => item.assignment.id === this.selectedId) ?? this.items[0]
+			return this.items.find(item => item.assignment.id === this.selectedId)
 		},
 	},
 
 	watch: {
+		// the first one stays open when the order changes
+		items: {
+			handler(items) {
+				if (this.selectedItem === undefined) {
+					this.selectedId = items[0]?.assignment.id ?? null
+				}
+			},
+			immediate: true,
+		},
 		// they are fetched regularly, the last runs and the schedules may have changed as well
 		'automationsState.sessions': function() {
 			if (!this.loading) {
@@ -287,13 +296,12 @@ export default {
 		},
 
 		async deleteItem() {
-			const { assignment } = this.itemToDelete
+			const { assignment, session } = this.itemToDelete
 			this.deleting = true
 			try {
-				await deleteAssignment(assignment.id)
+				await deleteAssignment(assignment.id, session.id)
 				this.changeSeq++
 				this.assignments = this.assignments.filter(a => a.id !== assignment.id)
-				this.automationsState.sessions = this.sessions.filter(session => session.assignment_id !== assignment.id)
 				this.isPicked = false
 			} catch (error) {
 				console.error('[assistant] could not delete the scheduled task', error)
