@@ -1003,7 +1003,8 @@ export default {
 				// update the pending actions when switching conversations
 				// until an answer to a card is handled, the stored actions are the ones it answered,
 				// also in a response to a check that started before the answer
-				if (!session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
+				// or before the session was closed and opened again
+				if (this.active === session && !session.agencyAnswerInFlight && session.agencyAnswerSeq === agencyAnswerSeq) {
 					session.sessionAgencyPendingActions = checkSessionResponseData?.sessionAgencyPendingActions
 					// while an answer is generated, the card waits for it
 					this.setAgencyAnswered(session, checkSessionResponseData.messageTaskId !== null)

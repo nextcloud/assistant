@@ -112,7 +112,7 @@ import { NcRichText } from '@nextcloud/vue/components/NcRichText'
 import RunStatus from './RunStatus.vue'
 
 import { showError } from '@nextcloud/dialogs'
-import { formatRunTime, retryLastRun, RUN_STATUS, RunLoader } from '../../automations.js'
+import { formatRunTime, needsApproval, retryLastRun, RUN_STATUS, RunLoader } from '../../automations.js'
 
 const RUNS_PER_PAGE = 20
 const PARALLEL_REQUESTS = 4
@@ -273,7 +273,10 @@ export default {
 		 * @return {Promise<boolean>} false if a request failed
 		 */
 		async fillPage() {
-			while (this.sortedRuns.length < this.visibleCount && this.loaders.some(loader => !loader.allLoaded)) {
+			// a run with many messages is only known once its start is loaded, one that waits for the user must not be missing
+			const isMissing = (loader) => !loader.allLoaded && loader.runs.length === 0 && needsApproval(loader.session)
+			while (this.loaders.some(isMissing)
+				|| (this.sortedRuns.length < this.visibleCount && this.loaders.some(loader => !loader.allLoaded))) {
 				// the ones that are loaded the least far back
 				const unfinished = this.loaders.filter(loader => !loader.allLoaded)
 				const oldest = (loader) => loader.runs.at(-1)?.timestamp ?? Infinity

@@ -193,6 +193,21 @@ test('an answered approval does not wait again until the answer was handled', as
 	assert.deepEqual(automationsState.answers, {})
 })
 
+test('an older refresh does not forget the answer to another approval', async (context) => {
+	const session = { id: 6, agency_pending_actions: '{"tool": {}}' }
+	automationsState.answers[6] = false
+	context.mock.method(axios, 'get', async (url) => {
+		if (url.endsWith('/check_session')) {
+			return { data: { messageTaskId: null } }
+		}
+		// answered while the list is loading
+		automationsState.answers[6] = true
+		return { data: [session] }
+	})
+	assert.equal(needsApproval((await fetchAutomationSessions())[0]), false)
+	automationsState.answers = {}
+})
+
 test('fetchAutomationSessions() ignores a list from before a deletion', async (context) => {
 	context.mock.method(axios, 'delete', async () => ({}))
 	let respond

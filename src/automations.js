@@ -74,7 +74,8 @@ export async function fetchAutomationSessions() {
 	// checked first, so that the list has the actions from after the answers were handled
 	const handledIds = await fetchHandledAnswers()
 	const response = await axios.get(generateOcsUrl('/apps/assistant/chat/sessions'), { params: { isAssignment: true } })
-	handledIds.forEach(id => delete automationsState.answers[id])
+	// another approval may have been answered in the meantime
+	handledIds.filter(id => automationsState.answers[id] === false).forEach(id => delete automationsState.answers[id])
 	automationsState.sessions = response.data.filter(session => !deletedSessionIds.has(session.id))
 	return automationsState.sessions
 }

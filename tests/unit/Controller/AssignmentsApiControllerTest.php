@@ -227,6 +227,9 @@ class AssignmentsApiControllerTest extends TestCase {
 			'not on that day' => [$daily, 'FREQ=WEEKLY;BYDAY=MO;BYHOUR=18;BYMINUTE=0;BYSECOND=0', '2025-12-30T18:00:00Z', false],
 			'first due run is not in the new one, a later one is' => [$daily, $weekdays, '2025-12-26T18:00:00Z', true],
 			'new one also has an earlier time' => [$daily, 'FREQ=DAILY;BYHOUR=17,18;BYMINUTE=0;BYSECOND=0', '2025-12-30T18:00:00Z', true],
+			'only a later due run is in both' => [$daily, 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;BYHOUR=17,18;BYMINUTE=0;BYSECOND=0', '2025-12-26T18:00:00Z', true],
+			// must not go through all runs since the start
+			'every second' => ['FREQ=SECONDLY;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYSETPOS=1', 'FREQ=SECONDLY;INTERVAL=1;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYSETPOS=1', '2025-12-31T23:59:55Z', true],
 		];
 	}
 

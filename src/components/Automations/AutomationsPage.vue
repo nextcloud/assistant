@@ -181,6 +181,8 @@ export default {
 			savingIds: [],
 			// counts the changes made here: a list requested before one of them is outdated
 			changeSeq: 0,
+			// only the latest refresh counts
+			refreshId: 0,
 			itemToDelete: null,
 			tab: 'results',
 			tabs: [
@@ -255,9 +257,10 @@ export default {
 
 		async refreshAssignments() {
 			const changeSeq = this.changeSeq
+			const refreshId = ++this.refreshId
 			try {
 				const assignments = await fetchAssignments()
-				if (changeSeq === this.changeSeq && !this.loading) {
+				if (changeSeq === this.changeSeq && refreshId === this.refreshId && !this.loading) {
 					this.assignments = assignments
 				}
 			} catch (error) {
