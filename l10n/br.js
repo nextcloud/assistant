@@ -24,9 +24,7 @@ OC.L10N.register(
     "Title" : "Titl",
     "Description" : "Deskrivadur",
     "Name" : "Anv",
-    "Details" : "Munudoù",
-    "Unknown" : "Dianv",
-    "More information" : "Muioc'h a ditouroù",
+    "More" : "Muioc'h",
     "Cancel" : "Nullañ",
     "Deselect all" : "Diziuzañ pep tra",
     "Select all" : "Dibab pep tra",
@@ -36,9 +34,6 @@ OC.L10N.register(
     "Choose" : "Dibab",
     "No file selected" : "Restr choazet ebet",
     "Send" : "Kas",
-    "Calendar" : "Deiziataer",
-    "Images" : "Skeudenn",
-    "Brainstorm" : "Korvempenn",
     "URL" : "URL",
     "Save" : "Save",
     "Folder name" : "Anv teuliad",
@@ -61,6 +56,6 @@ OC.L10N.register(
     "_on {weekday}_::_on {weekdays}_" : ["d'al {weekday}","d'ar {weekday}","d'ar {weekday}","d'ar {weekday}","d'ar {weekday}"],
     "first" : "kentañ",
     "third" : "trede",
-    "More" : "Muioc'h"
+    "Images" : "Skeudenn"
 },
 "nplurals=5; plural=((n%10 == 1) && (n%100 != 11) && (n%100 !=71) && (n%100 !=91) ? 0 :(n%10 == 2) && (n%100 != 12) && (n%100 !=72) && (n%100 !=92) ? 1 :(n%10 ==3 || n%10==4 || n%10==9) && (n%100 < 10 || n% 100 > 19) && (n%100 < 70 || n%100 > 79) && (n%100 < 90 || n%100 > 99) ? 2 :(n != 0 && n % 1000000 == 0) ? 3 : 4);");

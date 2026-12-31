@@ -37,8 +37,7 @@ OC.L10N.register(
     "Due date" : "Fecha de vencimiento",
     "Start date" : "Fecha de inicio",
     "Name" : "Nombre",
-    "Details" : "Detalles",
-    "Unknown" : "Desconocido",
+    "More" : "Mas",
     "Cancel" : "Cancel",
     "Deselect all" : "Deseleccionar todo",
     "Select all" : "Seleccionar todo",
@@ -50,14 +49,6 @@ OC.L10N.register(
     "Choose" : "Seleccionar",
     "No file selected" : "No se ha seleccionado algún archivo",
     "Send" : "Enviar",
-    "Calendar" : "Calendario",
-    "Files" : "Archivo",
-    "Tasks" : "Tareas",
-    "Weather" : "Clima",
-    "Travel" : "Viajes",
-    "Audio" : "Audio",
-    "Images" : "Imágenes",
-    "Write" : "Escribir",
     "URL" : "URL",
     "Value" : "Valor",
     "Save" : "Save",
@@ -69,6 +60,7 @@ OC.L10N.register(
     "Hourly" : "Cada hora",
     "Daily" : "Diariamente",
     "Weekly" : "Semanalmente",
-    "More" : "Mas"
+    "Images" : "Imágenes",
+    "Files" : "Archivo"
 },
 "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;");
