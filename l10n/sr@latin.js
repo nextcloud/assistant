@@ -38,6 +38,8 @@ OC.L10N.register(
     "Choose" : "Odaberi",
     "No file selected" : "Nije izabran nijedan fajl",
     "Send" : "Pošalji",
+    "Show more" : "Prikaži više",
+    "Workshop" : "Radionica",
     "Remove {name}" : "Ukloni {name}",
     "URL" : "URL",
     "Value" : "Vrednost",

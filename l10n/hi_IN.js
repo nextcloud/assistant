@@ -29,6 +29,7 @@ OC.L10N.register(
     "Description" : "विवरण",
     "Name" : "नाम",
     "More" : "अधिक",
+    "Confirm" : "पुष्टि करें",
     "Cancel" : "Cancel",
     "Deselect all" : "सभी का चयन हटाएँ",
     "Select all" : "सभी चुनें",
@@ -39,6 +40,7 @@ OC.L10N.register(
     "Upload from device" : "डिवाइस से अपलोड करें",
     "Choose" : "चुनें",
     "Send" : "Send",
+    "Workshop" : "कार्यशाला",
     "URL" : "URL",
     "Value" : "मूल्य",
     "Save" : "Save",
@@ -53,6 +55,7 @@ OC.L10N.register(
     "Hourly" : "प्रति घंटा",
     "Daily" : "दैनिक",
     "Weekly" : "साप्ताहिक",
+    "Text" : "टेक्स्ट",
     "Images" : "छवियाँ",
     "Files" : "फ़ाइलें"
 },
