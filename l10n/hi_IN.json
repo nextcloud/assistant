@@ -27,6 +27,7 @@
     "Description" : "विवरण",
     "Name" : "नाम",
     "More" : "अधिक",
+    "Confirm" : "पुष्टि करें",
     "Cancel" : "Cancel",
     "Deselect all" : "सभी का चयन हटाएँ",
     "Select all" : "सभी चुनें",
@@ -37,6 +38,7 @@
     "Upload from device" : "डिवाइस से अपलोड करें",
     "Choose" : "चुनें",
     "Send" : "Send",
+    "Workshop" : "कार्यशाला",
     "URL" : "URL",
     "Value" : "मूल्य",
     "Save" : "Save",
@@ -51,6 +53,7 @@
     "Hourly" : "प्रति घंटा",
     "Daily" : "दैनिक",
     "Weekly" : "साप्ताहिक",
+    "Text" : "टेक्स्ट",
     "Images" : "छवियाँ",
     "Files" : "फ़ाइलें"
 },"pluralForm" :"nplurals=2; plural=(n != 1);"

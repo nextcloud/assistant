@@ -27,6 +27,7 @@ OC.L10N.register(
     "Name" : "სახელი",
     "Less" : "უფრო ნაკლები",
     "More" : "უფრო მეტი",
+    "Confirm" : "დადასტურება",
     "Cancel" : "გაუქმება",
     "Deselect all" : "ყველას წაშლა",
     "Select all" : "ყველას არჩევა",

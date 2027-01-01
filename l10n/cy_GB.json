@@ -12,6 +12,7 @@
     "Data folder" : "Plygell data",
     "Clear" : "Clirio",
     "Close" : "Cau",
+    "Comment" : "Sylw",
     "Form" : "Ffurflen",
     "Folder" : "Plygell",
     "File" : "Ffeil",
@@ -22,14 +23,17 @@
     "Title" : "Teitl",
     "Description" : "Disgrifiad",
     "Name" : "Enw",
+    "Confirm" : "Cadarnhau",
     "Cancel" : "Cancel",
     "Deselect all" : "Dad ddewis popeth",
     "Export" : "Allforio",
     "Delete" : "Dileu",
+    "Settings" : "Gosodiadau",
     "Submit" : "Cyflwyno",
     "Dismiss" : "Dismiss",
     "Choose" : "Dewisa",
     "Send" : "Anfon",
+    "Workshop" : "Gweithdy",
     "URL" : "URL",
     "Save" : "Save",
     "Copied" : "Copied",
@@ -61,6 +65,7 @@
     "fourth" : "pedwerydd",
     "fifth" : "pumed",
     "second to last" : "ail i olaf",
-    "last" : "o;af"
+    "last" : "o;af",
+    "Text" : "Testun"
 },"pluralForm" :"nplurals=4; plural=(n==1) ? 0 : (n==2) ? 1 : (n != 8 && n != 11) ? 2 : 3;"
 }
