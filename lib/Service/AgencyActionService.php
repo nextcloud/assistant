@@ -66,6 +66,10 @@ class AgencyActionService {
 				'title' => $l10n->t('Schedule a calendar event'),
 				'icon' => 'CalendarPlus',
 			],
+			'delete_event' => [
+				'title' => $l10n->t('Delete a calendar event'),
+				'icon' => 'Delete',
+			],
 			'add_task' => [
 				'title' => $l10n->t('Add a calendar task'),
 				'icon' => 'CalendarCheck',

@@ -125,6 +125,7 @@ class AgencyActionServiceTest extends TestCase {
 
 	public function testDisplayNameOfKnownTool(): void {
 		$this->assertSame('Move a Deck card', $this->service->getActionDisplayName('move_card'));
+		$this->assertSame('Delete a calendar event', $this->service->getActionDisplayName('delete_event'));
 	}
 
 	public function testDisplayNameOfUnknownToolIsReadable(): void {
