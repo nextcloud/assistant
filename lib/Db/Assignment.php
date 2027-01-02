@@ -38,6 +38,8 @@ use function OCP\Log\logger;
  */
 class Assignment extends Entity implements \JsonSerializable {
 	private const MAX_COUNT = 10000;
+	// how many due runs of two schedules are compared
+	private const MAX_DUE_RUNS = 1000;
 
 	/** @var string */
 	protected $userId;
@@ -347,32 +349,49 @@ class Assignment extends Entity implements \JsonSerializable {
 	 * Evaluates the recurrence rule and checks if a run is due
 	 */
 	public function isDueToRun(\DateTimeImmutable $now): bool {
+		return $this->getDueRuns($now, 1) !== [];
+	}
+
+	/**
+	 * @param Assignment $previous The assignment before its schedule was changed
+	 * @return bool Whether a run was due before the change that is also part of the new schedule
+	 */
+	public function keepsDueRunOf(Assignment $previous, \DateTimeImmutable $now): bool {
+		return array_intersect($previous->getDueRuns($now, self::MAX_DUE_RUNS), $this->getDueRuns($now, self::MAX_DUE_RUNS)) !== [];
+	}
+
+	/**
+	 * @return int[] The times since the last run at which a run was due, the oldest first
+	 */
+	private function getDueRuns(\DateTimeImmutable $now, int $limit): array {
 		if (trim($this->getRecurrence()) === '') {
 			// runs once, at the start
-			return $this->getLastRunAt() === 0 && $this->getStartsAt() <= $now->getTimestamp();
+			return $this->getLastRunAt() === 0 && $this->getStartsAt() <= $now->getTimestamp() ? [$this->getStartsAt()] : [];
 		}
 		try {
 			$start = self::startDate($this->getStartsAt(), $this->getTimezone());
 			$recurrence = self::normalizeRule($this->getRecurrence(), $this->getTimezone());
 			$rule = new RRule($recurrence, $start);
+			// after the last run, or from the start if this assignment has never run
+			$from = $start;
 			if ($this->getLastRunAt() !== 0) {
 				$rule = new RRule($recurrence, self::fastForwardStart($rule, $start, $this->getLastRunAt()));
+				$from = new \DateTime('@' . ($this->getLastRunAt() + 1));
 			}
-			// Find the first recurrence after the last run or after the start if this assignment has never run
-			$next = $this->getLastRunAt() !== 0
-				? $rule->getOccurrencesAfter(new \DateTime('@' . $this->getLastRunAt()), false, 1)
-				: $rule->getOccurrencesAfter($start, true, 1);
-			if ($next === []) {
-				return false;
+			$runs = array_map(
+				static fn (\DateTimeInterface $run): int => $run->getTimestamp(),
+				$rule->getOccurrencesBetween($from, new \DateTime('@' . $now->getTimestamp()), $limit),
+			);
+			if ($runs !== [] && $runs[0] <= $this->getLastRunAt()) {
+				// a start at 0 is the same as never having run
+				$runs = [];
 			}
-			$nextRecurrence = $next[0];
-			$isDue = $nextRecurrence->getTimestamp() <= $now->getTimestamp() && $nextRecurrence->getTimestamp() > $this->getLastRunAt();
-			logger('assistant')->debug('Next recurrence of assignment ' . $this->getId() . ' of user ' . $this->getUserId() . ': ' . $nextRecurrence->format('Y-m-d H:i:s') . ' - isDue: ' . ($isDue ? 'true' : 'false'));
-			return $isDue;
+			logger('assistant')->debug('First due run of assignment ' . $this->getId() . ' of user ' . $this->getUserId() . ': ' . ($runs === [] ? 'none' : date('c', $runs[0])));
+			return $runs;
 		} catch (\Exception $e) {
 			// this should not happen, as we validate the rule on setRecurrence, but just in case, we catch the exception and log it
 			logger('assistant')->error($e->getMessage(), ['exception' => $e]);
 		}
-		return false;
+		return [];
 	}
 }

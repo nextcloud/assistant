@@ -11,6 +11,7 @@
     "build": "NODE_ENV=production vite --mode production build",
     "dev": "NODE_ENV=development vite --mode development build",
     "watch": "NODE_ENV=development vite --mode development build --watch",
+    "test": "node --test tests/frontend/*.test.js",
     "lint": "eslint --ext=.js,.vue src",
     "lint:fix": "eslint --ext=.js,.vue src --fix",
     "stylelint": "stylelint src/**/*.vue src/**/*.scss src/**/*.css",

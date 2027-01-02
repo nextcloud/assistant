@@ -11,14 +11,15 @@
 			<NcAssistantIcon />
 			<strong class="assistant-bubble__label">{{ t('assistant', 'Nextcloud Assistant') }}</strong>
 		</span>
-		<ChattyLLMInputForm class="assistant-form__page"
-			:is-assignment="page === 'conversation' && mySelectedTaskTypeId === 'assignments'"
+		<ChattyLLMInputForm ref="chat"
+			class="assistant-form__page"
+			:assignment-session="page === 'conversation' ? automationSession : null"
 			:page="page"
 			:chat-available="hasTaskType('chatty-llm')"
 			:automations-available="hasTaskType('assignments')"
 			:workshop-available="tools.length > 0"
 			@open-chat="onOpenTaskType('chatty-llm')"
-			@open-automations="onOpenTaskType('assignments')"
+			@open-automations="onOpenAutomations(null)"
 			@open-workshop="workshopOpen = true">
 			<template v-if="page === 'tool'" #navigation>
 				<NcAppNavigationCaption is-heading :name="selectedTaskType?.name ?? ''" />
@@ -39,7 +40,10 @@
 					@load-task="onHistoryLoadTask"
 					@task-deleted="onHistoryTaskDeleted" />
 			</template>
-			<ToolWorkshop v-if="page === 'workshop'"
+			<AutomationsPage v-if="page === 'automations'"
+				@create="onCreateAutomation"
+				@open="onOpenAutomations" />
+			<ToolWorkshop v-else-if="page === 'workshop'"
 				:tools="tools"
 				@select="onOpenTaskType" />
 			<template v-else-if="page === 'tool'">
@@ -201,6 +205,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 
 import AssistantFormInputs from './AssistantFormInputs.vue'
 import AssistantFormOutputs from './AssistantFormOutputs.vue'
+import AutomationsPage from './Automations/AutomationsPage.vue'
 import ChattyLLMInputForm from './ChattyLLM/ChattyLLMInputForm.vue'
 import EditableTextField from './ChattyLLM/EditableTextField.vue'
 import NoProviderEmptyContent from './NoProviderEmptyContent.vue'
@@ -216,6 +221,7 @@ import { generateOcsUrl, generateUrl } from '@nextcloud/router'
 import { showError } from '@nextcloud/dialogs'
 
 import { saveLastSelectedTaskType } from '../assistant.js'
+import { fetchAutomationSessions } from '../automations.js'
 import { isTool } from '../workshopTools.js'
 
 const TEXT2TEXT_TASK_TYPE_ID = 'core:text2text'
@@ -252,6 +258,7 @@ export default {
 		CloseIcon,
 		AssistantFormInputs,
 		AssistantFormOutputs,
+		AutomationsPage,
 		ChattyLLMInputForm,
 		EditableTextField,
 	},
@@ -361,6 +368,8 @@ export default {
 			loadingTaskTypes: false,
 			// the overview of all tools is open, instead of the selected task type
 			workshopOpen: false,
+			// chat session of the scheduled task whose results are open, null for the overview
+			automationSession: null,
 			historyLoading: false,
 			showAdvanced: false,
 		}
@@ -397,6 +406,9 @@ export default {
 		page() {
 			if (this.workshopOpen) {
 				return 'workshop'
+			}
+			if (this.mySelectedTaskTypeId === 'assignments' && this.automationSession === null) {
+				return 'automations'
 			}
 			return ['chatty-llm', 'assignments'].includes(this.mySelectedTaskTypeId) ? 'conversation' : 'tool'
 		},
@@ -524,6 +536,7 @@ export default {
 	},
 	mounted() {
 		this.getTaskTypes()
+		this.openAutomationFromUrl()
 		console.debug('[assistant] form\'s myoutputs', this.myOutputs)
 	},
 	methods: {
@@ -652,8 +665,37 @@ export default {
 		hasTaskType(id) {
 			return this.sortedTaskTypes.some(taskType => taskType.id === id)
 		},
+		/**
+		 * @param {object|null} session chat session of a scheduled task to show its results, null for the overview
+		 */
+		onOpenAutomations(session) {
+			this.onOpenTaskType('assignments')
+			this.automationSession = session
+		},
+		onCreateAutomation() {
+			this.$refs.chat.startConversation(t('assistant', 'Set up a new scheduled task for me. Ask me what it should do and when it should run.'))
+		},
+		/**
+		 * Notifications link to the results of one scheduled task
+		 */
+		async openAutomationFromUrl() {
+			const urlParams = new URLSearchParams(window.location.search)
+			const sessionId = parseInt(urlParams.get('sessionId'), 10)
+			if (this.page !== 'automations' || !Number.isFinite(sessionId)) {
+				return
+			}
+			try {
+				const session = (await fetchAutomationSessions()).find(s => s.id === sessionId)
+				if (session && this.page === 'automations') {
+					this.automationSession = session
+				}
+			} catch (error) {
+				console.error('[assistant] could not open the scheduled task', error)
+			}
+		},
 		onOpenTaskType(id) {
 			this.workshopOpen = false
+			this.automationSession = null
 			// coming back from the workshop to the same tool keeps what was typed
 			if (id === this.mySelectedTaskTypeId) {
 				return
@@ -698,22 +740,28 @@ export default {
 			this.$emit('action-button-clicked', { button, output: this.myOutputs })
 		},
 		onHistoryTryAgain(e) {
+			this.$refs.chat.closeNavIfNarrow()
 			this.$emit('try-again', e)
 		},
 		onHistoryLoadTask(e) {
+			this.$refs.chat.closeNavIfNarrow()
 			this.$emit('load-task', e)
 		},
 		onHistoryNewTask() {
+			this.$refs.chat.closeNavIfNarrow()
+			this.resetTask()
+		},
+		resetTask() {
 			this.$emit('new-task')
 
 			this.$refs?.translateForm?.setDefaultValues(true)
 			this.$refs?.assistantFormInputs?.setDefaultValues(true)
 		},
 		onHistoryTaskDeleted(task) {
-			// if the currently selected task is deleted, simulate a click on "new task"
+			// if the currently selected task is deleted, reset the form like "new task" does
 			// this will stop the task status polling and display the form again
 			if (task.id === this.selectedTaskId) {
-				this.onHistoryNewTask()
+				this.resetTask()
 			}
 		},
 	},
