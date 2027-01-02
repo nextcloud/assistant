@@ -14,6 +14,7 @@ use OCA\Assistant\Db\Assignment;
 use OCA\Assistant\Db\AssignmentMapper;
 use OCA\Assistant\Db\ChattyLLM\Session;
 use OCA\Assistant\Service\NotificationService;
+use OCA\Assistant\Service\PiiRedactionService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\IURLGenerator;
 use OCP\Notification\IManager;
@@ -74,6 +75,17 @@ class NotificationServiceTest extends TestCase {
 		$task->setId(204);
 		$task->setStatus($status);
 		return $task;
+	}
+
+	public function testNoNotificationForARedactionTask(): void {
+		// The owner can ask to be notified of any of their tasks; a redaction task would copy the original text
+		$captured = [];
+		$service = $this->getService($captured, expectNotify: false);
+		$task = new Task(PiiRedactionService::TASK_TYPE_ID, ['input' => 'Call Anna Müller.', 'mode' => 'reversible'], Application::APP_ID, self::TASK_USER, PiiRedactionService::CUSTOM_ID_PREFIX . 'run-7');
+		$task->setId(205);
+		$task->setStatus(Task::STATUS_SUCCESSFUL);
+		$service->sendNotification($task);
+		$this->assertSame([], $captured);
 	}
 
 	public function testChatMessageSuccessNotification(): void {
