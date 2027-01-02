@@ -1036,23 +1036,32 @@ class TeamAgentTalkService {
 		/** @var \OCA\Talk\Manager $talkManager */
 		$talkManager = Server::get(\OCA\Talk\Manager::class);
 		try {
-			return $talkManager->getOne2OneRoom($humanUser->getUID(), $teamAgentUserId);
+			$room = $talkManager->getOne2OneRoom($humanUser->getUID(), $teamAgentUserId);
 		} catch (\OCA\Talk\Exceptions\RoomNotFoundException) {
-			// fall through to the creation below
+			$teamAgentUser = $this->userManager->get($teamAgentUserId);
+			if ($teamAgentUser === null) {
+				throw new TeamAgentUserException('The team agent user ' . $teamAgentUserId . ' does not exist');
+			}
+
+			/** @var \OCA\Talk\Service\RoomService $talkRoomService */
+			$talkRoomService = Server::get(\OCA\Talk\Service\RoomService::class);
+			try {
+				$room = $talkRoomService->createOneToOneConversation($humanUser, $teamAgentUser);
+			} catch (\OCA\Talk\Exceptions\RoomNotFoundException|\InvalidArgumentException $e) {
+				throw new TeamAgentUserException('Failed to create the 1-1 conversation with the team agent user ' . $teamAgentUserId, previous: $e);
+			}
 		}
 
-		$teamAgentUser = $this->userManager->get($teamAgentUserId);
-		if ($teamAgentUser === null) {
-			throw new TeamAgentUserException('The team agent user ' . $teamAgentUserId . ' does not exist');
-		}
+		// Either side of the pair can be missing: a freshly created one-to-one
+		// conversation only has the human in it, and Talk retains the
+		// conversation when one participant of a filled pair leaves — a
+		// requester who left must be back in before the reply, or they cannot
+		// open it. Filling without an enforced user restores the whole pair.
+		/** @var \OCA\Talk\Service\ParticipantService $talkParticipantService */
+		$talkParticipantService = Server::get(\OCA\Talk\Service\ParticipantService::class);
+		$talkParticipantService->ensureOneToOneRoomIsFilled($room);
 
-		/** @var \OCA\Talk\Service\RoomService $talkRoomService */
-		$talkRoomService = Server::get(\OCA\Talk\Service\RoomService::class);
-		try {
-			return $talkRoomService->createOneToOneConversation($humanUser, $teamAgentUser);
-		} catch (\OCA\Talk\Exceptions\RoomNotFoundException|\InvalidArgumentException $e) {
-			throw new TeamAgentUserException('Failed to create the 1-1 conversation with the team agent user ' . $teamAgentUserId, previous: $e);
-		}
+		return $room;
 	}
 
 	/**
@@ -1205,10 +1214,7 @@ class TeamAgentTalkService {
 		// generated files of a multimodal answer are posted as Talk file
 		// shares, then the spoken answer as a voice message; a posted file is
 		// a delivered reply of the turn even when there is no text answer
-		$fileComment = null;
-		foreach ($outputFileIds as $outputFileId) {
-			$fileComment ??= $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
-		}
+		$fileComment = $this->postGeneratedFileMessages($room, $session, $threaded, $outputFileIds);
 		if ($audioFileId !== null) {
 			$voiceComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, $audioFileId, true);
 			$fileComment ??= $voiceComment;
@@ -1471,6 +1477,21 @@ class TeamAgentTalkService {
 	}
 
 	/**
+	 * Shares every generated file of an answer as a Talk file message.
+	 *
+	 * @return IComment|null The first posted file share message, to be used as
+	 *                       the reply pointer of the turn when it delivered no text answer
+	 */
+	private function postGeneratedFileMessages(\OCA\Talk\Room $room, Session $session, bool $threaded, array $outputFileIds): ?IComment {
+		$fileComment = null;
+		foreach ($outputFileIds as $outputFileId) {
+			$postedFileComment = $this->postTeamAgentTalkFileMessage($room, $session, $threaded, (int)$outputFileId, false);
+			$fileComment ??= $postedFileComment;
+		}
+		return $fileComment;
+	}
+
+	/**
 	 * Post a generated file of a team agent answer (task output) in Talk:
 	 * the file is copied from the task output storage into the team agent's
 	 * conversation folder for the room, like Talk's own attachment flow,
@@ -1586,7 +1607,7 @@ class TeamAgentTalkService {
 
 		/** @var \OCA\Talk\Chat\ChatManager $chatManager */
 		$chatManager = Server::get(\OCA\Talk\Chat\ChatManager::class);
-		return $chatManager->addSystemMessage(
+		$comment = $chatManager->addSystemMessage(
 			$room,
 			null,
 			'users',
@@ -1606,6 +1627,13 @@ class TeamAgentTalkService {
 			false,
 			$threadId,
 		);
+		if ($threaded && $session->getThreadId() === null) {
+			// a file-only answer has no text message to open the session
+			// thread on: the first shared file becomes the thread root, so
+			// the next shares and private follow-ups join it
+			$this->openSessionThread($room, $session, $comment, $this->getSessionThreadTitle($session));
+		}
+		return $comment;
 	}
 
 	/**
@@ -1667,7 +1695,7 @@ class TeamAgentTalkService {
 			$explanationComment = $this->getGenerationExplanationComment($session);
 			if ($explanationComment !== null
 				&& $explanationComment->getMessage() === $this->getGenerationExplanationContent($requesterUserId)) {
-				$pointerComment = $this->editGenerationExplanation($session, $explanationRoom, $explanationComment, $this->getRoomPointerContent($oneToOneRoom, $answerComment, $requesterUserId));
+				$pointerComment = $this->editGenerationExplanation($session, $explanationRoom, $explanationComment, $this->getRoomPointerContent($oneToOneRoom, $answerComment, $requesterUserId, $session));
 				if ($pointerComment !== null) {
 					$this->notifyEditedTeamAgentMessage($explanationRoom, $pointerComment);
 					return;
@@ -1682,7 +1710,7 @@ class TeamAgentTalkService {
 
 		// no pending explanation, it was already turned into a notice, or the
 		// edit failed: the pointer is posted as a new message
-		$this->postRoomPointer($seenRoom, $mentionComment, $oneToOneRoom, $answerComment, $session->getUserId());
+		$this->postRoomPointer($seenRoom, $mentionComment, $oneToOneRoom, $answerComment, $session->getUserId(), $session);
 	}
 
 	/**
@@ -1690,8 +1718,17 @@ class TeamAgentTalkService {
 	 * inside the sentence, to the message posted in the private 1-1
 	 * conversation with the team agent.
 	 */
-	private function getRoomPointerContent(\OCA\Talk\Room $oneToOneRoom, IComment $answerComment, string $requesterUserId): string {
+	private function getRoomPointerContent(\OCA\Talk\Room $oneToOneRoom, IComment $answerComment, string $requesterUserId, ?Session $session = null): string {
 		$threadId = (int)($answerComment->getMetaData()[\OCA\Talk\Model\Message::METADATA_THREAD_ID] ?? 0);
+		if ($threadId === 0) {
+			// file share messages carry no thread metadata: they are anchored
+			// to the thread they were posted in, or are the thread root
+			// themselves, which the session then remembers
+			$threadId = (int)$answerComment->getTopmostParentId();
+			if ($threadId === 0 && $session !== null && (int)$session->getThreadId() === (int)$answerComment->getId()) {
+				$threadId = (int)$session->getThreadId();
+			}
+		}
 		$urlParams = [
 			'token' => $oneToOneRoom->getToken(),
 			'_fragment' => 'message_' . $answerComment->getId(),
@@ -1720,6 +1757,7 @@ class TeamAgentTalkService {
 		\OCA\Talk\Room $oneToOneRoom,
 		IComment $answerComment,
 		string $teamAgentUserId,
+		?Session $session = null,
 	): void {
 		if ($mentionComment->getObjectType() !== 'chat'
 			|| $mentionComment->getObjectId() !== (string)$originRoom->getId()
@@ -1727,7 +1765,7 @@ class TeamAgentTalkService {
 			return;
 		}
 
-		$content = $this->getRoomPointerContent($oneToOneRoom, $answerComment, $mentionComment->getActorId());
+		$content = $this->getRoomPointerContent($oneToOneRoom, $answerComment, $mentionComment->getActorId(), $session);
 
 		/** @var \OCA\Talk\Chat\ChatManager $chatManager */
 		$chatManager = Server::get(\OCA\Talk\Chat\ChatManager::class);
@@ -1920,8 +1958,7 @@ class TeamAgentTalkService {
 			} else {
 				// create the thread of the "real chat session"
 				$threadId = \OCA\Talk\Model\Thread::THREAD_CREATE;
-				$threadTitle = $threadTitleOverride
-					?? ($session->getTitle() ?? $this->getTeamAgentDisplayName($this->getTeamAgentByUserIdOrFail($session)));
+				$threadTitle = $threadTitleOverride ?? $this->getSessionThreadTitle($session);
 			}
 		}
 
@@ -1947,54 +1984,9 @@ class TeamAgentTalkService {
 		if ($threadId === \OCA\Talk\Model\Thread::THREAD_CREATE) {
 			// ChatManager only sets the thread metadata, the thread and the thread_created
 			// system message are created by the caller, like Talk's ChatController does
-			/** @var \OCA\Talk\Service\ThreadService $threadService */
-			$threadService = Server::get(\OCA\Talk\Service\ThreadService::class);
-			$thread = null;
-			try {
-				$thread = $threadService->createThread($room, (int)$comment->getId(), $threadTitle);
-			} catch (\Throwable $e) {
-				// the message is already posted: this is not a failure for
-				// the caller, only the thread could not be created, so the
-				// thread id is not remembered and the next message will try
-				// to create the thread again
-				$this->logger->error('Failed to create the Talk thread of the team agent session', ['exception' => $e]);
-			}
-			if ($thread !== null) {
-				try {
-					$chatManager->addSystemMessage(
-						$room,
-						null,
-						'users',
-						$session->getUserId(),
-						json_encode([
-							'message' => 'thread_created',
-							'parameters' => [
-								'thread' => (int)$comment->getId(),
-								'title' => $thread->getName(),
-							],
-						]),
-						new DateTime(),
-						sendNotifications: false,
-						replyTo: $comment,
-						shouldSkipLastMessageUpdate: true,
-					);
-				} catch (\Throwable $e) {
-					$this->logger->warning('Failed to post the thread_created system message', ['exception' => $e]);
-				}
-			}
-		}
-
-		if ($threaded && ($threadId !== \OCA\Talk\Model\Thread::THREAD_CREATE || $thread !== null)) {
-			// remember the thread, so the next messages are posted in it
-			$threadId = (int)($comment->getTopmostParentId() ?: $comment->getId());
-			if ($session->getThreadId() !== $threadId) {
-				$session->setThreadId($threadId);
-				try {
-					$this->sessionMapper->update($session);
-				} catch (Exception $e) {
-					$this->logger->error('Failed to store the Talk thread of the team agent session', ['exception' => $e]);
-				}
-			}
+			$this->openSessionThread($room, $session, $comment, $threadTitle);
+		} elseif ($threaded) {
+			$this->storeSessionThreadId($session, $comment);
 		}
 
 		if ($addApproveRejectReactions) {
@@ -2002,6 +1994,69 @@ class TeamAgentTalkService {
 			$this->addTeamAgentReaction($room, $session->getUserId(), (int)$comment->getId(), self::REACTION_REJECT);
 		}
 		return $comment;
+	}
+
+	private function getSessionThreadTitle(Session $session): string {
+		return $session->getTitle() ?? $this->getTeamAgentDisplayName($this->getTeamAgentByUserIdOrFail($session));
+	}
+
+	/**
+	 * Open the Talk thread of the session on the posted comment and remember
+	 * it, so the next messages of the session are posted in it.
+	 */
+	private function openSessionThread(\OCA\Talk\Room $room, Session $session, IComment $comment, string $threadTitle): void {
+		/** @var \OCA\Talk\Service\ThreadService $threadService */
+		$threadService = Server::get(\OCA\Talk\Service\ThreadService::class);
+		$thread = null;
+		try {
+			$thread = $threadService->createThread($room, (int)$comment->getId(), $threadTitle);
+		} catch (\Throwable $e) {
+			// the message is already posted: this is not a failure for
+			// the caller, only the thread could not be created, so the
+			// thread id is not remembered and the next message will try
+			// to create the thread again
+			$this->logger->error('Failed to create the Talk thread of the team agent session', ['exception' => $e]);
+		}
+		if ($thread === null) {
+			return;
+		}
+		try {
+			/** @var \OCA\Talk\Chat\ChatManager $chatManager */
+			$chatManager = Server::get(\OCA\Talk\Chat\ChatManager::class);
+			$chatManager->addSystemMessage(
+				$room,
+				null,
+				'users',
+				$session->getUserId(),
+				json_encode([
+					'message' => 'thread_created',
+					'parameters' => [
+						'thread' => (int)$comment->getId(),
+						'title' => $thread->getName(),
+					],
+				]),
+				new DateTime(),
+				sendNotifications: false,
+				replyTo: $comment,
+				shouldSkipLastMessageUpdate: true,
+			);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to post the thread_created system message', ['exception' => $e]);
+		}
+		$this->storeSessionThreadId($session, $comment);
+	}
+
+	private function storeSessionThreadId(Session $session, IComment $comment): void {
+		// remember the thread, so the next messages are posted in it
+		$threadId = (int)($comment->getTopmostParentId() ?: $comment->getId());
+		if ($session->getThreadId() !== $threadId) {
+			$session->setThreadId($threadId);
+			try {
+				$this->sessionMapper->update($session);
+			} catch (Exception $e) {
+				$this->logger->error('Failed to store the Talk thread of the team agent session', ['exception' => $e]);
+			}
+		}
 	}
 
 	/**
