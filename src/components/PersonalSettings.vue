@@ -105,7 +105,7 @@
 						<h4 v-if="agentContent.skills.global.length > 0">
 							{{ t('assistant', 'Your skills') }}
 						</h4>
-						<p v-if="agentContent.skills.user.length === 0" class="agent-content__empty">
+						<p v-if="agentContent.skills.user.length === 0 && agentContent.skills.unreadable.length === 0" class="agent-content__empty">
 							{{ t('assistant', 'No skills yet') }}
 						</p>
 						<NcFormBox v-else>
@@ -117,6 +117,16 @@
 								:target="skill.fileId !== null ? '_blank' : undefined">
 								<template #icon>
 									<LightbulbOutlineIcon />
+								</template>
+							</NcFormBoxButton>
+							<NcFormBoxButton v-for="skill in agentContent.skills.unreadable"
+								:key="`unreadable-${skill.name}`"
+								:label="skill.name"
+								:description="unreadableSkillDescription(skill)"
+								:href="getFileUrl(skill.fileId)"
+								target="_blank">
+								<template #icon>
+									<AlertCircleOutlineIcon />
 								</template>
 							</NcFormBoxButton>
 						</NcFormBox>
@@ -225,6 +235,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 
+import AlertCircleOutlineIcon from 'vue-material-design-icons/AlertCircleOutline.vue'
 import CheckIcon from 'vue-material-design-icons/Check.vue'
 import ContentCopyIcon from 'vue-material-design-icons/ContentCopy.vue'
 import LightbulbOutlineIcon from 'vue-material-design-icons/LightbulbOutline.vue'
@@ -240,6 +251,7 @@ export default {
 	name: 'PersonalSettings',
 
 	components: {
+		AlertCircleOutlineIcon,
 		AssistantIcon,
 		McpServersSettings,
 		NcButton,
@@ -288,6 +300,18 @@ export default {
 	methods: {
 		getFileUrl(fileId) {
 			return generateUrl('/f/{fileId}', { fileId })
+		},
+		unreadableSkillDescription(skill) {
+			if (skill.problem === 'no_header') {
+				return t('assistant', 'The assistant cannot use this skill: its file has to start with a header between two lines of "---".')
+			}
+			if (skill.problem === 'missing_field') {
+				return t('assistant', 'The assistant cannot use this skill: its header has no "{field}".', { field: skill.field })
+			}
+			if (skill.line !== null) {
+				return t('assistant', 'The assistant cannot use this skill: line {line} of the file could not be read. Check the quotation marks and colons on that line.', { line: skill.line })
+			}
+			return t('assistant', 'The assistant cannot use this skill: its header could not be read.')
 		},
 		async copyMcpUrl() {
 			try {
