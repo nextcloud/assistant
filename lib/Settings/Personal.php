@@ -11,6 +11,7 @@ use OCA\Assistant\AppInfo\Application;
 use OCA\Assistant\Db\ChattyLLM\SessionMapper;
 use OCA\Assistant\Service\AgentMemoriesService;
 use OCA\Assistant\Service\AgentSkillsService;
+use OCA\Assistant\Service\AiTransparencyService;
 use OCA\Assistant\Service\ChatService;
 use OCA\Assistant\Service\McpServersService;
 use OCP\App\IAppManager;
@@ -20,7 +21,6 @@ use OCP\IAppConfig;
 use OCP\IConfig;
 use OCP\IURLGenerator;
 use OCP\Settings\ISettings;
-use OCP\TaskProcessing\Exception\Exception;
 use OCP\TaskProcessing\IManager as ITaskProcessingManager;
 use OCP\TaskProcessing\TaskTypes\AudioToText;
 use OCP\TaskProcessing\TaskTypes\TextToImage;
@@ -47,6 +47,7 @@ class Personal implements ISettings {
 		private AgentMemoriesService $agentMemoriesService,
 		private ChatService $chatService,
 		private McpServersService $mcpServersService,
+		private AiTransparencyService $aiTransparencyService,
 		private LoggerInterface $logger,
 		private IAppManager $appManager,
 		private IURLGenerator $urlGenerator,
@@ -114,19 +115,22 @@ class Personal implements ISettings {
 		}
 		$this->initialStateService->provideInitialState('config', $userConfig);
 
-		$availableProviders = [];
-		foreach ($availableTaskTypes as $taskTypeId => $availableTaskType) {
+		$dataProcessing = [];
+		$recentTasks = null;
+		try {
+			$dataProcessing = $this->aiTransparencyService->getDataProcessing($this->userId);
+		} catch (\Throwable $e) {
+			$this->logger->warning('Failed to get where AI tasks are processed', ['exception' => $e]);
+		}
+		if ($this->userId !== null) {
 			try {
-				$providerName = $this->taskProcessingManager->getPreferredProvider($taskTypeId)->getName();
-				if (!isset($availableProviders[$providerName])) {
-					$availableProviders[$providerName] = [];
-				}
-				$availableProviders[$providerName][] = $availableTaskType['name'];
-			} catch (Exception $e) {
-				// pass
+				$recentTasks = $this->aiTransparencyService->getRecentUserTasks($this->userId);
+			} catch (\Throwable $e) {
+				$this->logger->warning('Failed to get the recent AI tasks of the user', ['exception' => $e]);
 			}
 		}
-		$this->initialStateService->provideInitialState('availableProviders', $availableProviders);
+		$this->initialStateService->provideInitialState('dataProcessing', $dataProcessing);
+		$this->initialStateService->provideInitialState('recentTasks', $recentTasks);
 
 		$rememberedSessions = $this->sessionMapper->getRememberedUserSessions($this->userId);
 		$rememberedSessionsShort = [];
