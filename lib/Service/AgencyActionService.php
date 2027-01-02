@@ -95,6 +95,10 @@ class AgencyActionService {
 				'title' => $l10n->t('Delete file'),
 				'icon' => 'Delete',
 			],
+			'create_public_sharing_link' => [
+				'title' => $l10n->t('Create a public link'),
+				'icon' => 'ShareVariant',
+			],
 			'create_bookmark' => [
 				'title' => $l10n->t('Create bookmark'),
 				'icon' => 'BookmarkPlus',
